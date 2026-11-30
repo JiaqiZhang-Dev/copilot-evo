@@ -26,6 +26,7 @@ import {
   isActionToolName,
   isFollowUpEditTrajectory,
   isPrReviewCue,
+  isSignalEdgeMuted,
   isTrivialToolFailure,
   loadStore,
   manageAsset,
@@ -33,6 +34,7 @@ import {
   maybeAutoPull,
   mineLocalSessionHistory,
   recordAssetRecalls,
+  recordSignalEdgeRecalls,
   resolveSyncRepoPath,
   selectAssets,
   setEventSessionContext,
@@ -45,7 +47,7 @@ import {
 } from "./store.mjs";
 
 const evoHome = initStore();
-const EXTENSION_VERSION = "0.17.0";
+const EXTENSION_VERSION = "0.18.0";
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 
@@ -175,6 +177,7 @@ const sessionState = {
   turnHadStrategyCue: false,
   turnHadFollowUpEdit: false,
   turnRecalledIds: [],
+  turnRecallSignals: new Map(),
   solidifiedTurn: 0,
   lastNudgeTurn: 0,
   lastStopReflectionTurn: 0,
@@ -231,6 +234,16 @@ function trackActivePaths(text) {
 
 function recordRecallEvent(matched, { trigger, signals = [], toolName = "" } = {}) {
   if (!Array.isArray(matched) || !matched.length) return;
+  const sigSet = new Set(signals.map((s) => String(s || "").toLowerCase().trim()).filter(Boolean));
+  for (const asset of matched) {
+    const matchedSigs = (asset.signals || [])
+      .map((s) => String(s || "").toLowerCase().trim())
+      .filter((s) => sigSet.has(s));
+    if (matchedSigs.length) {
+      const prev = sessionState.turnRecallSignals.get(asset.id) || [];
+      sessionState.turnRecallSignals.set(asset.id, Array.from(new Set([...prev, ...matchedSigs])));
+    }
+  }
   const now = Date.now();
   const toLog = matched.filter((asset) => {
     const last = sessionState.recentRecallAt.get(asset.id) || 0;
@@ -244,6 +257,7 @@ function recordRecallEvent(matched, { trigger, signals = [], toolName = "" } = {
     evoHome,
     toLog.map((a) => a.id)
   );
+  recordSignalEdgeRecalls(evoHome, toLog, signals);
   appendEvent(evoHome, {
     event: "recall",
     trigger: trigger || "prompt",
@@ -289,7 +303,7 @@ const session = await joinSession({
         })
         .catch(() => {});
       const currentRepo = detectRepoSlug(lastWorkingDirectory);
-      const { rules, fixes, knowledge, config } = loadStore(evoHome);
+      const { rules, fixes, knowledge, signalEdges, config } = loadStore(evoHome);
       const initialPrompt = input.initialPrompt || "";
       const isReview = isPrReviewCue(initialPrompt);
       const signals = extractSignals(initialPrompt, [], { includePlatform: false });
@@ -303,6 +317,7 @@ const session = await joinSession({
               rules,
               fixes,
               knowledge,
+              signalEdges,
               limit: isReview ? Math.max(config.autoInjectLimit || 3, 5) : config.autoInjectLimit || 3,
             })
           : [];
@@ -349,7 +364,7 @@ const session = await joinSession({
       sessionState.turnRecalledIds = [];
       if (input.workingDirectory) lastWorkingDirectory = input.workingDirectory;
       const currentRepo = detectRepoSlug(lastWorkingDirectory);
-      const { rules, fixes, knowledge, config } = loadStore(evoHome);
+      const { rules, fixes, knowledge, signalEdges, config } = loadStore(evoHome);
       const failureSignals = sessionState.recentFailures.flatMap((f) => f.signals);
       const isReview = isPrReviewCue(cleanPrompt);
       trackActivePaths(cleanPrompt);
@@ -367,6 +382,7 @@ const session = await joinSession({
               rules,
               fixes,
               knowledge,
+              signalEdges,
               limit: isReview ? Math.max(config.autoInjectLimit || 3, 5) : config.autoInjectLimit || 3,
             })
           : [];
@@ -411,7 +427,7 @@ const session = await joinSession({
     },
 
     onPreToolUse: async (input) => {
-      const { rules, fixes, knowledge, config } = loadStore(evoHome);
+      const { rules, fixes, knowledge, signalEdges, config } = loadStore(evoHome);
       const argsText = typeof input.toolArgs === "string" ? input.toolArgs : JSON.stringify(input.toolArgs || "");
       trackActivePaths(argsText);
       for (const rule of rules) {
@@ -444,6 +460,7 @@ const session = await joinSession({
           rules,
           fixes,
           knowledge,
+          signalEdges,
           limit: 3,
         }).filter((a) => !sessionState.turnRecalledIds.includes(a.id));
         if (matched.length) {
@@ -467,6 +484,7 @@ const session = await joinSession({
           rules,
           fixes,
           knowledge,
+          signalEdges,
           limit: 3,
         }).filter((a) => !sessionState.turnRecalledIds.includes(a.id));
         if (matched.length) {
@@ -641,7 +659,7 @@ const session = await joinSession({
     onSubagentStart: async (input) => {
       const workDir = input.workingDirectory || lastWorkingDirectory;
       const currentRepo = detectRepoSlug(workDir);
-      const { rules, fixes, knowledge, config } = loadStore(evoHome);
+      const { rules, fixes, knowledge, signalEdges, config } = loadStore(evoHome);
       const subText = [input.agentName, input.agentDisplayName, input.agentDescription].filter(Boolean).join(" ");
       const isReview = /\b(?:code-review|review|audit|verifier|checker)\b/i.test(subText) || isPrReviewCue(subText);
       const failureSignals = sessionState.recentFailures.flatMap((f) => f.signals);
@@ -656,6 +674,7 @@ const session = await joinSession({
         rules,
         fixes,
         knowledge,
+        signalEdges,
         limit: isReview ? Math.max(config.autoInjectLimit || 3, 5) : config.autoInjectLimit || 3,
       });
       if (!matched.length && sessionState.activeAssets.length) {
@@ -887,8 +906,12 @@ const session = await joinSession({
       description: "Inspect copilot-evo store statistics, recent session signals, and private Git sync configuration.",
       parameters: { type: "object", properties: {} },
       handler: async () => {
-        const { rules, fixes, knowledge, config } = loadStore(evoHome);
+        const { rules, fixes, knowledge, signalEdges, config } = loadStore(evoHome);
         const syncRepoPath = resolveSyncRepoPath(evoHome);
+        const edgeEntries = Object.entries(signalEdges || {});
+        const mutedEdges = edgeEntries
+          .filter(([, edge]) => isSignalEdgeMuted(edge))
+          .map(([key, edge]) => ({ key, ...edge }));
         return JSON.stringify(
           {
             version: EXTENSION_VERSION,
@@ -902,7 +925,10 @@ const session = await joinSession({
               teamRules: rules.filter((r) => r.scope === "team").length,
               teamFixes: fixes.filter((f) => f.scope === "team").length,
               events: countEvents(evoHome),
+              signalEdges: edgeEntries.length,
+              mutedSignalEdges: mutedEdges.length,
             },
+            mutedSignalEdges: mutedEdges.slice(0, 15),
             session: sessionState,
             syncRepoPath,
             config,
@@ -927,7 +953,8 @@ const session = await joinSession({
         required: ["action", "id"],
       },
       handler: async (args) => {
-        const res = manageAsset(args.action, args.id, { evoHome });
+        const triggerSignals = sessionState.turnRecallSignals.get(args.id) || [];
+        const res = manageAsset(args.action, args.id, { evoHome, signals: triggerSignals });
         if (res.ok && args.action !== "inspect") {
           canvasServer.broadcastUpdate(args.action);
           if ((args.action === "upvote" || args.action === "downvote") && getPendingScoreDeltaTotal(evoHome) >= 3) {

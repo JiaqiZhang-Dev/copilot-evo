@@ -133,11 +133,139 @@ export function initStore(options = {}) {
   return evoHome;
 }
 
+const SIGNAL_EDGES_FILE = "signal-edges.json";
+const MAX_SIGNAL_EDGES = 1000;
+
+export function makeSignalEdgeKey(signal, assetId) {
+  return `${String(signal || "").toLowerCase().trim()}::${String(assetId || "").trim()}`;
+}
+
+export function loadSignalEdges(evoHome) {
+  if (!evoHome) return {};
+  const data = readJsonSafe(path.join(evoHome, SIGNAL_EDGES_FILE), null);
+  return data && typeof data === "object" && data.edges && typeof data.edges === "object" ? data.edges : {};
+}
+
+function saveSignalEdges(evoHome, edges) {
+  if (!evoHome) return;
+  const entries = Object.entries(edges || {});
+  let pruned = edges || {};
+  if (entries.length > MAX_SIGNAL_EDGES) {
+    entries.sort((a, b) => String(b[1]?.updatedAt || "").localeCompare(String(a[1]?.updatedAt || "")));
+    pruned = Object.fromEntries(entries.slice(0, MAX_SIGNAL_EDGES));
+  }
+  writeJson(path.join(evoHome, SIGNAL_EDGES_FILE), { version: 1, edges: pruned });
+}
+
+export function computeSignalEdgeScore(edge) {
+  const successes = Math.max(0, Number(edge?.successes || 0));
+  const failures = Math.max(0, Number(edge?.failures || 0));
+  return (successes + 1) / (successes + failures + 2);
+}
+
+export function isSignalEdgeMuted(edge, { pinned = false } = {}) {
+  if (pinned || !edge) return false;
+  const recalls = Math.max(0, Number(edge.recalls || 0));
+  const successes = Math.max(0, Number(edge.successes || 0));
+  const failures = Math.max(0, Number(edge.failures || 0));
+  const attempts = successes + failures;
+  if (attempts >= 2 && computeSignalEdgeScore(edge) < 0.2) return true;
+  if (recalls >= 8 && successes === 0) return true;
+  return false;
+}
+
+export function recordSignalEdgeRecalls(evoHome, assets = [], signals = []) {
+  if (!evoHome || !Array.isArray(assets) || !assets.length || !Array.isArray(signals) || !signals.length) return 0;
+  const sigSet = new Set(signals.map((s) => String(s || "").toLowerCase().trim()).filter(Boolean));
+  if (!sigSet.size) return 0;
+  const edges = loadSignalEdges(evoHome);
+  const now = new Date().toISOString();
+  let updated = 0;
+  for (const asset of assets) {
+    if (!asset?.id) continue;
+    const assetSignals = Array.isArray(asset.signals) ? asset.signals : [];
+    for (const rawSig of assetSignals) {
+      const sig = String(rawSig || "").toLowerCase().trim();
+      if (!sig || !sigSet.has(sig)) continue;
+      const key = makeSignalEdgeKey(sig, asset.id);
+      const prev = edges[key] || { recalls: 0, successes: 0, failures: 0 };
+      edges[key] = {
+        recalls: Number(prev.recalls || 0) + 1,
+        successes: Number(prev.successes || 0),
+        failures: Number(prev.failures || 0),
+        updatedAt: now,
+      };
+      updated++;
+    }
+  }
+  if (updated > 0) saveSignalEdges(evoHome, edges);
+  return updated;
+}
+
+export function recordSignalEdgeOutcome(evoHome, assetIds = [], signals = [], outcome = "success") {
+  if (!evoHome || !Array.isArray(assetIds) || !assetIds.length || !Array.isArray(signals) || !signals.length) return 0;
+  const uniqueIds = Array.from(new Set(assetIds.filter(Boolean)));
+  const uniqueSigs = Array.from(new Set(signals.map((s) => String(s || "").toLowerCase().trim()).filter(Boolean)));
+  if (!uniqueIds.length || !uniqueSigs.length) return 0;
+  const edges = loadSignalEdges(evoHome);
+  const now = new Date().toISOString();
+  let updated = 0;
+  for (const assetId of uniqueIds) {
+    for (const sig of uniqueSigs) {
+      const key = makeSignalEdgeKey(sig, assetId);
+      const prev = edges[key] || { recalls: 0, successes: 0, failures: 0 };
+      edges[key] = {
+        recalls: Number(prev.recalls || 0),
+        successes: Number(prev.successes || 0) + (outcome === "failure" ? 0 : 1),
+        failures: Number(prev.failures || 0) + (outcome === "failure" ? 1 : 0),
+        updatedAt: now,
+      };
+      updated++;
+    }
+  }
+  if (updated > 0) saveSignalEdges(evoHome, edges);
+  return updated;
+}
+
+export function pruneSignalEdgesForAsset(evoHome, assetId) {
+  if (!evoHome || !assetId) return 0;
+  const edges = loadSignalEdges(evoHome);
+  const suffix = `::${assetId}`;
+  let removed = 0;
+  for (const key of Object.keys(edges)) {
+    if (key.endsWith(suffix)) {
+      delete edges[key];
+      removed++;
+    }
+  }
+  if (removed > 0) saveSignalEdges(evoHome, edges);
+  return removed;
+}
+
+export function getAssetSignalEdgeStats(evoHome, asset) {
+  if (!evoHome || !asset?.id) return [];
+  const edges = loadSignalEdges(evoHome);
+  const sigs = Array.isArray(asset.signals) ? asset.signals : [];
+  return sigs.map((rawSig) => {
+    const signal = String(rawSig || "").toLowerCase().trim();
+    const edge = edges[makeSignalEdgeKey(signal, asset.id)] || { recalls: 0, successes: 0, failures: 0 };
+    return {
+      signal,
+      recalls: Number(edge.recalls || 0),
+      successes: Number(edge.successes || 0),
+      failures: Number(edge.failures || 0),
+      edgeScore: Number(computeSignalEdgeScore(edge).toFixed(3)),
+      muted: isSignalEdgeMuted(edge, { pinned: Boolean(asset.pinned) }),
+    };
+  });
+}
+
 export function loadStore(evoHome) {
   return {
     rules: readJsonSafe(path.join(evoHome, "rules.json"), []),
     fixes: readJsonSafe(path.join(evoHome, "fixes.json"), []),
     knowledge: readJsonSafe(path.join(evoHome, "knowledge.json"), []),
+    signalEdges: loadSignalEdges(evoHome),
     config: readJsonSafe(path.join(evoHome, "config.json"), {
       syncRepoPath: "",
       syncRepo: "",
@@ -876,6 +1004,7 @@ export function selectAssets({
   rules = [],
   fixes = [],
   knowledge = [],
+  signalEdges = null,
   limit = 3,
 }) {
   const sigSet = new Set(signals.map((s) => String(s).toLowerCase()));
@@ -952,8 +1081,34 @@ export function selectAssets({
 
     let relevance = 0;
     const assetSignals = (asset.signals || []).map((s) => String(s).toLowerCase());
+    let activeMatchedSignals = 0;
+    let mutedMatchedSignals = 0;
     for (const sig of assetSignals) {
-      if (sigSet.has(sig)) relevance += 3;
+      if (!sigSet.has(sig)) continue;
+      const edge = signalEdges ? signalEdges[makeSignalEdgeKey(sig, asset.id)] : null;
+      if (!isSearch && !isFailure && edge && isSignalEdgeMuted(edge, { pinned: Boolean(asset.pinned) })) {
+        mutedMatchedSignals++;
+        continue;
+      }
+      activeMatchedSignals++;
+      relevance += 3;
+      if (edge) {
+        const attempts = Number(edge.successes || 0) + Number(edge.failures || 0);
+        const edgeScore = computeSignalEdgeScore(edge);
+        if (attempts >= 2 && edgeScore >= 0.7) {
+          relevance += (edgeScore - 0.5) * 2;
+        }
+      }
+    }
+    // Suppress passive recall when every matching signal for this asset is muted.
+    if (
+      !isSearch &&
+      !isFailure &&
+      mutedMatchedSignals > 0 &&
+      activeMatchedSignals === 0 &&
+      !rawTerms.includes(String(asset.id || "").toLowerCase())
+    ) {
+      continue;
     }
 
     const docInfo = docTokenMap.get(asset.id);
@@ -1299,6 +1454,7 @@ export function manageAsset(action, id, options = {}) {
       asset: found,
       gdiScore: computeGdiScore(found, allAssets),
       relationships: getAssetRelationships(found, allAssets),
+      signalEdges: getAssetSignalEdgeStats(evoHome, found),
     };
   }
 
@@ -1319,8 +1475,16 @@ export function manageAsset(action, id, options = {}) {
     current.updatedAt = new Date().toISOString();
     target.list[target.idx] = current;
     writeJson(target.filePath, target.list);
+    if ((action === "upvote" || action === "downvote") && Array.isArray(options.signals) && options.signals.length) {
+      recordSignalEdgeOutcome(evoHome, [current.id], options.signals, action === "upvote" ? "success" : "failure");
+    }
     appendEvent(evoHome, { event: `feedback_${action}`, assetId: current.id, assetType: current.type });
-    return { ok: true, asset: current, gdiScore: computeGdiScore(current, [...rules, ...fixes, ...knowledge]) };
+    return {
+      ok: true,
+      asset: current,
+      gdiScore: computeGdiScore(current, [...rules, ...fixes, ...knowledge]),
+      signalEdges: getAssetSignalEdgeStats(evoHome, current),
+    };
   }
 
   if (action === "promote_team") {
@@ -1356,6 +1520,7 @@ export function manageAsset(action, id, options = {}) {
     if (nextRules.length !== rules.length) writeJson(rulesPath, nextRules);
     if (nextFixes.length !== fixes.length) writeJson(fixesPath, nextFixes);
     if (nextKnowledge.length !== knowledge.length) writeJson(knowledgePath, nextKnowledge);
+    pruneSignalEdgesForAsset(evoHome, id);
     const wasTeam = existingItem.scope === "team";
     if (wasTeam) {
       const curDeleted = loadStore(evoHome).config.deletedTeamIds || [];

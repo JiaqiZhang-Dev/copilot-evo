@@ -8,6 +8,7 @@ import {
   appendEvent,
   computeGdiBreakdown,
   computeGdiScore,
+  computeSignalEdgeScore,
   configureSyncRepo,
   detectAuthorName,
   detectSourceLabel,
@@ -28,7 +29,9 @@ import {
   isActionToolName,
   isFollowUpEditTrajectory,
   isPrReviewCue,
+  isSignalEdgeMuted,
   isTrivialToolFailure,
+  loadSignalEdges,
   loadStore,
   manageAsset,
   markSessionsMined,
@@ -38,6 +41,8 @@ import {
   readRecentEvents,
   recordAssetOutcome,
   recordAssetRecalls,
+  recordSignalEdgeOutcome,
+  recordSignalEdgeRecalls,
   runAssetValidation,
   selectAssets,
   setEventSessionContext,
@@ -1168,3 +1173,91 @@ test("graduateAsset supports targetType 'doc' to preview and patch sections in R
     fs.rmSync(repoDir, { recursive: true, force: true });
   }
 });
+
+test("per-signal edge scoring mutes noisy signals without silencing valid signals on the same experience", () => {
+  const home = makeTempDir();
+  const bundledDir = makeTempDir();
+  try {
+    initStore({ evoHome: home, bundledDir });
+    const created = solidifyAsset(
+      {
+        kind: "Rule",
+        id: "exp-edge-scoring-rule",
+        title: "Validate QA bot locally",
+        summary: "Replay live PR queries against local init.py before deploying.",
+        signals: ["github", "qa_bot_prompt"],
+        strategy: ["Run local init.py on port 8088 and POST /responses."],
+        scope: "local",
+      },
+      { evoHome: home, bundledDir }
+    );
+    assert.equal(created.ok, true);
+    const asset = created.asset;
+
+    // Laplace edge score check: (0+1)/(0+4+2) = 1/6 < 0.2.
+    assert.ok(Math.abs(computeSignalEdgeScore({ successes: 0, failures: 4 }) - 1 / 6) < 1e-6);
+    assert.equal(isSignalEdgeMuted({ recalls: 2, successes: 0, failures: 4 }), true);
+    assert.equal(isSignalEdgeMuted({ recalls: 2, successes: 0, failures: 4 }, { pinned: true }), false);
+
+    // Passive low-usage mute: 8 recalls on broad 'github' signal with 0 successes.
+    for (let i = 0; i < 8; i++) {
+      recordSignalEdgeRecalls(home, [asset], ["github"]);
+    }
+    const storeAfterRecalls = loadStore(home);
+    assert.equal(
+      selectAssets({
+        signals: ["github"],
+        rules: storeAfterRecalls.rules,
+        fixes: storeAfterRecalls.fixes,
+        knowledge: storeAfterRecalls.knowledge,
+        signalEdges: storeAfterRecalls.signalEdges,
+      }).some((a) => a.id === "exp-edge-scoring-rule"),
+      false
+    );
+
+    // The specific 'qa_bot_prompt' signal on the same experience stays active.
+    assert.equal(
+      selectAssets({
+        signals: ["qa_bot_prompt"],
+        rules: storeAfterRecalls.rules,
+        fixes: storeAfterRecalls.fixes,
+        knowledge: storeAfterRecalls.knowledge,
+        signalEdges: storeAfterRecalls.signalEdges,
+      }).some((a) => a.id === "exp-edge-scoring-rule"),
+      true
+    );
+
+    // Explicit search always bypasses per-signal muting.
+    assert.equal(
+      selectAssets({
+        signals: ["github"],
+        isSearch: true,
+        rules: storeAfterRecalls.rules,
+        fixes: storeAfterRecalls.fixes,
+        knowledge: storeAfterRecalls.knowledge,
+        signalEdges: storeAfterRecalls.signalEdges,
+      }).some((a) => a.id === "exp-edge-scoring-rule"),
+      true
+    );
+
+    // Positive edge outcomes boost the strong signal and show up in inspect.
+    recordSignalEdgeOutcome(home, ["exp-edge-scoring-rule"], ["qa_bot_prompt"], "success");
+    recordSignalEdgeOutcome(home, ["exp-edge-scoring-rule"], ["qa_bot_prompt"], "success");
+    const inspected = manageAsset("inspect", "exp-edge-scoring-rule", { evoHome: home });
+    assert.equal(inspected.ok, true);
+    const ghEdge = inspected.signalEdges.find((e) => e.signal === "github");
+    const qaEdge = inspected.signalEdges.find((e) => e.signal === "qa_bot_prompt");
+    assert.equal(ghEdge.muted, true);
+    assert.equal(qaEdge.muted, false);
+    assert.ok(qaEdge.edgeScore > 0.7);
+
+    // Deleting the experience prunes its signal edges.
+    manageAsset("delete", "exp-edge-scoring-rule", { evoHome: home });
+    const remainingEdges = loadSignalEdges(home);
+    assert.equal(Object.keys(remainingEdges).filter((k) => k.endsWith("::exp-edge-scoring-rule")).length, 0);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(bundledDir, { recursive: true, force: true });
+  }
+});
+

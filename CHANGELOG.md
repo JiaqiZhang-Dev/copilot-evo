@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.18.0] - 2026-11-30
+
+### Added
+- **Per-signal edge scoring & noisy-signal suppression**: Track local `(signal, experience)` recall/outcome edges in `~/.copilot/evo/signal-edges.json` using Laplace-smoothed `edgeScore = (successes + 1) / (successes + failures + 2)`. Automatically mute noisy edges (`attempts >= 2 && edgeScore < 0.2`, or `recalls >= 8 && successes === 0` for unpinned experiences) without silencing other valid signals on the same experience or explicit `evo_search` queries, boost high-confidence edges (`edgeScore >= 0.7`), expose per-signal edge stats in `evo_manage_asset({ action: "inspect" })` and `evo_status`, and prune edges on deletion.
+
 ## [0.17.0] - 2026-11-30
 
 ### Added
