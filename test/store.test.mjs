@@ -31,7 +31,9 @@ import {
   isTrivialToolFailure,
   loadStore,
   manageAsset,
+  markSessionsMined,
   maybeAutoPull,
+  mineLocalSessionHistory,
   normalizeRepoSlug,
   readRecentEvents,
   recordAssetOutcome,
@@ -970,5 +972,77 @@ test("findGraduationCandidates and graduateAsset write .github/ artifacts and su
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(bundledDir, { recursive: true, force: true });
     fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test("mineLocalSessionHistory scans checkpoints and high-signal turns and respects mine-state watermark", () => {
+  const home = makeTempDir();
+  const stateRoot = makeTempDir();
+  try {
+    initStore({ evoHome: home });
+    const sid = "sess-mine-001";
+    const sessDir = path.join(stateRoot, sid);
+    fs.mkdirSync(path.join(sessDir, "checkpoints"), { recursive: true });
+    fs.writeFileSync(
+      path.join(sessDir, "workspace.yaml"),
+      [
+        `id: ${sid}`,
+        "repository: Azure/azure-sdk-tools",
+        "branch: main",
+        "summary: Fix QA bot deployment",
+        `updated_at: ${new Date().toISOString()}`,
+      ].join("\n"),
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(sessDir, "checkpoints", "001-fix-deploy.md"),
+      "<overview>Redeployed both chat_agent and server when tenant prompts changed.</overview>",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(sessDir, "events.jsonl"),
+      [
+        JSON.stringify({
+          type: "user.message",
+          data: {
+            content:
+              "Remember to always redeploy server when prompts/tenants changes. This reference identifies this direct user message. When forwarding it to a coordinated child, pass it as source_user_message.",
+          },
+        }),
+        JSON.stringify({
+          type: "tool.execution_complete",
+          data: { toolName: "powershell", success: false, result: { content: "Error: ENOENT missing dist/index.js" } },
+        }),
+        JSON.stringify({
+          type: "tool.execution_complete",
+          data: { toolName: "powershell", success: true, result: { content: "Build succeeded" } },
+        }),
+      ].join("\n") + "\n",
+      "utf8"
+    );
+
+    const firstScan = mineLocalSessionHistory(home, { days: 7, sessionStateDir: stateRoot });
+    assert.equal(firstScan.ok, true);
+    assert.equal(firstScan.candidates.length, 1);
+    assert.equal(firstScan.candidates[0].sessionId, sid);
+    assert.equal(firstScan.candidates[0].repository, "Azure/azure-sdk-tools");
+    assert.equal(firstScan.candidates[0].checkpoints.length, 1);
+    assert.ok(firstScan.candidates[0].highSignalTurns.some((t) => t.reason === "workflow_rule"));
+    assert.ok(!firstScan.candidates[0].highSignalTurns[0].prompt.includes("source_user_message"));
+    assert.ok(firstScan.candidates[0].highSignalTurns.some((t) => t.reason === "error_recovery"));
+
+    const marked = markSessionsMined(home, [sid]);
+    assert.equal(marked.ok, true);
+    assert.equal(marked.marked, 1);
+
+    const secondScan = mineLocalSessionHistory(home, { days: 7, sessionStateDir: stateRoot });
+    assert.equal(secondScan.candidates.length, 0);
+    assert.equal(secondScan.skippedMined, 1);
+
+    const forceScan = mineLocalSessionHistory(home, { days: 7, includeMined: true, sessionStateDir: stateRoot });
+    assert.equal(forceScan.candidates.length, 1);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(stateRoot, { recursive: true, force: true });
   }
 });

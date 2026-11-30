@@ -104,6 +104,7 @@ Click **Connect Team Repo** in the top-right corner, enter a private GitHub repo
 | Command | Action |
 | --- | --- |
 | `/evo-canvas` | Open the **Copilot Evo** side-panel dashboard |
+| `/evo-mine` | Mine reusable `Knowledge`, `Rule`, and `Fix` candidates from recent local Copilot sessions |
 | `/evo-list` | Preview `Team`, `Local`, and `Starter` experiences in chat |
 | `/evo-status` | Inspect store counts, recent signals, and sync status |
 
@@ -162,7 +163,7 @@ flowchart LR
 <summary><strong>Tools, Environment Variables &amp; Tests</strong></summary>
 
 - **Upgrade**: `copilot plugin update copilot-evo`
-- **Tools**: `evo_search`, `evo_solidify`, `evo_manage_asset`, `evo_sync_repo`, `evo_status`
+- **Tools**: `evo_search`, `evo_solidify`, `evo_manage_asset`, `evo_sync_repo`, `evo_mine_history`, `evo_graduate`, `evo_status`
 - **Env Vars**: `COPILOT_EVO_HOME` (`~/.copilot/evo`), `COPILOT_EVO_SYNC_REPO`, `COPILOT_EVO_AUTHOR`
 - **Tests**: `npm test`
 

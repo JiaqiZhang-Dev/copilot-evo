@@ -74,6 +74,7 @@ export function createEvoCanvasServer({
   getSessionInfo = () => ({}),
   onRefineRequest = null,
   onGraduateRequest = null,
+  onMineHistoryRequest = null,
   idleCloseDelayMs = 15_000,
 }) {
   const canvasToken = randomBytes(32).toString("hex");
@@ -243,6 +244,16 @@ export function createEvoCanvasServer({
         } else {
           await onGraduateRequest({ asset });
           result = { ok: true, id: asset.id };
+        }
+      } else if (reqUrl.pathname === "/api/mine/request") {
+        if (typeof onMineHistoryRequest !== "function") {
+          result = { ok: false, error: "Copilot session bridge is unavailable." };
+        } else {
+          await onMineHistoryRequest({
+            days: Number(body.days) || 7,
+            repo: String(body.repo || ""),
+          });
+          result = { ok: true };
         }
       } else if (reqUrl.pathname === "/api/assets/graduate-preview") {
         result = graduateAsset(evoHome, body.id, {

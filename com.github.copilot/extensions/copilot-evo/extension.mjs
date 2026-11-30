@@ -29,7 +29,9 @@ import {
   isTrivialToolFailure,
   loadStore,
   manageAsset,
+  markSessionsMined,
   maybeAutoPull,
+  mineLocalSessionHistory,
   recordAssetRecalls,
   resolveSyncRepoPath,
   selectAssets,
@@ -43,7 +45,7 @@ import {
 } from "./store.mjs";
 
 const evoHome = initStore();
-const EXTENSION_VERSION = "0.15.6";
+const EXTENSION_VERSION = "0.16.0";
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 
@@ -141,6 +143,19 @@ const canvasServer = createEvoCanvasServer({
       "1. Inspect existing `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, and `.github/skills/*/SKILL.md` in the current repo first. Decide whether to merge cleanly into an existing skill/instructions file or create a new structured skill (`SKILL.md`) / instructions file.",
       "2. Propose the target file path and structured content to the user, and confirm via `ask_user` whether to open a PR (`gh pr create` on a new branch), write locally only, or cancel.",
       `3. After creating the PR or writing the file, call \`evo_graduate({ id: "${asset.id}", targetType, targetPath, prUrl, apply: true, markOnly: true })\` to mark it graduated and suppress redundant dynamic recall.`,
+    ].join("\n");
+    await activeSession.send({ prompt });
+  },
+  onMineHistoryRequest: async ({ days = 7, repo = "" } = {}) => {
+    if (!activeSession) throw new Error("Active session unavailable.");
+    const repoNote = repo ? ` for repo \`${repo}\`` : "";
+    const prompt = [
+      `[copilot-evo mine history] Run \`/evo-mine\` for the past ${days} days${repoNote}:`,
+      `1. Call \`evo_mine_history({ days: ${days}${repo ? `, repo: "${repo}"` : ""} })\` to inspect unmined local session checkpoints and high-signal turns (optionally supplement with \`session_store_sql\` \`source: "local"\` if needed).`,
+      "2. Distill at most 3-5 genuinely reusable, atomic English candidates (`Knowledge`, `Rule`, or `Fix`), skipping one-off edits and typos.",
+      "3. Check existing experiences via `evo_search` to label each candidate as **New** or **Refine `<id>`**.",
+      "4. Present a concise preview and confirm via `ask_user` before calling `evo_solidify` (`scope: \"local\"`). Never auto-push to team.",
+      "5. Call `evo_mine_history({ markMinedIds: [...] })` after review so already-mined sessions are not re-processed.",
     ].join("\n");
     await activeSession.send({ prompt });
   },
@@ -610,20 +625,15 @@ const session = await joinSession({
         }
       }
 
-      if (isAction && shouldNudgePostToolUse(sessionState)) {
+      // Only nudge on explicit rule cues to avoid reminder fatigue on routine edits.
+      if (isAction && sessionState.turnHadStrategyCue && shouldNudgePostToolUse(sessionState)) {
         sessionState.lastNudgeTurn = sessionState.turnIndex;
         const recalledNote = sessionState.turnRecalledIds.length
           ? ` Also upvote only the recalled experiences (${sessionState.turnRecalledIds.join(", ")}) that genuinely helped, or flag any noisy/miscategorized item via \`ask_user\` before updating/deleting.`
           : "";
-        if (sessionState.turnHadStrategyCue) {
-          return {
-            additionalContext:
-              `[copilot-evo rule capture pending] The user stated a reusable workflow or action rule in this turn (\`${sessionState.lastPrompt}\`), and \`evo_solidify\` has not been called yet. Load \`evo_solidify\` via \`tool_search_tool\` (if needed) and call \`evo_solidify\` in English (\`scope: "local"\`) before finishing.${recalledNote}`,
-          };
-        }
         return {
           additionalContext:
-            `[copilot-evo semantic check] An action or edit completed in this turn. If this work uncovered genuinely reusable Knowledge, Rule, or verified Fix (skip routine edits and one-off typos), proactively call \`evo_solidify\` atomically in English (\`scope: "local"\`).${recalledNote}`,
+            `[copilot-evo rule capture pending] The user stated a reusable workflow or action rule in this turn (\`${sessionState.lastPrompt}\`), and \`evo_solidify\` has not been called yet. Load \`evo_solidify\` via \`tool_search_tool\` (if needed) and call \`evo_solidify\` in English (\`scope: "local"\`) before finishing.${recalledNote}`,
         };
       }
     },
@@ -1016,6 +1026,38 @@ const session = await joinSession({
           res = { ok: false, error: `Unsupported action: ${args.action}` };
         }
         if (res?.ok) canvasServer.broadcastUpdate(`sync_${args.action}`);
+        return JSON.stringify(res, null, 2);
+      },
+    },
+    {
+      name: "evo_mine_history",
+      description:
+        "Scan unmined local Copilot session checkpoints and high-signal turns (workflow cues, corrections, error recoveries) within a time/repo window to mine reusable Experiences, or mark reviewed session IDs as mined.",
+      parameters: {
+        type: "object",
+        properties: {
+          days: { type: "number", description: "Lookback window in days (default 7, max 90)" },
+          repo: { type: "string", description: "Optional owner/repo filter (omit for all repos)" },
+          limit: { type: "number", description: "Maximum unmined sessions to return (default 10, max 30)" },
+          includeMined: { type: "boolean", description: "Include already-mined sessions (default false)" },
+          markMinedIds: {
+            type: "array",
+            items: { type: "string" },
+            description: "Session IDs to mark as mined in mine-state.json after review",
+          },
+        },
+      },
+      handler: async (args = {}) => {
+        if (Array.isArray(args.markMinedIds) && args.markMinedIds.length) {
+          const marked = markSessionsMined(evoHome, args.markMinedIds);
+          return JSON.stringify(marked, null, 2);
+        }
+        const res = mineLocalSessionHistory(evoHome, {
+          days: args.days,
+          repo: args.repo,
+          limit: args.limit,
+          includeMined: Boolean(args.includeMined),
+        });
         return JSON.stringify(res, null, 2);
       },
     },

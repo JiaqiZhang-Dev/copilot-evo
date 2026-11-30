@@ -1665,6 +1665,8 @@ async function mutate(endpoint, body) {
     setLoadingOverlay(true, "Sending feedback to Copilot...");
   } else if (endpoint === "/api/assets/graduate-request") {
     setLoadingOverlay(true, "Sending to Copilot...");
+  } else if (endpoint === "/api/mine/request") {
+    setLoadingOverlay(true, "Starting /evo-mine in chat...");
   }
   try {
     const res = await fetch(endpoint, {
@@ -1727,6 +1729,8 @@ async function mutate(endpoint, body) {
       if (el("refine-input")) el("refine-input").value = "";
     } else if (endpoint === "/api/assets/graduate-request") {
       showToast("Sent to Copilot", "Drafting .github/ instructions/skill PR in chat...");
+    } else if (endpoint === "/api/mine/request") {
+      showToast("Mining history in chat", "Scanning recent Copilot sessions for reusable experiences...");
     } else if (endpoint === "/api/arena/validate") {
       if (data.passed) {
         showBanner(`Validation PASSED for ${data.assetId}.`);
@@ -1821,6 +1825,10 @@ async function bootstrapConnection() {
 }
 
 async function init() {
+
+  el("btn-mine-history")?.addEventListener("click", () => {
+    mutate("/api/mine/request", { days: 7 });
+  });
 
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {

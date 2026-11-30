@@ -2,6 +2,16 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.16.0] - 2026-11-30
+
+### Added
+- **Historical session mining (`/evo-mine` & `evo_mine_history`)**: Scan unmined local Copilot session checkpoints and high-signal turns (workflow cues, corrections, error→recovery pairs) across a time or repo window, deduplicate against existing experiences, confirm before saving locally, and track mined sessions in `~/.copilot/evo/mine-state.json`.
+- **Canvas `Mine` button**: Launch `/evo-mine` directly from the Copilot Evo topbar (`POST /api/mine/request`).
+
+### Changed
+- **Lower live-turn nudge noise**: Removed the generic per-edit `[copilot-evo semantic check]` reminder in `onPostToolUse` so live turns only nudge on explicit workflow/rule cues, real error recoveries, or explicit corrections.
+- **Clean Copilot Desktop message footers**: Strip untagged `This reference identifies this direct user message...` footers in `stripRuntimePromptMetadata()`.
+
 ## [0.15.6] - 2026-11-30
 
 ### Removed

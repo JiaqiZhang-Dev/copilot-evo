@@ -250,11 +250,15 @@ const UNCLOSED_RUNTIME_TAG_RE = new RegExp(
   "gi"
 );
 
+const RUNTIME_FOOTER_RE =
+  /This reference identifies this direct user message\.[\s\S]*$/i;
+
 export function stripRuntimePromptMetadata(rawPrompt) {
   let text = String(rawPrompt || "");
   if (!text) return "";
   text = text.replace(CLOSED_RUNTIME_TAG_RE, " ");
   text = text.replace(UNCLOSED_RUNTIME_TAG_RE, " ");
+  text = text.replace(RUNTIME_FOOTER_RE, " ");
   text = text.replace(/^(?:\s*\[\[[A-Z0-9_-]+\]\]\s*)+/g, "");
   return text.replace(/\s+/g, " ").trim();
 }
@@ -2408,4 +2412,255 @@ export async function runAssetValidation(evoHome, id, workingDirectory) {
   });
 
   return { ok: true, passed: allPassed, assetId: id, results };
+}
+
+function parseSimpleYamlMap(raw) {
+  const map = {};
+  for (const line of String(raw || "").split(/\r?\n/)) {
+    const match = line.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+    if (!match) continue;
+    const key = match[1].trim();
+    let val = match[2].trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    map[key] = val;
+  }
+  return map;
+}
+
+export function loadMineState(evoHome) {
+  const data = readJsonSafe(path.join(evoHome, "mine-state.json"), { sessions: {} });
+  return {
+    sessions: data && typeof data.sessions === "object" && !Array.isArray(data.sessions) ? data.sessions : {},
+  };
+}
+
+export function markSessionsMined(evoHome, sessionIds = [], { mtimeMap = {} } = {}) {
+  const ids = Array.from(new Set((Array.isArray(sessionIds) ? sessionIds : []).map((s) => String(s || "").trim()).filter(Boolean)));
+  if (!ids.length) return { ok: true, marked: 0 };
+  const state = loadMineState(evoHome);
+  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  for (const id of ids) {
+    state.sessions[id] = {
+      minedAt: nowIso,
+      mtimeMs: Number(mtimeMap[id] || nowMs),
+    };
+  }
+  const entries = Object.entries(state.sessions)
+    .sort((a, b) => Date.parse(b[1]?.minedAt || 0) - Date.parse(a[1]?.minedAt || 0))
+    .slice(0, 500);
+  writeJson(path.join(evoHome, "mine-state.json"), { sessions: Object.fromEntries(entries) });
+  return { ok: true, marked: ids.length, ids };
+}
+
+function readTailUtf8(filePath, maxBytes = 512 * 1024) {
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size === 0) return "";
+    if (stat.size <= maxBytes) {
+      return fs.readFileSync(filePath, "utf8");
+    }
+    const fd = fs.openSync(filePath, "r");
+    try {
+      const buf = Buffer.allocUnsafe(maxBytes);
+      const start = Math.max(0, stat.size - maxBytes);
+      const bytesRead = fs.readSync(fd, buf, 0, maxBytes, start);
+      const text = buf.subarray(0, bytesRead).toString("utf8");
+      const firstNewline = text.indexOf("\n");
+      return firstNewline >= 0 ? text.slice(firstNewline + 1) : text;
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return "";
+  }
+}
+
+function extractCheckpointsFromSessionDir(sessionDir, maxCheckpoints = 3) {
+  const cpDir = path.join(sessionDir, "checkpoints");
+  if (!fs.existsSync(cpDir)) return [];
+  try {
+    const files = fs
+      .readdirSync(cpDir)
+      .filter((name) => name.endsWith(".md") && name.toLowerCase() !== "index.md")
+      .sort()
+      .reverse()
+      .slice(0, maxCheckpoints);
+    const out = [];
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(cpDir, file), "utf8");
+      const overviewMatch = content.match(/<overview>([\s\S]*?)<\/overview>/i);
+      const techMatch = content.match(/<technical_details>([\s\S]*?)<\/technical_details>/i);
+      const excerpt = [
+        overviewMatch ? overviewMatch[1].trim() : content.slice(0, 500).trim(),
+        techMatch ? techMatch[1].trim().slice(0, 400) : "",
+      ]
+        .filter(Boolean)
+        .join(" | ")
+        .replace(/\s+/g, " ")
+        .slice(0, 700);
+      if (excerpt) {
+        out.push({ file, excerpt });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function extractHighSignalTurnsFromEvents(eventsPath, maxTurns = 6) {
+  const raw = readTailUtf8(eventsPath, 512 * 1024);
+  if (!raw) return [];
+  const turns = [];
+  let lastPrompt = "";
+  let lastFailedTool = null;
+
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line || line[0] !== "{") continue;
+    let ev;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const type = String(ev.type || "");
+    const data = ev.data || {};
+    if (type === "user.message") {
+      const cleaned = stripRuntimePromptMetadata(data.content || data.transformedContent || "");
+      if (!cleaned || cleaned.startsWith("[copilot-evo")) continue;
+      lastPrompt = cleaned;
+      const reasons = [];
+      if (hasStrategyCue(cleaned)) reasons.push("workflow_rule");
+      if (hasCorrectionOrPitfallCue(cleaned)) reasons.push("correction_or_pitfall");
+      if (reasons.length) {
+        turns.push({
+          reason: reasons.join("+"),
+          prompt: cleaned.slice(0, 260),
+          ts: ev.timestamp || "",
+        });
+      }
+    } else if (type === "tool.execution_complete") {
+      const toolName = String(data.toolName || data.name || "");
+      const success = data.success !== false;
+      const resultText = String(data.result?.content || data.error?.message || "");
+      if (!success && !isTrivialToolFailure(toolName, resultText)) {
+        const sigs = extractSignals(resultText, [], { includePlatform: false });
+        if (sigs.length) {
+          lastFailedTool = { toolName, signals: sigs.slice(0, 4), error: resultText.replace(/\s+/g, " ").slice(0, 180) };
+        }
+      } else if (success && lastFailedTool && (toolName === lastFailedTool.toolName || isActionToolName(toolName))) {
+        turns.push({
+          reason: "error_recovery",
+          prompt: lastPrompt.slice(0, 200),
+          signals: lastFailedTool.signals,
+          error: lastFailedTool.error,
+          ts: ev.timestamp || "",
+        });
+        lastFailedTool = null;
+      }
+    }
+  }
+  return turns.slice(-maxTurns);
+}
+
+export function mineLocalSessionHistory(
+  evoHome,
+  {
+    days = 7,
+    repo = "",
+    limit = 10,
+    includeMined = false,
+    sessionStateDir = path.join(os.homedir(), ".copilot", "session-state"),
+  } = {}
+) {
+  const safeDays = Math.max(1, Math.min(90, Number(days) || 7));
+  const safeLimit = Math.max(1, Math.min(30, Number(limit) || 10));
+  const cutoffMs = Date.now() - safeDays * 86400000;
+  const normalizedRepo = repo ? normalizeRepoSlug(repo) : "";
+  const repoFilter = normalizedRepo && normalizedRepo !== "*" ? normalizedRepo.toLowerCase() : "";
+  const mineState = loadMineState(evoHome);
+
+  if (!fs.existsSync(sessionStateDir)) {
+    return { ok: true, scannedCount: 0, skippedMined: 0, candidates: [], sessionStateDir };
+  }
+
+  let entries = [];
+  try {
+    entries = fs.readdirSync(sessionStateDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+  } catch (err) {
+    return { ok: false, error: `Failed to read session-state directory: ${err.message}` };
+  }
+
+  const dirsWithStat = [];
+  for (const entry of entries) {
+    const dirPath = path.join(sessionStateDir, entry.name);
+    const eventsPath = path.join(dirPath, "events.jsonl");
+    const wsPath = path.join(dirPath, "workspace.yaml");
+    try {
+      const mtimeMs = fs.existsSync(eventsPath)
+        ? fs.statSync(eventsPath).mtimeMs
+        : fs.existsSync(wsPath)
+          ? fs.statSync(wsPath).mtimeMs
+          : fs.statSync(dirPath).mtimeMs;
+      if (mtimeMs < cutoffMs) continue;
+      dirsWithStat.push({ id: entry.name, dirPath, eventsPath, wsPath, mtimeMs });
+    } catch {
+      // ignore unreadable session folders
+    }
+  }
+
+  dirsWithStat.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  let scannedCount = 0;
+  let skippedMined = 0;
+  const candidates = [];
+
+  for (const item of dirsWithStat) {
+    if (candidates.length >= safeLimit) break;
+    const prevMined = mineState.sessions[item.id];
+    if (!includeMined && prevMined && Number(prevMined.mtimeMs || 0) >= item.mtimeMs - 1000) {
+      skippedMined++;
+      continue;
+    }
+
+    const ws = fs.existsSync(item.wsPath)
+      ? parseSimpleYamlMap(fs.readFileSync(item.wsPath, "utf8"))
+      : {};
+    const sessionRepo = normalizeRepoSlug(ws.repository || (ws.cwd ? detectRepoSlug(ws.cwd) : "") || "");
+    if (repoFilter && (!sessionRepo || !sessionRepo.toLowerCase().includes(repoFilter))) {
+      continue;
+    }
+
+    scannedCount++;
+    const checkpoints = extractCheckpointsFromSessionDir(item.dirPath, 3);
+    const highSignalTurns = fs.existsSync(item.eventsPath)
+      ? extractHighSignalTurnsFromEvents(item.eventsPath, 6)
+      : [];
+    if (!checkpoints.length && !highSignalTurns.length) continue;
+
+    candidates.push(
+      sanitizePayload({
+        sessionId: item.id,
+        summary: String(ws.summary || "").slice(0, 140),
+        repository: sessionRepo || "*",
+        branch: String(ws.branch || "").slice(0, 80),
+        updatedAt: ws.updated_at || new Date(item.mtimeMs).toISOString(),
+        mtimeMs: Math.floor(item.mtimeMs),
+        checkpoints,
+        highSignalTurns,
+      })
+    );
+  }
+
+  return {
+    ok: true,
+    days: safeDays,
+    repo: repoFilter || "*",
+    scannedCount,
+    skippedMined,
+    candidates,
+  };
 }

@@ -10,6 +10,7 @@ test("evo canvas server serves UI, state snapshot, and enforces token on mutatio
   const evoHome = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-"));
   const refineCalls = [];
   const graduateCalls = [];
+  const mineCalls = [];
   const server = createEvoCanvasServer({
     evoHome,
     idleCloseDelayMs: 0,
@@ -18,6 +19,9 @@ test("evo canvas server serves UI, state snapshot, and enforces token on mutatio
     },
     onGraduateRequest: async (payload) => {
       graduateCalls.push(payload);
+    },
+    onMineHistoryRequest: async (payload) => {
+      mineCalls.push(payload);
     },
   });
 
@@ -171,6 +175,19 @@ test("evo canvas server serves UI, state snapshot, and enforces token on mutatio
     assert.equal(gradReqRes.status, 200);
     assert.equal(graduateCalls.length, 1);
     assert.equal(graduateCalls[0].asset.id, "exp-local-promote");
+
+    const mineReqRes = await fetch(`${baseUrl}/api/mine/request`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Evo-Token": canvasToken,
+      },
+      body: JSON.stringify({ days: 14, repo: "JiaqiZhang-Dev/copilot-evo" }),
+    });
+    assert.equal(mineReqRes.status, 200);
+    assert.equal(mineCalls.length, 1);
+    assert.equal(mineCalls[0].days, 14);
+    assert.equal(mineCalls[0].repo, "JiaqiZhang-Dev/copilot-evo");
 
     const disconnectCfgRes = await fetch(`${baseUrl}/api/sync/configure`, {
       method: "POST",
