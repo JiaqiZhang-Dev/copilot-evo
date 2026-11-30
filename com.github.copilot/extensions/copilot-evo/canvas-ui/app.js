@@ -1436,16 +1436,23 @@ function render() {
   }
 
   const pendingCaptures = Array.isArray(state?.pendingCaptures) ? state.pendingCaptures : [];
+  const firstCapture = pendingCaptures[0];
+  const captureContext = firstCapture
+    ? [firstCapture.sessionName, firstCapture.repo].filter(Boolean).join(" · ")
+    : "";
+  const capturePreview = firstCapture
+    ? `${captureContext ? `[${captureContext}] ` : ""}${firstCapture.prompt || firstCapture.assistantSummary || ""}`
+    : "";
   const pendingCaptureHtml = pendingCaptures.length
     ? `<div class="pending-capture-banner">
          <div class="pending-capture-head">
            <span class="pending-capture-title">Uncaptured turn detected (${pendingCaptures.length})</span>
-           <span class="pending-capture-reason">${escapeHtml(pendingCaptures[0].reason || "revision")}</span>
+           <span class="pending-capture-reason">${escapeHtml(firstCapture.reason || "revision")}</span>
          </div>
-         <div class="pending-capture-prompt" title="${escapeHtml(pendingCaptures[0].prompt)}">${escapeHtml(pendingCaptures[0].prompt)}</div>
+         <div class="pending-capture-prompt" title="${escapeHtml(capturePreview)}">${escapeHtml(capturePreview)}</div>
          <div class="pending-capture-actions">
-           <button class="btn btn-primary" data-extract-capture="${escapeHtml(pendingCaptures[0].id)}" type="button">Extract with Copilot</button>
-           <button class="btn" data-dismiss-capture="${escapeHtml(pendingCaptures[0].id)}" type="button">Dismiss</button>
+           <button class="btn btn-primary" data-extract-capture="${escapeHtml(firstCapture.id)}" type="button">Extract with Copilot</button>
+           <button class="btn" data-dismiss-capture="${escapeHtml(firstCapture.id)}" type="button">Dismiss</button>
          </div>
        </div>`
     : "";

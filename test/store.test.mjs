@@ -45,6 +45,7 @@ import {
   shouldNudgePostToolUse,
   shouldReflectOnAgentStop,
   solidifyAsset,
+  stripRuntimePromptMetadata,
   syncRepoPull,
   syncRepoPush,
   syncScoreDeltasOnly,
@@ -735,6 +736,55 @@ test("runAssetValidation executes whitelisted command and updates outcome", asyn
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(bundledDir, { recursive: true, force: true });
+  }
+});
+
+test("stripRuntimePromptMetadata removes Copilot Desktop wrapper tags and cleans legacy pending captures", () => {
+  const raw = [
+    "[[PLAN]] <copilot_tauri_workspace>",
+    "Branch fields are JSON strings. Decode them exactly for Git/tool arguments.",
+    "project_session_id: abc-123",
+    "</copilot_tauri_workspace>",
+    "<current_datetime>2026-11-30T10:00:00Z</current_datetime>",
+    "<system_reminder>internal</system_reminder>",
+    "Why are there no required reviewers on PR #17710?",
+  ].join("\n");
+  assert.equal(stripRuntimePromptMetadata(raw), "Why are there no required reviewers on PR #17710?");
+
+  const home = makeTempDir();
+  try {
+    const added = addPendingCapture(home, {
+      sessionId: "sess-1",
+      sessionName: "PR review",
+      repo: "Azure/azure-sdk-tools",
+      turnIndex: 1,
+      reason: "error recovery",
+      prompt: raw,
+      assistantSummary: "Checked CODEOWNERS.",
+    });
+    assert.equal(added.prompt, "Why are there no required reviewers on PR #17710?");
+
+    // Simulate legacy truncated entry whose prompt was only unclosed <copilot_tauri_workspace> metadata
+    fs.writeFileSync(
+      path.join(home, "pending-captures.json"),
+      JSON.stringify([
+        {
+          id: "cap-legacy",
+          sessionId: "sess-legacy",
+          sessionName: "Image upload",
+          repo: "Azure/azure-sdk-tools",
+          turnIndex: 1,
+          reason: "error recovery",
+          prompt: "[[PLAN]] <copilot_tauri_workspace>\nBranch fields are JSON strings.\nproject_id: 123",
+          assistantSummary: "Checked PR #17710 and CODEOWNERS.",
+        },
+      ])
+    );
+    const loaded = loadPendingCaptures(home);
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0].prompt, "Checked PR #17710 and CODEOWNERS.");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
 

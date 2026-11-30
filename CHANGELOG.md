@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.15.5] - 2026-11-30
+
+### Fixed
+- **Strip Copilot Desktop runtime metadata from prompts**: Clean `[[PLAN]]`, `<copilot_tauri_workspace>`, `<current_datetime>`, `<canvas-context>`, and `<system_reminder>` blocks before cue/signal extraction and pending capture storage, and sanitize legacy truncated `pending-captures.json` entries on load so the Canvas banner shows readable session context and prompt/summary text.
+
 ## [0.15.4] - 2026-11-30
 
 ### Fixed

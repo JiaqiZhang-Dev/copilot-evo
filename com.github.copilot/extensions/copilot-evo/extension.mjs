@@ -38,13 +38,14 @@ import {
   setEventSessionContext,
   shouldNudgePostToolUse,
   solidifyAsset,
+  stripRuntimePromptMetadata,
   syncRepoPull,
   syncRepoPush,
   syncScoreDeltasOnly,
 } from "./store.mjs";
 
 const evoHome = initStore();
-const EXTENSION_VERSION = "0.15.4";
+const EXTENSION_VERSION = "0.15.5";
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 
@@ -339,30 +340,31 @@ const session = await joinSession({
           sessionState.priorActionTargets.add(key);
         }
       }
+      const cleanPrompt = stripRuntimePromptMetadata(input.prompt);
       sessionState.turnIndex++;
-      sessionState.lastPrompt = String(input.prompt || "").slice(0, 240);
+      sessionState.lastPrompt = cleanPrompt.slice(0, 240);
       sessionState.lastAssistantSummary = "";
       sessionState.turnTargets = new Set();
       sessionState.turnActionTools = 0;
       sessionState.turnHadRecovery = false;
       sessionState.turnHadCorrection = false;
-      sessionState.turnHadNegativeFeedback = hasNegativeFeedbackCue(input.prompt);
-      sessionState.turnHadStrategyCue = hasStrategyCue(input.prompt);
+      sessionState.turnHadNegativeFeedback = hasNegativeFeedbackCue(cleanPrompt);
+      sessionState.turnHadStrategyCue = hasStrategyCue(cleanPrompt);
       sessionState.turnHadFollowUpEdit = false;
       sessionState.turnRecalledIds = [];
       if (input.workingDirectory) lastWorkingDirectory = input.workingDirectory;
       const currentRepo = detectRepoSlug(lastWorkingDirectory);
       const { rules, fixes, knowledge, config } = loadStore(evoHome);
       const failureSignals = sessionState.recentFailures.flatMap((f) => f.signals);
-      const isReview = isPrReviewCue(input.prompt);
-      trackActivePaths(input.prompt);
+      const isReview = isPrReviewCue(cleanPrompt);
+      trackActivePaths(cleanPrompt);
       const activePaths = Array.from(sessionState.recentPaths);
-      const signals = extractSignals(input.prompt, failureSignals, { includePlatform: false });
+      const signals = extractSignals(cleanPrompt, failureSignals, { includePlatform: false });
       const matched =
-        signals.length || hasStrategyCue(input.prompt) || (isReview && currentRepo) || activePaths.length
+        signals.length || hasStrategyCue(cleanPrompt) || (isReview && currentRepo) || activePaths.length
           ? selectAssets({
               signals,
-              query: input.prompt,
+              query: cleanPrompt,
               repo: currentRepo,
               activePaths,
               excludeIds: isReview ? [] : getPromptCooldownIds(),
@@ -379,12 +381,12 @@ const session = await joinSession({
         sessionState.protocolInjected = true;
         parts.push(ACTIVE_PROTOCOL);
       }
-      if (hasNegativeFeedbackCue(input.prompt) && sessionState.activeAssets.length) {
+      if (hasNegativeFeedbackCue(cleanPrompt) && sessionState.activeAssets.length) {
         parts.push(
           `[copilot-evo feedback signal] The user expressed dissatisfaction or correction while active assets (${sessionState.activeAssets.join(", ")}) were in context. If any of those assets misled the approach, call \`evo_manage_asset({ action: "downvote", id })\` or supersede it via \`evo_solidify\`.`
         );
       }
-      if (hasCorrectionOrPitfallCue(input.prompt)) {
+      if (hasCorrectionOrPitfallCue(cleanPrompt)) {
         sessionState.pendingCorrection = { ts: Date.now() };
         sessionState.turnHadCorrection = true;
         parts.push(
@@ -400,7 +402,7 @@ const session = await joinSession({
         recordRecallEvent(matched, { trigger: "prompt", signals });
         parts.push(formatAssetsContext(matched, { isReview }));
       }
-      if (hasStrategyCue(input.prompt)) {
+      if (hasStrategyCue(cleanPrompt)) {
         parts.push(
           "[copilot-evo rule signal] This prompt states a reusable rule, pitfall, or workflow preference. Load `evo_solidify` via `tool_search_tool` if needed, call `evo_solidify` in English with `scope: \"local\"`, show the preview, and ask the user before promoting to `team` or syncing."
         );

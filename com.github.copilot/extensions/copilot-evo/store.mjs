@@ -228,13 +228,64 @@ export function readRecentEvents(evoHome, limit = 50) {
 
 const MAX_PENDING_CAPTURES = 10;
 
+const RUNTIME_WRAPPER_TAGS = [
+  "copilot_tauri_workspace",
+  "current_datetime",
+  "canvas-context",
+  "system_reminder",
+  "system_notification",
+  "app_user_message_source_json",
+  "workspace_context",
+  "environment_context",
+  "attached_files",
+  "invoked_skills",
+  "memories",
+  "session_context",
+];
+
+const CLOSED_RUNTIME_TAG_RE = new RegExp(
+  `<(${RUNTIME_WRAPPER_TAGS.join("|")})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1>`,
+  "gi"
+);
+const UNCLOSED_RUNTIME_TAG_RE = new RegExp(
+  `<(${RUNTIME_WRAPPER_TAGS.join("|")})(?:\\s[^>]*)?>[\\s\\S]*$`,
+  "gi"
+);
+
+export function stripRuntimePromptMetadata(rawPrompt) {
+  let text = String(rawPrompt || "");
+  if (!text) return "";
+  text = text.replace(CLOSED_RUNTIME_TAG_RE, " ");
+  text = text.replace(UNCLOSED_RUNTIME_TAG_RE, " ");
+  text = text.replace(/^(?:\s*\[\[[A-Z0-9_-]+\]\]\s*)+/g, "");
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function normalizePendingCapture(item) {
+  if (!item || typeof item !== "object") return null;
+  const cleanedPrompt = stripRuntimePromptMetadata(item.prompt);
+  const assistantSummary = String(item.assistantSummary || "").replace(/\s+/g, " ").trim().slice(0, 280);
+  const displayPrompt = (cleanedPrompt || assistantSummary || String(item.sessionName || "")).slice(0, 280);
+  if (!displayPrompt) return null;
+  return {
+    ...item,
+    prompt: displayPrompt,
+    assistantSummary,
+  };
+}
+
 export function loadPendingCaptures(evoHome) {
   const list = readJsonSafe(path.join(evoHome, "pending-captures.json"), []);
-  return Array.isArray(list) ? list : [];
+  if (!Array.isArray(list)) return [];
+  return list.map(normalizePendingCapture).filter(Boolean);
 }
 
 export function addPendingCapture(evoHome, capture) {
-  if (!capture || !capture.prompt) return null;
+  if (!capture) return null;
+  const cleanedPrompt = stripRuntimePromptMetadata(capture.prompt);
+  const assistantSummary = String(capture.assistantSummary || "").replace(/\s+/g, " ").trim().slice(0, 280);
+  const displayPrompt = (cleanedPrompt || assistantSummary).slice(0, 280);
+  if (!displayPrompt) return null;
   const filePath = path.join(evoHome, "pending-captures.json");
   const list = loadPendingCaptures(evoHome);
   const id = String(capture.id || `cap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
@@ -246,8 +297,8 @@ export function addPendingCapture(evoHome, capture) {
     repo: String(capture.repo || "").slice(0, 120),
     turnIndex: Number(capture.turnIndex || 0),
     reason: String(capture.reason || "revision").slice(0, 60),
-    prompt: String(capture.prompt || "").slice(0, 280),
-    assistantSummary: String(capture.assistantSummary || "").slice(0, 280),
+    prompt: displayPrompt,
+    assistantSummary,
     targets: Array.isArray(capture.targets) ? capture.targets.slice(0, 5) : [],
     recalledIds: Array.isArray(capture.recalledIds) ? capture.recalledIds.slice(0, 5) : [],
   });
