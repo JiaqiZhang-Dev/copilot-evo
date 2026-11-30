@@ -45,7 +45,7 @@ import {
 } from "./store.mjs";
 
 const evoHome = initStore();
-const EXTENSION_VERSION = "0.16.0";
+const EXTENSION_VERSION = "0.16.1";
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 
@@ -152,7 +152,7 @@ const canvasServer = createEvoCanvasServer({
     const prompt = [
       `[copilot-evo mine history] Run \`/evo-mine\` for the past ${days} days${repoNote}:`,
       `1. Call \`evo_mine_history({ days: ${days}${repo ? `, repo: "${repo}"` : ""} })\` to inspect unmined local session checkpoints and high-signal turns (optionally supplement with \`session_store_sql\` \`source: "local"\` if needed).`,
-      "2. Distill at most 3-5 genuinely reusable, atomic English candidates (`Knowledge`, `Rule`, or `Fix`), skipping one-off edits and typos.",
+      "2. Distill at most 3-5 genuinely reusable, atomic English candidates (`Knowledge`, `Rule`, or `Fix`). Prioritize external platform/runtime quirks, cross-repo gotchas, non-obvious error fixes, and user workflow rules; skip facts already obvious from reading the repo's own code/schemas, one-off edits, and typos.",
       "3. Check existing experiences via `evo_search` to label each candidate as **New** or **Refine `<id>`**.",
       "4. Present a concise preview and confirm via `ask_user` before calling `evo_solidify` (`scope: \"local\"`). Never auto-push to team.",
       "5. Call `evo_mine_history({ markMinedIds: [...] })` after review so already-mined sessions are not re-processed.",
@@ -258,7 +258,7 @@ function recordRecallEvent(matched, { trigger, signals = [], toolName = "" } = {
 const ACTIVE_PROTOCOL = [
   "[copilot-evo active protocol]",
   "1. Extension tools (`evo_solidify`, `evo_sync_repo`, `evo_search`, `evo_status`, `evo_manage_asset`) may be deferred; load them with `tool_search_tool` whenever needed.",
-  "2. Auto-discover & solidify atomically locally first (English only): Proactively call `evo_solidify` with `scope: \"local\"` whenever you uncover non-obvious domain/architecture/platform facts (`kind: \"Knowledge\"`), resolve a non-obvious error (`kind: \"Fix\"`), fix a user-reported mistake or rendering quirk (even when no tool errored), or when the user states/verifies reusable conventions or workflows (`kind: \"Rule\"`, even if also saved via `store_memory`). Skip trivial typos. Keep each Experience ATOMIC (one focused topic, 2-4 targeted signals, 1-3 concise points/steps); split distinct concerns into separate `evo_solidify` calls, and attach verified public `https://` `references` (PR, issue, commit, or official docs URLs) as evidence when available. Write ALL solidified fields (`title`, `summary`, `signals`, `strategy`, `solution`) in concise English.",
+  "2. Auto-discover & solidify atomically locally first (English only): Proactively call `evo_solidify` with `scope: \"local\"` whenever you uncover external platform/runtime quirks or cross-repo gotchas not obvious from reading the repo's own code (`kind: \"Knowledge\"`), resolve a non-obvious error (`kind: \"Fix\"`), fix a user-reported mistake or rendering quirk (even when no tool errored), or when the user states/verifies reusable conventions or workflows (`kind: \"Rule\"`, even if also saved via `store_memory`). Skip facts easily read from local code/schemas and trivial typos. Keep each Experience ATOMIC (one focused topic, 2-4 targeted signals, 1-3 concise points/steps); split distinct concerns into separate `evo_solidify` calls, and attach verified public `https://` `references` (PR, issue, commit, or official docs URLs) as evidence when available. Write ALL solidified fields (`title`, `summary`, `signals`, `strategy`, `solution`) in concise English.",
   "3. Preview & MUST ask via `ask_user` before sharing to team: Immediately after `evo_solidify` succeeds with `scope: \"local\"`, show the concise English preview (`id`, `title`, `summary`, `signals`, `strategy`/`solution`) AND, if `evo_solidify` did not already prompt via native UI (`sharedToTeam` is unset and `needsRefinement` is unset), call `ask_user` with choices `[\"Keep local\", \"Share with team\", \"Refine this experience\"]`. Only call `evo_manage_asset({ action: \"promote_team\", id })` and `evo_sync_repo({ action: \"push\" })` after explicit user confirmation.",
   "4. Explicit attribution & quality audit: Only call `evo_manage_asset({ action: \"upvote\", id })` for recalled experiences that genuinely helped solve or guide the task, and `downvote` any that were misleading. If a recalled experience is wrong, unhelpful, or has overly broad/miscategorized `kind`, `signals`, or `repoScope`, flag it concisely (current vs. proposed change or deletion reason) and call `ask_user` with `[\"Update experience\", \"Delete experience\", \"Downvote only\", \"Keep as-is\"]` before mutating (`evo_solidify` in place/`supersedes` or `evo_manage_asset`). If a `team`-scoped experience was updated or deleted, ask/confirm before pushing via `evo_sync_repo({ action: \"push\" })`.",
 ].join("\n");

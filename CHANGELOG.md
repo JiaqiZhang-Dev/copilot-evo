@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.16.1] - 2026-11-30
+
+### Changed
+- **Higher signal bar for Knowledge capture & `/evo-mine`**: Focus `Knowledge` capture and `/evo-mine` distillation on external platform/runtime quirks, cross-repo gotchas, non-obvious error fixes, and user workflow rules, skipping facts easily read from the repo's own code or schemas.
+
 ## [0.16.0] - 2026-11-30
 
 ### Added
