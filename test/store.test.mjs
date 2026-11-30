@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
-  addPendingCapture,
   appendEvent,
   computeGdiBreakdown,
   computeGdiScore,
@@ -30,7 +29,6 @@ import {
   isFollowUpEditTrajectory,
   isPrReviewCue,
   isTrivialToolFailure,
-  loadPendingCaptures,
   loadStore,
   manageAsset,
   maybeAutoPull,
@@ -38,7 +36,6 @@ import {
   readRecentEvents,
   recordAssetOutcome,
   recordAssetRecalls,
-  removePendingCapture,
   runAssetValidation,
   selectAssets,
   setEventSessionContext,
@@ -739,7 +736,7 @@ test("runAssetValidation executes whitelisted command and updates outcome", asyn
   }
 });
 
-test("stripRuntimePromptMetadata removes Copilot Desktop wrapper tags and cleans legacy pending captures", () => {
+test("stripRuntimePromptMetadata removes Copilot Desktop wrapper tags", () => {
   const raw = [
     "[[PLAN]] <copilot_tauri_workspace>",
     "Branch fields are JSON strings. Decode them exactly for Git/tool arguments.",
@@ -750,42 +747,6 @@ test("stripRuntimePromptMetadata removes Copilot Desktop wrapper tags and cleans
     "Why are there no required reviewers on PR #17710?",
   ].join("\n");
   assert.equal(stripRuntimePromptMetadata(raw), "Why are there no required reviewers on PR #17710?");
-
-  const home = makeTempDir();
-  try {
-    const added = addPendingCapture(home, {
-      sessionId: "sess-1",
-      sessionName: "PR review",
-      repo: "Azure/azure-sdk-tools",
-      turnIndex: 1,
-      reason: "error recovery",
-      prompt: raw,
-      assistantSummary: "Checked CODEOWNERS.",
-    });
-    assert.equal(added.prompt, "Why are there no required reviewers on PR #17710?");
-
-    // Simulate legacy truncated entry whose prompt was only unclosed <copilot_tauri_workspace> metadata
-    fs.writeFileSync(
-      path.join(home, "pending-captures.json"),
-      JSON.stringify([
-        {
-          id: "cap-legacy",
-          sessionId: "sess-legacy",
-          sessionName: "Image upload",
-          repo: "Azure/azure-sdk-tools",
-          turnIndex: 1,
-          reason: "error recovery",
-          prompt: "[[PLAN]] <copilot_tauri_workspace>\nBranch fields are JSON strings.\nproject_id: 123",
-          assistantSummary: "Checked PR #17710 and CODEOWNERS.",
-        },
-      ])
-    );
-    const loaded = loadPendingCaptures(home);
-    assert.equal(loaded.length, 1);
-    assert.equal(loaded[0].prompt, "Checked PR #17710 and CODEOWNERS.");
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
 });
 
 test("initStore defaults to local-only without bundling team experiences and configureSyncRepo connects/disconnects", async () => {
@@ -1005,19 +966,6 @@ test("findGraduationCandidates and graduateAsset write .github/ artifacts and su
       ),
       true
     );
-
-    const cap = addPendingCapture(home, {
-      sessionId: "sess-1",
-      turnIndex: 2,
-      reason: "cross-turn revision",
-      prompt: "why do we add such details in comments?",
-      targets: ["file:utils/content_sanitization.py"],
-      recalledIds: ["exp-path-scoped-rule"],
-    });
-    assert.ok(cap?.id);
-    assert.equal(loadPendingCaptures(home).length, 1);
-    assert.equal(removePendingCapture(home, cap.id).ok, true);
-    assert.equal(loadPendingCaptures(home).length, 0);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(bundledDir, { recursive: true, force: true });

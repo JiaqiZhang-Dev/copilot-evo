@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.15.6] - 2026-11-30
+
+### Removed
+- **Uncaptured turn banner on `session.idle`**: Removed the heuristic pending-capture queue and Canvas banner (`Extract with Copilot` / `Dismiss`) to eliminate false-positive noise from normal iterative edits.
+
 ## [0.15.5] - 2026-11-30
 
 ### Fixed
