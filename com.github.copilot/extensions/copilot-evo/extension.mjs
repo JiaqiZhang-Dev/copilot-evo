@@ -13,7 +13,6 @@ import {
   extractPathsFromText,
   extractSignals,
   extractToolTargetKey,
-  findGraduationCandidates,
   formatAssetPreview,
   getPendingScoreDeltaTotal,
   graduateAsset,
@@ -47,7 +46,7 @@ import {
 } from "./store.mjs";
 
 const evoHome = initStore();
-const EXTENSION_VERSION = "0.18.1";
+const EXTENSION_VERSION = "0.19.0";
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 
@@ -142,9 +141,10 @@ const canvasServer = createEvoCanvasServer({
       ),
       "",
       "Instructions:",
-      "1. Inspect existing `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `.github/skills/*/SKILL.md`, `README.md`, and `docs/*.md` in the current repo first. Decide whether to merge cleanly into an existing doc/instructions/skill file (e.g. `targetType: \"doc\"` with optional `section`) or create a new structured skill (`SKILL.md`) / instructions file.",
-      "2. Propose the target file path and structured content to the user, and confirm via `ask_user` whether to open a PR (`gh pr create` on a new branch), write locally only, or cancel.",
-      `3. After creating the PR or writing the file, call \`evo_graduate({ id: "${asset.id}", targetType, targetPath, prUrl, apply: true, markOnly: true })\` to mark it graduated and suppress redundant dynamic recall.`,
+      "1. First evaluate suitability: is this experience durable and repo-wide for all contributors (vs. a personal preference or transient workaround better kept dynamic in Copilot Evo)? If it should stay in Evo, explain why and offer to mark it via `evo_manage_asset({ action: \"keep_dynamic\", id: \"" + asset.id + "\" })`.",
+      "2. Otherwise inspect existing `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `.github/skills/*/SKILL.md`, `README.md`, and `docs/*.md` in the current repo first. Pick the best fit (`Knowledge` -> `README.md`/`docs/*.md` via `targetType: \"doc\"` with `section`; path-scoped `Rule` -> `.github/instructions/*.instructions.md`; repo-wide `Rule` -> `.github/copilot-instructions.md`; multi-step `Fix` playbook -> `.github/skills/*/SKILL.md`).",
+      "3. Propose the target file path and structured content to the user, and confirm via `ask_user` whether to open a PR (`gh pr create` on a new branch), write locally only, keep dynamic in Evo, or cancel.",
+      `4. After creating the PR or writing the file, call \`evo_graduate({ id: "${asset.id}", targetType, targetPath, prUrl, apply: true, markOnly: true })\` to mark it graduated and suppress redundant dynamic recall.`,
     ].join("\n");
     await activeSession.send({ prompt });
   },
@@ -337,17 +337,6 @@ const session = await joinSession({
       }
       const parts = [ACTIVE_PROTOCOL];
       if (matched.length) parts.push(formatAssetsContext(matched, { isReview }));
-      if (currentRepo) {
-        const candidates = findGraduationCandidates({ rules, fixes, knowledge, repo: currentRepo }).slice(0, 3);
-        if (candidates.length) {
-          const list = candidates
-            .map((c) => `${c.asset.id} -> ${c.recommendation.targetPath}`)
-            .join(", ");
-          parts.push(
-            `[copilot-evo graduation candidates] High-frequency repo experiences ready to graduate into .github/ (${list}). Offer to preview via \`evo_graduate\` when appropriate.`
-          );
-        }
-      }
       return { additionalContext: parts.join("\n\n") };
     },
 
@@ -948,13 +937,13 @@ const session = await joinSession({
     },
     {
       name: "evo_manage_asset",
-      description: "Inspect, promote to team, pin, upvote/downvote, or delete an Experience (Knowledge, Rule, or Fix) by ID. Use upvote/downvote only when a recalled experience genuinely helped or misled; confirm with the user before deleting or pushing team changes via evo_sync_repo.",
+      description: "Inspect, promote to team, pin, upvote/downvote, mark keep_dynamic/allow_graduation, or delete an Experience (Knowledge, Rule, or Fix) by ID. Use upvote/downvote only when a recalled experience genuinely helped or misled; confirm with the user before deleting or pushing team changes via evo_sync_repo.",
       parameters: {
         type: "object",
         properties: {
           action: {
             type: "string",
-            enum: ["inspect", "promote_team", "pin", "unpin", "upvote", "downvote", "delete"],
+            enum: ["inspect", "promote_team", "pin", "unpin", "upvote", "downvote", "keep_dynamic", "allow_graduation", "delete"],
           },
           id: { type: "string", description: "Experience ID" },
         },

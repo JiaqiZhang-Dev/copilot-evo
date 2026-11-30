@@ -390,8 +390,14 @@ function renderDetail(item) {
   const isRepoScoped = Boolean(item.repoScope && item.repoScope !== "*");
   const graduateBtn =
     isRepoScoped && !item.graduatedTo?.targetPath
-      ? `<button class="btn ${item.graduationCandidate ? "btn-primary" : ""}" data-graduate="${escapeHtml(item.id)}" type="button" title="Graduate into .github/ instructions or skill">Graduate to Repo</button>`
+      ? `<button class="btn ${item.graduationCandidate ? "btn-primary" : ""}" data-graduate="${escapeHtml(item.id)}" type="button" title="Evaluate suitability and graduate into repo docs or .github/">Graduate to Repo</button>`
       : "";
+  const keepDynamicBtn =
+    isRepoScoped && !item.graduatedTo?.targetPath && item.graduationCandidate
+      ? `<button class="btn btn-quiet" data-keep-dynamic="${escapeHtml(item.id)}" type="button" title="Keep dynamic in Copilot Evo and stop suggesting repo graduation">Keep in Evo</button>`
+      : isRepoScoped && !item.graduatedTo?.targetPath && item.keepDynamic
+        ? `<button class="btn btn-quiet" data-allow-graduation="${escapeHtml(item.id)}" type="button" title="Allow graduation suggestions again">Allow Graduation</button>`
+        : "";
   const promoteTeamBtn =
     item.scope === "local"
       ? `<button class="btn btn-primary" data-promote-team="${escapeHtml(item.id)}" type="button" ${isSharing ? "disabled" : ""} title="Sanitize and share with your team">${isSharing ? "Sharing..." : "Share with Team"}</button>`
@@ -435,31 +441,42 @@ function renderDetail(item) {
   const repoText = item.repoScope && item.repoScope !== "*" ? item.repoScope : "Cross-repo";
   const gradStatus = item.graduationStatus;
   let gradChecklistHtml = "";
-  if (isRepoScoped && !item.graduatedTo?.targetPath && gradStatus) {
-    const m = gradStatus.metrics || {};
-    const t = gradStatus.thresholds || { minSuccess: 3, minRecalls: 5, minWinRate: 80, minScore: 65 };
-    const pill = (ok, label, tip = "") =>
-      `<span class="grad-check ${ok ? "is-ok" : ""}"${tip ? ` title="${escapeHtml(tip)}"` : ""}>${ok ? "✓" : "○"} ${escapeHtml(label)}</span>`;
-    const usageLabel = `Helpful ${m.successCount ?? 0}/${t.minSuccess} (or ${m.recallCount ?? 0}/${t.minRecalls} recalled)`;
-    const winLabel = `Pass ${m.winRate ?? 100}% (≥${t.minWinRate}%)`;
-    const scoreLabel = `Score ${m.score ?? 0} (≥${t.minScore})`;
-    const currentRepoName = state?.currentRepo || "chat";
-    const repoLabelCheck = gradStatus.repoMatches
-      ? `Repo: ${repoText}`
-      : `Needs ${repoText} session (now: ${currentRepoName})`;
-    const repoTip = gradStatus.repoMatches
-      ? `Matches the current repository (${repoText}).`
-      : `This experience belongs to ${repoText}, while this session is in ${currentRepoName}. Open a session in ${repoText} to graduate it.`;
-    gradChecklistHtml = `
-      <div class="grad-status-box ${gradStatus.eligible ? "is-ready" : ""}">
-        <div class="grad-status-title">${gradStatus.eligible ? "Ready to graduate to .github/" : "Repo graduation criteria"}</div>
-        <div class="grad-checks">
-          ${pill(gradStatus.repoMatches, repoLabelCheck, repoTip)}
-          ${pill(gradStatus.usageMet, usageLabel, `Requires at least ${t.minSuccess} helpful uses or ${t.minRecalls} recalls.`)}
-          ${pill(gradStatus.winRateMet, winLabel, `Requires at least ${t.minWinRate}% pass rate.`)}
-          ${pill(gradStatus.scoreMet, scoreLabel, `Requires an overall score of at least ${t.minScore}.`)}
-        </div>
-      </div>`;
+  if (isRepoScoped && !item.graduatedTo?.targetPath && gradStatus && item.scope === "team") {
+    if (gradStatus.keepDynamic) {
+      gradChecklistHtml = `
+        <div class="grad-status-box">
+          <div class="grad-status-title">Kept dynamic in Copilot Evo</div>
+          <div class="grad-checks">
+            <span class="grad-check">Excluded from repo graduation suggestions (still manually gradable).</span>
+          </div>
+        </div>`;
+    } else {
+      const m = gradStatus.metrics || {};
+      const t = gradStatus.thresholds || { minSuccess: 2, minScore: 65 };
+      const recPath = gradStatus.recommendation?.targetPath || ".github/copilot-instructions.md";
+      const pill = (ok, label, tip = "") =>
+        `<span class="grad-check ${ok ? "is-ok" : ""}"${tip ? ` title="${escapeHtml(tip)}"` : ""}>${ok ? "✓" : "○"} ${escapeHtml(label)}</span>`;
+      const scoreLabel = `Tier ${m.tier || "C"} · Score ${m.score ?? 0} (≥${t.minScore})`;
+      const provenLabel = item.pinned ? "Pinned" : `Helpful ${m.successCount ?? 0}/${t.minSuccess}`;
+      const kindLabel = gradStatus.kindSuitable ? `Target: ${recPath}` : "Transient Fix (stays in Evo)";
+      const currentRepoName = state?.currentRepo || "chat";
+      const repoLabelCheck = gradStatus.repoMatches
+        ? `Repo: ${repoText}`
+        : `Needs ${repoText} session (now: ${currentRepoName})`;
+      const repoTip = gradStatus.repoMatches
+        ? `Matches the current repository (${repoText}).`
+        : `This experience belongs to ${repoText}, while this session is in ${currentRepoName}. Open a session in ${repoText} to graduate it.`;
+      gradChecklistHtml = `
+        <div class="grad-status-box ${gradStatus.eligible ? "is-ready" : ""}">
+          <div class="grad-status-title">${gradStatus.eligible ? `Suitable to graduate → ${recPath}` : "Repo graduation suitability"}</div>
+          <div class="grad-checks">
+            ${pill(gradStatus.scoreMet, scoreLabel, `Reuses GDI Score Tier A/S (≥${t.minScore}).`)}
+            ${pill(gradStatus.proven, provenLabel, `Requires at least ${t.minSuccess} helpful confirmations (or pinned); passive recalls alone do not qualify.`)}
+            ${pill(gradStatus.kindSuitable, kindLabel, gradStatus.kindSuitable ? `Recommended repo destination: ${recPath}` : "Single-step Fixes stay dynamic in Evo unless they have ≥2 steps or validation.")}
+            ${pill(gradStatus.repoMatches, repoLabelCheck, repoTip)}
+          </div>
+        </div>`;
+    }
   }
   const refineHtml =
     item.scope !== "starter"
@@ -530,7 +547,7 @@ function renderDetail(item) {
           <div class="detail-id-sub" title="${escapeHtml(item.id)}">${escapeHtml(item.id)}</div>
         </div>
       </div>
-      <div class="actions">${promoteTeamBtn}${graduateBtn}${validateBtn}${copyBtn}${deleteControl}${closeBtn}</div>
+      <div class="actions">${promoteTeamBtn}${graduateBtn}${keepDynamicBtn}${validateBtn}${copyBtn}${deleteControl}${closeBtn}</div>
     </div>
     ${item.graduatedTo?.targetPath ? `<p class="detail-box">Graduated to <code>${escapeHtml(item.graduatedTo.targetPath)}</code>${item.graduatedTo.prUrl ? ` · <a class="evidence-link" href="${escapeHtml(item.graduatedTo.prUrl)}" target="_blank" rel="noopener noreferrer">PR ↗</a>` : ""}</p>` : ""}
     ${gradChecklistHtml}
@@ -575,6 +592,8 @@ function renderDetail(item) {
   });
   pane.querySelector("[data-validate]")?.addEventListener("click", () => mutate("/api/arena/validate", { id: item.id }));
   pane.querySelector("[data-graduate]")?.addEventListener("click", () => mutate("/api/assets/graduate-request", { id: item.id }));
+  pane.querySelector("[data-keep-dynamic]")?.addEventListener("click", () => mutate("/api/assets/feedback", { id: item.id, action: "keep_dynamic" }));
+  pane.querySelector("[data-allow-graduation]")?.addEventListener("click", () => mutate("/api/assets/feedback", { id: item.id, action: "allow_graduation" }));
   pane.querySelector("[data-promote-team]")?.addEventListener("click", () => mutate("/api/assets/promote-team", { id: item.id }));
   pane.querySelectorAll("[data-jump]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1726,7 +1745,13 @@ async function mutate(endpoint, body) {
         );
       }
     } else if (endpoint === "/api/assets/feedback") {
-      showBanner(`Updated ${data.asset?.id || "asset"} (Score ${data.gdiScore ?? "-"}).`);
+      if (body?.action === "keep_dynamic") {
+        showBanner(`Marked ${data.asset?.id || "experience"} to stay dynamic in Evo.`);
+      } else if (body?.action === "allow_graduation") {
+        showBanner(`Re-enabled graduation suggestions for ${data.asset?.id || "experience"}.`);
+      } else {
+        showBanner(`Updated ${data.asset?.id || "asset"} (Score ${data.gdiScore ?? "-"}).`);
+      }
     } else if (endpoint === "/api/assets/refine") {
       showToast("Sent to Copilot", "Refining this experience in chat...");
       if (el("refine-input")) el("refine-input").value = "";

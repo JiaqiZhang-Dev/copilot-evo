@@ -2,6 +2,13 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.19.0] - 2026-11-30
+
+### Changed
+- **Score-driven, suitability-gated graduation**: Replaced redundant standalone recall/win-rate graduation thresholds with existing GDI Score Tier (`A`/`S`, `>= 65`) plus explicit proven confirmations (`successCount >= 2` or pinned), scoped strictly to `team`-validated repo experiences, excluding transient single-step `Fix` items from automatic suggestions.
+- **Smarter target routing**: `Knowledge` recommends Markdown docs (`README.md` / `docs/*.md`), path-scoped `Rule` recommends `.github/instructions/*.instructions.md`, repo-wide `Rule` recommends `.github/copilot-instructions.md`, and repeatable multi-step/validated `Fix` playbooks recommend `.github/skills/*/SKILL.md`.
+- **Quieter graduation workflow & `Keep in Evo` opt-out**: Removed the per-session `onSessionStart` graduation nag, added `keep_dynamic` / `allow_graduation` actions in `evo_manage_asset` and Canvas (`Keep in Evo` button), and updated the Canvas graduation prompt so Copilot evaluates suitability before proposing a PR or doc edit.
+
 ## [0.18.1] - 2026-11-30
 
 ### Added

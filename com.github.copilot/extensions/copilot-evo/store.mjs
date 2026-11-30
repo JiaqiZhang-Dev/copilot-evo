@@ -1458,12 +1458,21 @@ export function manageAsset(action, id, options = {}) {
     };
   }
 
-  if (action === "pin" || action === "unpin" || action === "upvote" || action === "downvote") {
+  if (
+    action === "pin" ||
+    action === "unpin" ||
+    action === "upvote" ||
+    action === "downvote" ||
+    action === "keep_dynamic" ||
+    action === "allow_graduation"
+  ) {
     const target = findTarget();
     if (!target) return { ok: false, error: `Experience not found: ${id}` };
     const current = { ...target.list[target.idx] };
     if (action === "pin") current.pinned = true;
     if (action === "unpin") current.pinned = false;
+    if (action === "keep_dynamic") current.keepDynamic = true;
+    if (action === "allow_graduation") current.keepDynamic = false;
     if (action === "upvote") {
       current.successCount = (current.successCount || 0) + 1;
       current.pendingSuccessDelta = (current.pendingSuccessDelta || 0) + 1;
@@ -2175,9 +2184,7 @@ export function getGraduationStatus(
     currentRepo = "",
     allAssets = [],
     nowMs = Date.now(),
-    minSuccess = 3,
-    minRecalls = 5,
-    minWinRate = 80,
+    minSuccess = 2,
     minScore = 65,
   } = {}
 ) {
@@ -2192,17 +2199,29 @@ export function getGraduationStatus(
     repoScoped &&
     (!currentRepo || currentRepo === "*" || assetRepo.toLowerCase() === normalizeRepoSlug(currentRepo).toLowerCase());
   const graduated = Boolean(asset?.graduatedTo?.targetPath);
-  const usageMet = succ >= minSuccess || recalls >= minRecalls;
-  const winRateMet = gdi.winRate >= minWinRate;
+  const keepDynamic = Boolean(asset?.keepDynamic);
+  const teamValidated = asset?.scope === "team";
+  const type = normalizeExperienceType(asset?.type);
+  const stepsCount = Array.isArray(asset?.strategy) ? asset.strategy.length : 0;
+  const hasValidation = Array.isArray(asset?.validation) && asset.validation.length > 0;
+  // Transient one-off Fixes stay dynamic unless they have repeatable steps or validation.
+  const kindSuitable = type === "Rule" || type === "Knowledge" || stepsCount >= 2 || hasValidation;
+  const proven = succ >= minSuccess || Boolean(asset?.pinned);
   const scoreMet = gdi.tier === "S" || gdi.tier === "A" || gdi.score >= minScore;
+  const recommendation = asset?.id ? recommendGraduationTarget(asset) : null;
   return {
-    eligible: Boolean(asset?.id && !graduated && repoMatches && usageMet && winRateMet && scoreMet),
+    eligible: Boolean(
+      asset?.id && !graduated && !keepDynamic && teamValidated && repoMatches && kindSuitable && proven && scoreMet
+    ),
     graduated,
+    keepDynamic,
+    teamValidated,
     repoScoped,
     repoMatches,
-    usageMet,
-    winRateMet,
+    kindSuitable,
+    proven,
     scoreMet,
+    recommendation,
     metrics: {
       successCount: succ,
       recallCount: recalls,
@@ -2210,7 +2229,7 @@ export function getGraduationStatus(
       score: gdi.score,
       tier: gdi.tier,
     },
-    thresholds: { minSuccess, minRecalls, minWinRate, minScore },
+    thresholds: { minSuccess, minScore },
   };
 }
 
@@ -2224,14 +2243,13 @@ export function findGraduationCandidates({
   knowledge = [],
   repo = "",
   nowMs = Date.now(),
-  minSuccess = 3,
-  minRecalls = 5,
-  minWinRate = 80,
+  minSuccess = 2,
+  minScore = 65,
 } = {}) {
   const allAssets = [...rules, ...fixes, ...knowledge];
   return allAssets
     .filter((asset) =>
-      isGraduationCandidate(asset, { currentRepo: repo, allAssets, nowMs, minSuccess, minRecalls, minWinRate })
+      isGraduationCandidate(asset, { currentRepo: repo, allAssets, nowMs, minSuccess, minScore })
     )
     .map((asset) => ({
       asset,
@@ -2249,10 +2267,26 @@ export function recommendGraduationTarget(asset) {
   const skillName = slugify(rawId || asset?.title || "experience", 48);
   const stepsCount = Array.isArray(asset?.strategy) ? asset.strategy.length : 0;
   const hasValidation = Array.isArray(asset?.validation) && asset.validation.length > 0;
+  const hasPathPatterns = Array.isArray(asset?.pathPatterns) && asset.pathPatterns.length > 0;
+  if (type === "Knowledge") {
+    return {
+      targetType: "doc",
+      targetPath: "README.md",
+      section: "Architecture & Notes",
+      skillName,
+    };
+  }
   if (type === "Fix" || stepsCount >= 3 || hasValidation) {
     return {
       targetType: "skill",
       targetPath: `.github/skills/${skillName}/SKILL.md`,
+      skillName,
+    };
+  }
+  if (hasPathPatterns) {
+    return {
+      targetType: "instructions-file",
+      targetPath: `.github/instructions/${skillName}.instructions.md`,
       skillName,
     };
   }

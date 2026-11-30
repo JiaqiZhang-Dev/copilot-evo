@@ -1261,3 +1261,144 @@ test("per-signal edge scoring mutes noisy signals without silencing valid signal
   }
 });
 
+test("graduation eligibility reuses GDI score, filters unsuitable kinds/scopes, and supports keep_dynamic opt-out", () => {
+  const home = makeTempDir();
+  const bundledDir = makeTempDir();
+  try {
+    initStore({ evoHome: home, bundledDir });
+    const repo = "Azure/azure-sdk-tools";
+
+    // Local personal rule should NOT be auto-recommended even with high score.
+    solidifyAsset(
+      {
+        kind: "Rule",
+        id: "exp-local-personal-rule",
+        title: "Personal style preference",
+        summary: "Keep personal notes concise when editing files in this repository.",
+        signals: ["style", "notes"],
+        strategy: ["Write concise summaries.", "Skip verbose headers."],
+        repoScope: repo,
+        scope: "local",
+      },
+      { evoHome: home, bundledDir }
+    );
+    recordAssetOutcome(home, ["exp-local-personal-rule"], "success", "verified");
+
+    // Transient single-step team Fix should stay dynamic in Evo (not auto-recommended).
+    solidifyAsset(
+      {
+        kind: "Fix",
+        id: "exp-transient-fix",
+        title: "Restart stuck local port",
+        summary: "Kill orphaned node process holding port 8088 before restarting server.",
+        signals: ["eaddrinuse", "port"],
+        solution: "Stop the orphaned process on port 8088 and retry.",
+        repoScope: repo,
+        scope: "team",
+      },
+      { evoHome: home, bundledDir }
+    );
+    recordAssetOutcome(home, ["exp-transient-fix"], "success", "verified");
+
+    // Passive recalls alone (with only initial successCount === 1) must NOT qualify.
+    solidifyAsset(
+      {
+        kind: "Rule",
+        id: "exp-noisy-unproven-rule",
+        title: "Noisy unproven convention",
+        summary: "Team rule that has been recalled repeatedly without explicit helpful confirmation.",
+        signals: ["github", "docs"],
+        strategy: ["Check docs before editing.", "Keep headings consistent."],
+        repoScope: repo,
+        scope: "team",
+      },
+      { evoHome: home, bundledDir }
+    );
+    for (let i = 0; i < 10; i++) recordAssetRecalls(home, ["exp-noisy-unproven-rule"]);
+
+    // Suitable team Knowledge recommends doc target; path-scoped team Rule recommends instructions-file.
+    solidifyAsset(
+      {
+        kind: "Knowledge",
+        id: "exp-suitable-knowledge",
+        title: "ChatService loads tenant prompts from server",
+        summary: "ChatService injects prompts/tenants/*.md at runtime so server must be redeployed with chat_agent.",
+        signals: ["qa_bot", "prompts"],
+        strategy: ["Redeploy server alongside chat_agent whenever prompts/tenants/*.md changes."],
+        repoScope: repo,
+        scope: "team",
+      },
+      { evoHome: home, bundledDir }
+    );
+    solidifyAsset(
+      {
+        kind: "Rule",
+        id: "exp-path-scoped-team-rule",
+        title: "Update QA bot docs alongside agent changes",
+        summary: "Keep QA bot design docs updated whenever chat_agent workflows change.",
+        signals: ["qa_bot", "design_doc"],
+        strategy: ["Check design docs.", "Update workflow descriptions in the same PR."],
+        pathPatterns: ["tools/sdk-ai-bots/**"],
+        repoScope: repo,
+        scope: "team",
+      },
+      { evoHome: home, bundledDir }
+    );
+    recordAssetOutcome(home, ["exp-suitable-knowledge", "exp-path-scoped-team-rule"], "success", "verified");
+
+    const store = loadStore(home);
+    const candidates = findGraduationCandidates({
+      rules: store.rules,
+      fixes: store.fixes,
+      knowledge: store.knowledge,
+      repo,
+    });
+    const ids = candidates.map((c) => c.asset.id);
+    assert.equal(ids.includes("exp-local-personal-rule"), false);
+    assert.equal(ids.includes("exp-transient-fix"), false);
+    assert.equal(ids.includes("exp-noisy-unproven-rule"), false);
+    assert.equal(ids.includes("exp-suitable-knowledge"), true);
+    assert.equal(ids.includes("exp-path-scoped-team-rule"), true);
+    assert.equal(
+      candidates.find((c) => c.asset.id === "exp-suitable-knowledge").recommendation.targetType,
+      "doc"
+    );
+    assert.equal(
+      candidates.find((c) => c.asset.id === "exp-path-scoped-team-rule").recommendation.targetType,
+      "instructions-file"
+    );
+
+    // keep_dynamic removes it from recommendations; allow_graduation restores it.
+    const dismissed = manageAsset("keep_dynamic", "exp-suitable-knowledge", { evoHome: home });
+    assert.equal(dismissed.ok, true);
+    assert.equal(dismissed.asset.keepDynamic, true);
+    const afterDismiss = loadStore(home);
+    assert.equal(
+      findGraduationCandidates({
+        rules: afterDismiss.rules,
+        fixes: afterDismiss.fixes,
+        knowledge: afterDismiss.knowledge,
+        repo,
+      }).some((c) => c.asset.id === "exp-suitable-knowledge"),
+      false
+    );
+
+    const reenabled = manageAsset("allow_graduation", "exp-suitable-knowledge", { evoHome: home });
+    assert.equal(reenabled.ok, true);
+    assert.equal(reenabled.asset.keepDynamic, false);
+    const afterReenable = loadStore(home);
+    assert.equal(
+      findGraduationCandidates({
+        rules: afterReenable.rules,
+        fixes: afterReenable.fixes,
+        knowledge: afterReenable.knowledge,
+        repo,
+      }).some((c) => c.asset.id === "exp-suitable-knowledge"),
+      true
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(bundledDir, { recursive: true, force: true });
+  }
+});
+

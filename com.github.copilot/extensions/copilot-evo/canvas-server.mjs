@@ -216,7 +216,9 @@ export function createEvoCanvasServer({
           }
         }
       } else if (reqUrl.pathname === "/api/assets/feedback") {
-        const action = ["pin", "unpin", "upvote", "downvote"].includes(body.action) ? body.action : "";
+        const action = ["pin", "unpin", "upvote", "downvote", "keep_dynamic", "allow_graduation"].includes(body.action)
+          ? body.action
+          : "";
         result = action ? manageAsset(action, body.id, { evoHome }) : { ok: false, error: "Invalid feedback action." };
       } else if (reqUrl.pathname === "/api/assets/refine") {
         const feedback = String(body.feedback || "").trim();
