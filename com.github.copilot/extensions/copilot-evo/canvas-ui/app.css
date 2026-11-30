@@ -110,6 +110,56 @@ body {
   flex-wrap: wrap;
 }
 
+.mine-menu-wrap {
+  position: relative;
+}
+
+.mine-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 230px;
+  padding: 5px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  box-shadow: var(--shadow-md);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mine-menu-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  border-radius: 6px;
+  padding: 7px 9px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  transition: background 0.12s ease;
+}
+
+.mine-menu-item:hover {
+  background: var(--bg-subtle);
+}
+
+.mine-menu-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.mine-menu-desc {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .btn {
   border: 1px solid var(--border);
   background: var(--bg);

@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.18.1] - 2026-11-30
+
+### Added
+- **Canvas `Mine` dropdown (`Mine now` / `Schedule automation`)**: Clicking `Mine` in Copilot Evo Canvas now opens a compact menu with `Mine now (last 7 days)` and `Schedule automation` (checks `list_workflows` first to avoid duplicates, or opens the prefilled `save_workflow` Automation editor dialog).
+
 ## [0.18.0] - 2026-11-30
 
 ### Added

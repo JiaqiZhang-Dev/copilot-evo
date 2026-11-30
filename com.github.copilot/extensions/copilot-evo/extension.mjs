@@ -47,7 +47,7 @@ import {
 } from "./store.mjs";
 
 const evoHome = initStore();
-const EXTENSION_VERSION = "0.18.0";
+const EXTENSION_VERSION = "0.18.1";
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 
@@ -148,17 +148,25 @@ const canvasServer = createEvoCanvasServer({
     ].join("\n");
     await activeSession.send({ prompt });
   },
-  onMineHistoryRequest: async ({ days = 7, repo = "" } = {}) => {
+  onMineHistoryRequest: async ({ mode = "now", days = 7, repo = "" } = {}) => {
     if (!activeSession) throw new Error("Active session unavailable.");
     const repoNote = repo ? ` for repo \`${repo}\`` : "";
-    const prompt = [
-      `[copilot-evo mine history] Run \`/evo-mine\` for the past ${days} days${repoNote}:`,
-      `1. Call \`evo_mine_history({ days: ${days}${repo ? `, repo: "${repo}"` : ""} })\` to inspect unmined local session checkpoints and high-signal turns (optionally supplement with \`session_store_sql\` \`source: "local"\` if needed).`,
-      "2. Distill only genuinely reusable, atomic English candidates (`Knowledge`, `Rule`, or `Fix`) — return zero if nothing clears the bar, and do not artificially cap or pad the count. Prioritize external platform/runtime quirks, cross-repo gotchas, non-obvious error fixes, and user workflow rules; skip facts already obvious from reading the repo's own code/schemas, one-off edits, and typos.",
-      "3. Check existing experiences via `evo_search` to label each candidate as **New** or **Refine `<id>`**.",
-      "4. Present a concise preview and confirm via `ask_user` before calling `evo_solidify` (`scope: \"local\"`). Never auto-push to team.",
-      "5. Call `evo_mine_history({ markMinedIds: [...] })` after review so already-mined sessions are not re-processed.",
-    ].join("\n");
+    const prompt =
+      mode === "schedule"
+        ? [
+            "[copilot-evo schedule mining] Configure or inspect the recurring `/evo-mine` Copilot Automation:",
+            "1. Call `list_workflows({})` first to check if a Copilot Evo history mining automation already exists.",
+            "2. If one already exists, summarize its name, schedule, and enabled status, then call `ask_user` asking whether to keep it, update its schedule, or run it now.",
+            "3. If none exists yet, call `save_workflow` with `user_confirmation: \"dialog\"` to open the prefilled Automation editor dialog (default: global daily at 19:00 local time, named `Daily Copilot Evo History Mining`, running `evo_mine_history({ days: 7 })` to propose only high-signal reusable experiences without auto-pushing to team, and marking reviewed sessions mined via `evo_mine_history({ markMinedIds })`).",
+          ].join("\n")
+        : [
+            `[copilot-evo mine history] Run \`/evo-mine\` for the past ${days} days${repoNote}:`,
+            `1. Call \`evo_mine_history({ days: ${days}${repo ? `, repo: "${repo}"` : ""} })\` to inspect unmined local session checkpoints and high-signal turns (optionally supplement with \`session_store_sql\` \`source: "local"\` if needed).`,
+            "2. Distill only genuinely reusable, atomic English candidates (`Knowledge`, `Rule`, or `Fix`) — return zero if nothing clears the bar, and do not artificially cap or pad the count. Prioritize external platform/runtime quirks, cross-repo gotchas, non-obvious error fixes, and user workflow rules; skip facts already obvious from reading the repo's own code/schemas, one-off edits, and typos.",
+            "3. Check existing experiences via `evo_search` to label each candidate as **New** or **Refine `<id>`**.",
+            "4. Present a concise preview and confirm via `ask_user` before calling `evo_solidify` (`scope: \"local\"`). Never auto-push to team.",
+            "5. Call `evo_mine_history({ markMinedIds: [...] })` after review so already-mined sessions are not re-processed.",
+          ].join("\n");
     await activeSession.send({ prompt });
   },
 });

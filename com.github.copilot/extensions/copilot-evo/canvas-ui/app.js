@@ -1666,7 +1666,10 @@ async function mutate(endpoint, body) {
   } else if (endpoint === "/api/assets/graduate-request") {
     setLoadingOverlay(true, "Sending to Copilot...");
   } else if (endpoint === "/api/mine/request") {
-    setLoadingOverlay(true, "Starting /evo-mine in chat...");
+    setLoadingOverlay(
+      true,
+      body?.mode === "schedule" ? "Opening mining automation setup in chat..." : "Starting /evo-mine in chat..."
+    );
   }
   try {
     const res = await fetch(endpoint, {
@@ -1730,7 +1733,11 @@ async function mutate(endpoint, body) {
     } else if (endpoint === "/api/assets/graduate-request") {
       showToast("Sent to Copilot", "Drafting .github/ instructions/skill PR in chat...");
     } else if (endpoint === "/api/mine/request") {
-      showToast("Mining history in chat", "Scanning recent Copilot sessions for reusable experiences...");
+      if (body?.mode === "schedule") {
+        showToast("Sent to Copilot", "Checking existing automations or opening setup dialog in chat...");
+      } else {
+        showToast("Mining history in chat", "Scanning recent Copilot sessions for reusable experiences...");
+      }
     } else if (endpoint === "/api/arena/validate") {
       if (data.passed) {
         showBanner(`Validation PASSED for ${data.assetId}.`);
@@ -1825,9 +1832,35 @@ async function bootstrapConnection() {
 }
 
 async function init() {
-
-  el("btn-mine-history")?.addEventListener("click", () => {
-    mutate("/api/mine/request", { days: 7 });
+  const mineBtn = el("btn-mine-history");
+  const mineMenu = el("mine-menu");
+  const closeMineMenu = () => {
+    if (!mineMenu || !mineBtn) return;
+    mineMenu.classList.add("hidden");
+    mineBtn.setAttribute("aria-expanded", "false");
+  };
+  mineBtn?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (!mineMenu) return;
+    const isHidden = mineMenu.classList.contains("hidden");
+    mineMenu.classList.toggle("hidden", !isHidden);
+    mineBtn.setAttribute("aria-expanded", isHidden ? "true" : "false");
+  });
+  el("btn-mine-now")?.addEventListener("click", () => {
+    closeMineMenu();
+    mutate("/api/mine/request", { mode: "now", days: 7 });
+  });
+  el("btn-mine-schedule")?.addEventListener("click", () => {
+    closeMineMenu();
+    mutate("/api/mine/request", { mode: "schedule", days: 7 });
+  });
+  document.addEventListener("click", (ev) => {
+    if (mineMenu && !mineMenu.classList.contains("hidden") && !ev.target.closest?.(".mine-menu-wrap")) {
+      closeMineMenu();
+    }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") closeMineMenu();
   });
 
   document.querySelectorAll(".tab").forEach((btn) => {

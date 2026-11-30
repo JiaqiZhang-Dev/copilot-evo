@@ -206,8 +206,21 @@ test("evo canvas server serves UI, state snapshot, and enforces token on mutatio
     });
     assert.equal(mineReqRes.status, 200);
     assert.equal(mineCalls.length, 1);
+    assert.equal(mineCalls[0].mode, "now");
     assert.equal(mineCalls[0].days, 14);
     assert.equal(mineCalls[0].repo, "JiaqiZhang-Dev/copilot-evo");
+
+    const mineScheduleRes = await fetch(`${baseUrl}/api/mine/request`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Evo-Token": canvasToken,
+      },
+      body: JSON.stringify({ mode: "schedule", days: 7 }),
+    });
+    assert.equal(mineScheduleRes.status, 200);
+    assert.equal(mineCalls.length, 2);
+    assert.equal(mineCalls[1].mode, "schedule");
 
     const disconnectCfgRes = await fetch(`${baseUrl}/api/sync/configure`, {
       method: "POST",

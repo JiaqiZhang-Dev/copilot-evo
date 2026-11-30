@@ -250,6 +250,7 @@ export function createEvoCanvasServer({
           result = { ok: false, error: "Copilot session bridge is unavailable." };
         } else {
           await onMineHistoryRequest({
+            mode: body.mode === "schedule" ? "schedule" : "now",
             days: Number(body.days) || 7,
             repo: String(body.repo || ""),
           });
