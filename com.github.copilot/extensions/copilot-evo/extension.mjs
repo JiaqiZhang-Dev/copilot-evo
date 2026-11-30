@@ -45,7 +45,7 @@ import {
 } from "./store.mjs";
 
 const evoHome = initStore();
-const EXTENSION_VERSION = "0.16.2";
+const EXTENSION_VERSION = "0.17.0";
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 
@@ -140,7 +140,7 @@ const canvasServer = createEvoCanvasServer({
       ),
       "",
       "Instructions:",
-      "1. Inspect existing `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, and `.github/skills/*/SKILL.md` in the current repo first. Decide whether to merge cleanly into an existing skill/instructions file or create a new structured skill (`SKILL.md`) / instructions file.",
+      "1. Inspect existing `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `.github/skills/*/SKILL.md`, `README.md`, and `docs/*.md` in the current repo first. Decide whether to merge cleanly into an existing doc/instructions/skill file (e.g. `targetType: \"doc\"` with optional `section`) or create a new structured skill (`SKILL.md`) / instructions file.",
       "2. Propose the target file path and structured content to the user, and confirm via `ask_user` whether to open a PR (`gh pr create` on a new branch), write locally only, or cancel.",
       `3. After creating the PR or writing the file, call \`evo_graduate({ id: "${asset.id}", targetType, targetPath, prUrl, apply: true, markOnly: true })\` to mark it graduated and suppress redundant dynamic recall.`,
     ].join("\n");
@@ -939,19 +939,24 @@ const session = await joinSession({
     },
     {
       name: "evo_graduate",
-      description: "Preview, apply, or record graduation of a high-frequency repo-scoped Experience into .github/copilot-instructions.md, .github/instructions/*.instructions.md, or .github/skills/<name>/SKILL.md. Set markOnly: true when Copilot has already merged/written the file or opened a PR.",
+      description:
+        "Preview, apply, or record graduation of a high-frequency repo-scoped Experience into .github/copilot-instructions.md, .github/instructions/*.instructions.md, .github/skills/<name>/SKILL.md, or a repository Markdown doc (README.md / docs/*.md via targetType: 'doc' with optional section). Set markOnly: true when Copilot has already merged/written the file or opened a PR.",
       parameters: {
         type: "object",
         properties: {
           id: { type: "string", description: "Experience ID to graduate" },
           targetType: {
             type: "string",
-            enum: ["copilot-instructions", "instructions-file", "skill"],
-            description: "Optional target format override",
+            enum: ["copilot-instructions", "instructions-file", "skill", "doc"],
+            description: "Optional target format override ('doc' patches README.md or docs/*.md)",
           },
           targetPath: {
             type: "string",
-            description: "Optional repo-relative target file path",
+            description: "Optional repo-relative target file path (defaults to README.md when targetType is 'doc')",
+          },
+          section: {
+            type: "string",
+            description: "Optional Markdown heading name when targetType is 'doc' to insert/patch under a specific section",
           },
           prUrl: {
             type: "string",
@@ -973,6 +978,7 @@ const session = await joinSession({
           workingDirectory: lastWorkingDirectory || process.cwd(),
           targetType: args.targetType || "",
           targetPath: args.targetPath || "",
+          section: args.section || "",
           prUrl: args.prUrl || "",
           markOnly: Boolean(args.markOnly),
           write: Boolean(args.apply),

@@ -2098,9 +2098,75 @@ export function recommendGraduationTarget(asset) {
   };
 }
 
+function insertSnippetIntoMarkdownSection(existingContent, sectionHeading, snippet) {
+  const cleanHeading = String(sectionHeading || "").replace(/^#+\s*/, "").trim();
+  const text = String(existingContent || "");
+  if (!cleanHeading) {
+    if (!text.trim()) return `${snippet}\n`;
+    return `${text.trimEnd()}\n\n${snippet}\n`;
+  }
+  if (!text.trim()) {
+    return `## ${cleanHeading}\n\n${snippet}\n`;
+  }
+
+  const lines = text.split(/\r?\n/);
+  const targetLower = cleanHeading.toLowerCase();
+  let inFence = false;
+  let matchIdx = -1;
+  let matchLevel = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (m && m[2].trim().toLowerCase() === targetLower) {
+      matchIdx = i;
+      matchLevel = m[1].length;
+      break;
+    }
+  }
+
+  if (matchIdx === -1) {
+    return `${text.trimEnd()}\n\n## ${cleanHeading}\n\n${snippet}\n`;
+  }
+
+  // Find the next heading at the same or higher level (outside fenced code blocks).
+  let insertIdx = lines.length;
+  inFence = false;
+  for (let i = matchIdx + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = line.match(/^(#{1,6})\s+/);
+    if (m && m[1].length <= matchLevel) {
+      insertIdx = i;
+      break;
+    }
+  }
+
+  // Trim trailing blank lines immediately before the insertion point for clean spacing.
+  let beforeEnd = insertIdx;
+  while (beforeEnd > matchIdx + 1 && lines[beforeEnd - 1].trim() === "") {
+    beforeEnd--;
+  }
+  const before = lines.slice(0, beforeEnd).join("\n");
+  const after = lines.slice(insertIdx).join("\n");
+  if (!after.trim()) {
+    return `${before}\n\n${snippet}\n`;
+  }
+  return `${before}\n\n${snippet}\n\n${after.replace(/^\n+/, "")}\n`;
+}
+
 export function renderGraduationArtifact(
   asset,
-  { targetType = "", targetPath = "", skillName = "", existingContent = "" } = {}
+  { targetType = "", targetPath = "", skillName = "", section = "", existingContent = "" } = {}
 ) {
   if (!asset?.id) {
     return { ok: false, error: "Experience is required." };
@@ -2122,12 +2188,19 @@ export function renderGraduationArtifact(
       ? `.github/skills/${resolvedSkill}/SKILL.md`
       : resolvedType === "instructions-file"
         ? `.github/instructions/${resolvedSkill}.instructions.md`
-        : ".github/copilot-instructions.md");
+        : resolvedType === "doc"
+          ? "README.md"
+          : ".github/copilot-instructions.md");
+
+  if (resolvedType === "doc" && !/\.md$/i.test(resolvedPath)) {
+    return { ok: false, error: "Target path for 'doc' graduation must be a Markdown (.md) file." };
+  }
 
   const marker = `<!-- copilot-evo: ${asset.id} -->`;
   const kindLabel = normalizeExperienceType(asset.type);
   const steps = Array.isArray(asset.strategy) ? asset.strategy : [];
   const validation = Array.isArray(asset.validation) ? asset.validation : [];
+  const refs = Array.isArray(asset.references) ? asset.references : [];
 
   if (resolvedType === "skill") {
     const descText = String(asset.summary || asset.title || "").replace(/\s+/g, " ").replace(/"/g, "'").trim();
@@ -2179,6 +2252,11 @@ export function renderGraduationArtifact(
   if (validation.length) {
     snippetLines.push(`- **Verify:** ${validation.map((v) => `\`${v}\``).join(", ")}`);
   }
+  if (resolvedType === "doc" && refs.length) {
+    snippetLines.push(
+      `- **Reference:** ${refs.map((r) => `[${r.label || r.url}](${r.url})`).join(", ")}`
+    );
+  }
   const snippet = snippetLines.join("\n");
 
   const alreadyPresent =
@@ -2189,6 +2267,7 @@ export function renderGraduationArtifact(
       ok: true,
       targetType: resolvedType,
       targetPath: resolvedPath,
+      ...(section ? { section } : {}),
       alreadyPresent: true,
       snippet,
       content: existingContent,
@@ -2196,7 +2275,9 @@ export function renderGraduationArtifact(
   }
 
   let content;
-  if (!existingContent.trim()) {
+  if (resolvedType === "doc") {
+    content = insertSnippetIntoMarkdownSection(existingContent, section, snippet);
+  } else if (!existingContent.trim()) {
     const header =
       resolvedType === "instructions-file"
         ? `---\napplyTo: "**"\n---\n\n## Repository Conventions\n\n`
@@ -2210,6 +2291,7 @@ export function renderGraduationArtifact(
     ok: true,
     targetType: resolvedType,
     targetPath: resolvedPath,
+    ...(section ? { section } : {}),
     alreadyPresent: false,
     snippet,
     content,
@@ -2230,6 +2312,7 @@ export function graduateAsset(
     targetType = "",
     targetPath = "",
     skillName = "",
+    section = "",
     prUrl = "",
     markOnly = false,
     write = false,
@@ -2273,6 +2356,7 @@ export function graduateAsset(
     targetType: resolvedType,
     targetPath: safeRel,
     skillName,
+    section,
   });
   if (!provisional.ok) return provisional;
 
@@ -2286,6 +2370,7 @@ export function graduateAsset(
     targetType: resolvedType,
     targetPath: finalRel,
     skillName,
+    section,
     existingContent,
   });
   if (!rendered.ok) return rendered;
@@ -2297,6 +2382,7 @@ export function graduateAsset(
       assetId: asset.id,
       targetType: rendered.targetType,
       targetPath: finalRel,
+      ...(section ? { section } : {}),
       fullPath,
       alreadyPresent: rendered.alreadyPresent,
       snippet: rendered.snippet,

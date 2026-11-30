@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.17.0] - 2026-11-30
+
+### Added
+- **Markdown doc graduation (`targetType: "doc"`)**: Extended `evo_graduate` and `/api/assets/graduate-preview` / `/api/assets/graduate-apply` to preview and patch sections inside `README.md` or `docs/*.md` (with optional `section` heading matching that respects fenced code blocks, appends a new `## <section>` if missing, and includes verified reference links).
+
 ## [0.16.2] - 2026-11-30
 
 ### Changed

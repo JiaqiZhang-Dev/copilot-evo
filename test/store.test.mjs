@@ -1046,3 +1046,125 @@ test("mineLocalSessionHistory scans checkpoints and high-signal turns and respec
     fs.rmSync(stateRoot, { recursive: true, force: true });
   }
 });
+
+test("graduateAsset supports targetType 'doc' to preview and patch sections in README.md or docs/*.md", () => {
+  const home = makeTempDir();
+  const bundledDir = makeTempDir();
+  const repoDir = makeTempDir();
+  try {
+    execFileSync("git", ["init", repoDir], { stdio: "ignore" });
+    execFileSync("git", ["-C", repoDir, "remote", "add", "origin", "https://github.com/Azure/azure-sdk-tools.git"], {
+      stdio: "ignore",
+    });
+
+    const docsDir = path.join(repoDir, "docs");
+    fs.mkdirSync(docsDir, { recursive: true });
+    const guidePath = path.join(docsDir, "deployment.md");
+    fs.writeFileSync(
+      guidePath,
+      [
+        "# Deployment Guide",
+        "",
+        "## Overview",
+        "",
+        "Intro text.",
+        "",
+        "## Deployment",
+        "",
+        "```bash",
+        "## Not a real heading inside fence",
+        "echo deploy",
+        "```",
+        "",
+        "Standard deployment steps.",
+        "",
+        "## Troubleshooting",
+        "",
+        "Existing troubleshooting notes.",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+
+    solidifyAsset(
+      {
+        kind: "Knowledge",
+        id: "exp-doc-grad-server",
+        title: "Redeploy server when tenant prompts change",
+        summary: "ChatService reads prompts/tenants/*.md at runtime, so server must be redeployed alongside chat_agent.",
+        signals: ["qa_bot", "deploy_dev"],
+        strategy: ["Redeploy both chat_agent and server when prompts/tenants/*.md changes."],
+        references: ["https://github.com/Azure/azure-sdk-tools/pull/17496"],
+        repoScope: "Azure/azure-sdk-tools",
+        scope: "team",
+      },
+      { evoHome: home, bundledDir }
+    );
+
+    // Rejects non-markdown target paths for 'doc'.
+    const badExt = graduateAsset(home, "exp-doc-grad-server", {
+      workingDirectory: repoDir,
+      targetType: "doc",
+      targetPath: "src/index.ts",
+      write: false,
+    });
+    assert.equal(badExt.ok, false);
+
+    // Preview inserts inside matching '## Deployment' section before '## Troubleshooting', ignoring fenced '##'.
+    const preview = graduateAsset(home, "exp-doc-grad-server", {
+      workingDirectory: repoDir,
+      targetType: "doc",
+      targetPath: "docs/deployment.md",
+      section: "Deployment",
+      write: false,
+    });
+    assert.equal(preview.ok, true);
+    assert.equal(preview.preview, true);
+    assert.equal(preview.targetType, "doc");
+    assert.equal(preview.targetPath, "docs/deployment.md");
+    assert.equal(preview.section, "Deployment");
+    const idxInserted = preview.content.indexOf("### Redeploy server when tenant prompts change");
+    const idxDeploy = preview.content.indexOf("Standard deployment steps.");
+    const idxTrouble = preview.content.indexOf("## Troubleshooting");
+    assert.ok(idxDeploy > 0 && idxInserted > idxDeploy && idxInserted < idxTrouble);
+    assert.match(preview.content, /Azure\/azure-sdk-tools#17496/);
+
+    // Apply writes the patched section and records graduatedTo with targetType 'doc'.
+    const applied = graduateAsset(home, "exp-doc-grad-server", {
+      workingDirectory: repoDir,
+      targetType: "doc",
+      targetPath: "docs/deployment.md",
+      section: "Deployment",
+      write: true,
+    });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.graduated, true);
+    assert.equal(applied.asset.graduatedTo.targetType, "doc");
+    assert.equal(applied.asset.graduatedTo.targetPath, "docs/deployment.md");
+
+    // Re-preview detects alreadyPresent.
+    const secondPreview = graduateAsset(home, "exp-doc-grad-server", {
+      workingDirectory: repoDir,
+      targetType: "doc",
+      targetPath: "docs/deployment.md",
+      section: "Deployment",
+      write: false,
+    });
+    assert.equal(secondPreview.alreadyPresent, true);
+
+    // Missing section appends a new '## <section>' block to default README.md.
+    const readmePreview = graduateAsset(home, "exp-doc-grad-server", {
+      workingDirectory: repoDir,
+      targetType: "doc",
+      section: "Known Gotchas",
+      write: false,
+    });
+    assert.equal(readmePreview.ok, true);
+    assert.equal(readmePreview.targetPath, "README.md");
+    assert.match(readmePreview.content, /^## Known Gotchas\n\n### Redeploy server when tenant prompts change/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(bundledDir, { recursive: true, force: true });
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+});

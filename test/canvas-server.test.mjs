@@ -164,6 +164,26 @@ test("evo canvas server serves UI, state snapshot, and enforces token on mutatio
     assert.equal(gradPreviewBody.preview, true);
     assert.equal(gradPreviewBody.targetPath, ".github/copilot-instructions.md");
 
+    const docPreviewRes = await fetch(`${baseUrl}/api/assets/graduate-preview`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Evo-Token": canvasToken,
+      },
+      body: JSON.stringify({
+        id: "exp-local-promote",
+        targetType: "doc",
+        targetPath: "README.md",
+        section: "Notes",
+      }),
+    });
+    assert.equal(docPreviewRes.status, 200);
+    const docPreviewBody = await docPreviewRes.json();
+    assert.equal(docPreviewBody.ok, true);
+    assert.equal(docPreviewBody.targetType, "doc");
+    assert.equal(docPreviewBody.targetPath, "README.md");
+    assert.equal(docPreviewBody.section, "Notes");
+
     const gradReqRes = await fetch(`${baseUrl}/api/assets/graduate-request`, {
       method: "POST",
       headers: {

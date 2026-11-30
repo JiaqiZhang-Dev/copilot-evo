@@ -260,6 +260,7 @@ export function createEvoCanvasServer({
           workingDirectory: getWorkingDirectory(),
           targetType: body.targetType || "",
           targetPath: body.targetPath || "",
+          section: body.section || "",
           write: false,
         });
       } else if (reqUrl.pathname === "/api/assets/graduate-apply") {
@@ -267,6 +268,7 @@ export function createEvoCanvasServer({
           workingDirectory: getWorkingDirectory(),
           targetType: body.targetType || "",
           targetPath: body.targetPath || "",
+          section: body.section || "",
           write: true,
         });
       } else if (reqUrl.pathname === "/api/assets/delete") {
