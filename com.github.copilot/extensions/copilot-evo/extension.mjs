@@ -45,7 +45,7 @@ import {
 } from "./store.mjs";
 
 const evoHome = initStore();
-const EXTENSION_VERSION = "0.16.1";
+const EXTENSION_VERSION = "0.16.2";
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 
@@ -152,7 +152,7 @@ const canvasServer = createEvoCanvasServer({
     const prompt = [
       `[copilot-evo mine history] Run \`/evo-mine\` for the past ${days} days${repoNote}:`,
       `1. Call \`evo_mine_history({ days: ${days}${repo ? `, repo: "${repo}"` : ""} })\` to inspect unmined local session checkpoints and high-signal turns (optionally supplement with \`session_store_sql\` \`source: "local"\` if needed).`,
-      "2. Distill at most 3-5 genuinely reusable, atomic English candidates (`Knowledge`, `Rule`, or `Fix`). Prioritize external platform/runtime quirks, cross-repo gotchas, non-obvious error fixes, and user workflow rules; skip facts already obvious from reading the repo's own code/schemas, one-off edits, and typos.",
+      "2. Distill only genuinely reusable, atomic English candidates (`Knowledge`, `Rule`, or `Fix`) — return zero if nothing clears the bar, and do not artificially cap or pad the count. Prioritize external platform/runtime quirks, cross-repo gotchas, non-obvious error fixes, and user workflow rules; skip facts already obvious from reading the repo's own code/schemas, one-off edits, and typos.",
       "3. Check existing experiences via `evo_search` to label each candidate as **New** or **Refine `<id>`**.",
       "4. Present a concise preview and confirm via `ask_user` before calling `evo_solidify` (`scope: \"local\"`). Never auto-push to team.",
       "5. Call `evo_mine_history({ markMinedIds: [...] })` after review so already-mined sessions are not re-processed.",

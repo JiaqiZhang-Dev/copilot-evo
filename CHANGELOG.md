@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.16.2] - 2026-11-30
+
+### Changed
+- **Remove fixed candidate count cap in `/evo-mine`**: Distill as many or as few candidates as clear the quality bar (including zero) instead of capping at 3-5.
+
 ## [0.16.1] - 2026-11-30
 
 ### Changed
