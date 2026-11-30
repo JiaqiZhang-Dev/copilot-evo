@@ -1595,9 +1595,48 @@ function render() {
   renderDetail(selected);
 }
 
+async function fetchJsonWithRetry(url, { retries = 4, delayMs = 350 } = {}) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} (${url})`);
+      }
+      return await res.json();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, delayMs * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr || new Error(`Failed to fetch ${url}`);
+}
+
+let connectionLost = false;
+
+function showConnectionError(err) {
+  connectionLost = true;
+  const tel = el("telemetry-line");
+  if (tel) tel.textContent = "Disconnected from Copilot Evo server";
+  const banner = el("banner");
+  if (banner) {
+    banner.className = "banner error";
+    const detail = err?.message ? ` (${err.message})` : "";
+    banner.innerHTML = `<span>Cannot reach Copilot Evo server${escapeHtml(detail)}. The extension may have restarted — click Retry or close and reopen the panel (<code>/evo-canvas</code>).</span> <button id="btn-retry-conn" class="btn" type="button" style="margin-left:8px;">Retry</button>`;
+    el("btn-retry-conn")?.addEventListener("click", () => {
+      bootstrapConnection();
+    });
+  }
+}
+
 async function loadState(applyServerView = false) {
-  const res = await fetch("/api/state", { cache: "no-store" });
-  state = await res.json();
+  state = await fetchJsonWithRetry("/api/state", { retries: 2, delayMs: 300 });
+  if (connectionLost) {
+    connectionLost = false;
+    showBanner("");
+  }
   if (applyServerView && state.viewState) {
     const serverTab =
       state.viewState.tab === "arena" || state.viewState.tab === "contributors"
@@ -1761,10 +1800,62 @@ async function mutate(endpoint, body) {
   }
 }
 
+let eventSource = null;
+let sseFailures = 0;
+
+function connectEventStream() {
+  if (eventSource) {
+    try {
+      eventSource.close();
+    } catch {
+      // Ignore close errors.
+    }
+    eventSource = null;
+  }
+  const es = new EventSource("/api/events");
+  eventSource = es;
+  es.addEventListener("ready", () => {
+    sseFailures = 0;
+    if (connectionLost) {
+      connectionLost = false;
+      showBanner("");
+      loadState(false).catch(() => {});
+    }
+  });
+  es.addEventListener("update", (ev) => {
+    sseFailures = 0;
+    let reason = "";
+    try {
+      reason = JSON.parse(ev.data || "{}").reason || "";
+    } catch {
+      reason = "";
+    }
+    loadState(reason === "open" || reason === "action").catch((err) => {
+      showConnectionError(err);
+    });
+  });
+  es.onerror = () => {
+    sseFailures += 1;
+    if (sseFailures >= 2) {
+      showConnectionError(new Error("live connection lost"));
+    }
+  };
+}
+
+async function bootstrapConnection() {
+  const tel = el("telemetry-line");
+  if (tel && !state) tel.textContent = "Connecting...";
+  try {
+    const cfg = await fetchJsonWithRetry("/api/config", { retries: 4, delayMs: 350 });
+    canvasToken = cfg.canvasToken || "";
+    await loadState(true);
+    connectEventStream();
+  } catch (err) {
+    showConnectionError(err);
+  }
+}
+
 async function init() {
-  const cfgRes = await fetch("/api/config", { cache: "no-store" });
-  const cfg = await cfgRes.json();
-  canvasToken = cfg.canvasToken || "";
 
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1950,18 +2041,7 @@ async function init() {
     }
   });
 
-  await loadState(true);
-
-  const es = new EventSource("/api/events");
-  es.addEventListener("update", (ev) => {
-    let reason = "";
-    try {
-      reason = JSON.parse(ev.data || "{}").reason || "";
-    } catch {
-      reason = "";
-    }
-    loadState(reason === "open" || reason === "action");
-  });
+  await bootstrapConnection();
 }
 
 init();

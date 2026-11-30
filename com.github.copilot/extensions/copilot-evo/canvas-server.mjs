@@ -77,6 +77,7 @@ export function createEvoCanvasServer({
   onRefineRequest = null,
   onGraduateRequest = null,
   onExtractCaptureRequest = null,
+  idleCloseDelayMs = 15_000,
 }) {
   const canvasToken = randomBytes(32).toString("hex");
   const sseClients = new Set();
@@ -86,6 +87,7 @@ export function createEvoCanvasServer({
   let serverPromise = null;
   let fsWatcher = null;
   let watchTimer = null;
+  let idleCloseTimer = null;
 
   function buildSnapshot() {
     const store = loadStore(evoHome);
@@ -157,13 +159,19 @@ export function createEvoCanvasServer({
     const expectedHost = `127.0.0.1:${port}`;
     const expectedOrigin = `http://${expectedHost}`;
     const reqUrl = new URL(req.url || "/", expectedOrigin);
+    const isMutating = req.method !== "GET" && req.method !== "HEAD";
 
     if (
       req.headers.host !== expectedHost ||
       (req.headers.origin && req.headers.origin !== expectedOrigin) ||
-      (req.headers["sec-fetch-site"] === "cross-site" && reqUrl.pathname !== "/")
+      (isMutating && req.headers["sec-fetch-site"] === "cross-site")
     ) {
       sendJson(res, 403, { error: "Forbidden origin." });
+      return;
+    }
+
+    if (reqUrl.pathname === "/api/health" && (req.method === "GET" || req.method === "HEAD")) {
+      sendJson(res, 200, { ok: true });
       return;
     }
 
@@ -315,6 +323,7 @@ export function createEvoCanvasServer({
       serverPromise = (async () => {
         const server = createServer((req, res) => {
           handleRequest(req, res).catch((err) => {
+            console.error(`[copilot-evo canvas] request error (${req.method} ${req.url}):`, err?.message || err);
             if (!res.headersSent) {
               sendJson(res, 500, { ok: false, error: err.message });
             } else {
@@ -328,6 +337,9 @@ export function createEvoCanvasServer({
             server.off("error", rejectListen);
             resolveListen();
           });
+        });
+        server.on("error", (err) => {
+          console.error("[copilot-evo canvas] server error:", err?.message || err);
         });
         const { port } = server.address();
         serverInfo = { server, url: `http://127.0.0.1:${port}/` };
@@ -350,7 +362,31 @@ export function createEvoCanvasServer({
     return serverPromise;
   }
 
+  async function shutdownServer() {
+    if (idleCloseTimer) {
+      clearTimeout(idleCloseTimer);
+      idleCloseTimer = null;
+    }
+    if (!serverInfo) return;
+    if (watchTimer) clearTimeout(watchTimer);
+    watchTimer = null;
+    if (fsWatcher) {
+      fsWatcher.close();
+      fsWatcher = null;
+    }
+    for (const res of sseClients) res.end();
+    sseClients.clear();
+    const { server } = serverInfo;
+    serverInfo = null;
+    serverPromise = null;
+    await new Promise((r) => server.close(() => r()));
+  }
+
   async function openInstance(ctx) {
+    if (idleCloseTimer) {
+      clearTimeout(idleCloseTimer);
+      idleCloseTimer = null;
+    }
     activeInstances.add(ctx.instanceId);
     if (ctx.input && typeof ctx.input === "object") {
       viewState = {
@@ -371,20 +407,20 @@ export function createEvoCanvasServer({
 
   async function closeInstance(ctx) {
     activeInstances.delete(ctx.instanceId);
-    if (activeInstances.size === 0 && serverInfo) {
-      if (watchTimer) clearTimeout(watchTimer);
-      watchTimer = null;
-      if (fsWatcher) {
-        fsWatcher.close();
-        fsWatcher = null;
-      }
-      for (const res of sseClients) res.end();
-      sseClients.clear();
-      const { server } = serverInfo;
-      serverInfo = null;
-      serverPromise = null;
-      await new Promise((r) => server.close(() => r()));
+    if (activeInstances.size > 0 || !serverInfo) return;
+    if (idleCloseDelayMs <= 0) {
+      await shutdownServer();
+      return;
     }
+    if (idleCloseTimer) clearTimeout(idleCloseTimer);
+    // Keep server briefly alive across rapid panel close/reopen or session switch.
+    idleCloseTimer = setTimeout(() => {
+      idleCloseTimer = null;
+      if (activeInstances.size === 0) {
+        shutdownServer().catch(() => {});
+      }
+    }, idleCloseDelayMs);
+    idleCloseTimer.unref?.();
   }
 
   function setViewState(patch) {
@@ -396,6 +432,7 @@ export function createEvoCanvasServer({
   return {
     openInstance,
     closeInstance,
+    close: shutdownServer,
     broadcastUpdate,
     setViewState,
     buildSnapshot,

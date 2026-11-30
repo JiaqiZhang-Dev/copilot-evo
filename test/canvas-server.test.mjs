@@ -13,6 +13,7 @@ test("evo canvas server serves UI, state snapshot, and enforces token on mutatio
   const extractCalls = [];
   const server = createEvoCanvasServer({
     evoHome,
+    idleCloseDelayMs: 0,
     onRefineRequest: async (payload) => {
       refineCalls.push(payload);
     },
@@ -207,6 +208,56 @@ test("evo canvas server serves UI, state snapshot, and enforces token on mutatio
     assert.equal(disconnectCfgBody.disconnected, true);
   } finally {
     await server.closeInstance({ instanceId: "test-panel-1" });
+    fs.rmSync(evoHome, { recursive: true, force: true });
+  }
+});
+
+test("evo canvas server allows cross-site GET assets, blocks cross-site POST, and reuses port across rapid reopen", async () => {
+  const evoHome = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-resilience-"));
+  const server = createEvoCanvasServer({
+    evoHome,
+    idleCloseDelayMs: 500,
+  });
+
+  try {
+    initStore({ evoHome });
+    const first = await server.openInstance({ instanceId: "panel-a" });
+    const baseUrl = new URL(first.url).origin;
+
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    assert.deepEqual(await healthRes.json(), { ok: true });
+
+    // Embedded WebViews may send Sec-Fetch-Site: cross-site for GET assets/state.
+    const jsRes = await fetch(`${baseUrl}/app.js`, {
+      headers: { "Sec-Fetch-Site": "cross-site" },
+    });
+    assert.equal(jsRes.status, 200);
+
+    const stateRes = await fetch(`${baseUrl}/api/state`, {
+      headers: { "Sec-Fetch-Site": "cross-site" },
+    });
+    assert.equal(stateRes.status, 200);
+
+    // Mutating POST requests must still reject cross-site callers even with a valid token.
+    const { canvasToken } = await (await fetch(`${baseUrl}/api/config`)).json();
+    const crossPost = await fetch(`${baseUrl}/api/assets/delete`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Evo-Token": canvasToken,
+        "Sec-Fetch-Site": "cross-site",
+      },
+      body: JSON.stringify({ id: "missing" }),
+    });
+    assert.equal(crossPost.status, 403);
+
+    // Closing and immediately reopening reuses the same HTTP server port.
+    await server.closeInstance({ instanceId: "panel-a" });
+    const second = await server.openInstance({ instanceId: "panel-b" });
+    assert.equal(new URL(second.url).origin, baseUrl);
+  } finally {
+    await server.close();
     fs.rmSync(evoHome, { recursive: true, force: true });
   }
 });

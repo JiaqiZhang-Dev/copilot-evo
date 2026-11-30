@@ -2,6 +2,12 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.15.4] - 2026-11-30
+
+### Fixed
+- **Canvas loading resilience**: Retry `/api/config` and `/api/state` fetches on startup, detect SSE disconnects, and display an actionable Retry / reopen banner instead of getting stuck on `Loading...`.
+- **Canvas server stability**: Allow embedded WebView `GET` requests with `Sec-Fetch-Site: cross-site` while keeping `POST` mutations strictly guarded, add `/api/health`, log server errors, and delay idle HTTP server teardown (15s) so rapid panel close/reopen keeps the same port.
+
 ## [0.15.3] - 2026-11-27
 
 ### Added
