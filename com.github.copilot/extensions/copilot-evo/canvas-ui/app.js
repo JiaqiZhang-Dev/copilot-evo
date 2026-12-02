@@ -643,7 +643,7 @@
         const originLabel = isRepo ? (m.repository || "Repository") : "Cross-repo";
         const footParts = [
           `<span class="exp-origin">${escapeHtml(originLabel)}</span>`,
-          relTime ? `<span class="exp-time" title="Recorded ${escapeHtml(formatLocalTime(recordedTs))}">${escapeHtml(relTime)}</span>` : "",
+          relTime ? `<span class="exp-time" title="First recorded ${escapeHtml(formatLocalTime(recordedTs))}">Recorded ${escapeHtml(relTime)}</span>` : "",
           sessText ? `<span class="exp-time" title="Recalled in ${escapeHtml(sessText)}">${escapeHtml(sessText)}</span>` : "",
         ].filter(Boolean);
         const footHtml = footParts.length
@@ -940,7 +940,7 @@
         const footParts = [
           `<span class="exp-origin">${escapeHtml(item.relativePath)}</span>`,
           item.applyTo ? `<span class="exp-time">${escapeHtml(item.applyTo)}</span>` : "",
-          relTime ? `<span class="exp-time" title="${escapeHtml(formatLocalTime(item.updatedAt))}">${escapeHtml(relTime)}</span>` : "",
+          relTime ? `<span class="exp-time" title="Updated ${escapeHtml(formatLocalTime(item.updatedAt))}">Updated ${escapeHtml(relTime)}</span>` : "",
         ].filter(Boolean);
 
         return `
