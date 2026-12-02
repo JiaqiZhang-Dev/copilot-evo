@@ -270,6 +270,23 @@
     return { total, text: total.toFixed(1), tooltip };
   }
 
+  function renderScoreRing(score, titleText = "") {
+    const val = Math.max(0, Math.min(100, Number(score || 0)));
+    const r = 17;
+    const circ = 2 * Math.PI * r;
+    const dash = ((val / 100) * circ).toFixed(1);
+    const svg = `
+      <svg class="score-ring" viewBox="0 0 44 44" aria-label="Score ${Math.round(val)}">
+        <circle cx="22" cy="22" r="${r}" fill="none" stroke="rgba(9, 105, 218, 0.15)" stroke-width="3.5" />
+        <circle cx="22" cy="22" r="${r}" fill="none" stroke="var(--accent)" stroke-width="3.5"
+          stroke-linecap="round" stroke-dasharray="${dash} ${circ.toFixed(1)}" transform="rotate(-90 22 22)" />
+        <text x="22" y="25.5" text-anchor="middle" fill="var(--accent)" font-size="11" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">${Math.round(val)}</text>
+      </svg>`;
+    return titleText
+      ? `<span class="score-ring-wrap" title="${escapeHtml(titleText)}">${svg}</span>`
+      : svg;
+  }
+
   function isGraduationProposal(memory) {
     return (memory.observedUpvotes || 0) >= 3 && (memory.observedDownvotes || 0) === 0 && !isMemoryGraduatedOrPending(memory);
   }
@@ -655,14 +672,23 @@
             </div>
             <div class="mem-row-metrics">
               <span class="exp-score" title="${escapeHtml(score.tooltip)}">${escapeHtml(score.text)}</span>
-              ${voteHtml}
+              ${voteHtml || `<span class="seen-label" title="No local votes yet">—</span>`}
             </div>
           </div>
         `;
       })
       .join("");
 
-    container.innerHTML = rows;
+    const headHtml = `
+      <div class="list-head list-head-memories" aria-hidden="true">
+        <span class="list-head-rank">#</span>
+        <span class="list-head-main">Memory</span>
+        <span class="list-head-num">Score</span>
+        <span class="list-head-votes">Votes</span>
+      </div>
+    `;
+
+    container.innerHTML = `${headHtml}${rows}`;
   }
 
   function renderMemoryDetail(memory) {
@@ -687,11 +713,16 @@
           .map((s) => s.trim())
           .filter(Boolean);
 
-    const voteBadge = renderVoteBadge(memory);
+    const score = computeMemoryScore(memory);
+    const scopePill = `<span class="detail-meta-pill">${isRepo ? "Repo" : "User"}</span>`;
+    const lastRecallRel = memory.lastSeenAt ? formatRelativeTime(memory.lastSeenAt) : "";
     const metaParts = [
-      isRepo ? `Repository · ${escapeHtml(memory.repository || "unknown")}` : "User · all repos",
-      voteBadge || "",
+      scopePill,
+      up ? `${up} upvoted` : "",
+      down ? `${down} downvoted` : "",
       sessionsCount ? escapeHtml(formatSessionCount(sessionsCount)) : "",
+      isRepo ? escapeHtml(memory.repository || "unknown") : "Cross-repo",
+      lastRecallRel ? `Last recalled ${escapeHtml(lastRecallRel)}` : "",
       memory.firstSeenAt ? `Recorded ${escapeHtml(formatCalendarDate(memory.firstSeenAt))}` : "",
     ].filter(Boolean);
 
@@ -723,29 +754,30 @@
 
     pane.innerHTML = `
       <div class="detail-top">
-        <div class="detail-head-main">
-          <h2>${escapeHtml(memory.subject)}</h2>
-          <div class="detail-meta-line">${metaParts.join(`<span class="meta-dot" aria-hidden="true">·</span>`)}</div>
+        <div class="detail-title-row">
+          ${renderScoreRing(score.total, score.tooltip)}
+          <div class="detail-head-main">
+            <h2>${escapeHtml(memory.subject)}</h2>
+            <div class="detail-meta-line">${metaParts.join(`<span class="meta-dot" aria-hidden="true">·</span>`)}</div>
+            <div class="detail-id-sub" title="${escapeHtml(memory.id)}">${escapeHtml(memory.id)}</div>
+          </div>
         </div>
-        <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
+        <div class="detail-actions">
+          ${
+            isRepo
+              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated session to open a .github/ PR in this repository">Graduate to repo PR</button>`
+              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Write directly to ~/.copilot/ after duplicate and conflict checks">Graduate to ~/.copilot/</button>`
+          }
+          <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Create a sanitized copy in your team's private shared repo" : "Connect a private shared repo first to publish"}">
+            Share with team
+          </button>
+          <button id="btn-detail-copy" class="btn btn-quiet" type="button" title="Copy fact to clipboard">Copy</button>
+          <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">Settings ↗</a>
+          <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
+        </div>
       </div>
 
       ${calloutHtml}
-
-      <div class="detail-actions">
-        ${
-          isRepo
-            ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated session to open a .github/ PR in this repository">Graduate to repo PR</button>`
-            : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Write directly to ~/.copilot/ after duplicate and conflict checks">Graduate to ~/.copilot/</button>`
-        }
-        <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Create a sanitized copy in your team's private shared repo" : "Connect a private shared repo first to publish"}">
-          Share with team
-        </button>
-        <button id="btn-detail-copy" class="btn btn-quiet" type="button" title="Copy fact to clipboard">Copy</button>
-        <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">
-          Manage on GitHub ↗
-        </a>
-      </div>
 
       <div class="section-label">Fact</div>
       <p class="detail-box">${escapeHtml(memory.fact)}</p>
@@ -760,6 +792,47 @@
         citationItems.length
           ? `<div class="section-label">${isRepo ? "Code citations" : "Citations"}</div>
              <div class="detail-box"><ul class="citation-list">${citationItems.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>`
+          : ""
+      }
+
+      ${
+        memory.lastSeenAt || memory.firstSeenAt || (memory.sessionIds && memory.sessionIds.length)
+          ? `<div class="section-label">Recall & activity</div>
+             <div class="detail-box">
+               <div class="timeline">
+                 ${
+                   memory.lastSeenAt
+                     ? `<div class="timeline-item">
+                          <span class="timeline-label">Last recalled${sessionsCount ? ` (${escapeHtml(formatSessionCount(sessionsCount))})` : ""}</span>
+                          <span class="timeline-time" title="${escapeHtml(memory.lastSeenAt)}">${escapeHtml(formatLocalTime(memory.lastSeenAt))} · ${escapeHtml(formatRelativeTime(memory.lastSeenAt))}</span>
+                        </div>`
+                     : ""
+                 }
+                 ${
+                   up > 0 || down > 0
+                     ? `<div class="timeline-item">
+                          <span class="timeline-label">Local votes</span>
+                          <span class="timeline-time">${up ? `${up} upvoted` : ""}${up && down ? " · " : ""}${down ? `${down} downvoted` : ""}</span>
+                        </div>`
+                     : ""
+                 }
+                 ${
+                   memory.firstSeenAt
+                     ? `<div class="timeline-item is-muted">
+                          <span class="timeline-label">First recorded</span>
+                          <span class="timeline-time" title="${escapeHtml(memory.firstSeenAt)}">${escapeHtml(formatLocalTime(memory.firstSeenAt))}</span>
+                        </div>`
+                     : ""
+                 }
+               </div>
+               ${
+                 Array.isArray(memory.sessionIds) && memory.sessionIds.length
+                   ? `<div class="session-pills">${memory.sessionIds
+                       .map((sid) => `<span class="session-pill" title="Session ${escapeHtml(sid)}">${escapeHtml(sid.slice(0, 8))}</span>`)
+                       .join("")}</div>`
+                   : ""
+               }
+             </div>`
           : ""
       }
 
@@ -855,7 +928,14 @@
       return;
     }
 
-    container.innerHTML = items
+    const headHtml = `
+      <div class="list-head" aria-hidden="true">
+        <span class="list-head-rank">#</span>
+        <span class="list-head-main">Local asset</span>
+      </div>
+    `;
+
+    container.innerHTML = `${headHtml}${items
       .map((item, idx) => {
         const selected = item.id === state.selectedId ? " selected" : "";
         const scopeTag = item.scope === "repo" ? `<span class="row-kind is-repo">Repo</span>` : `<span class="row-kind is-user">User</span>`;
@@ -869,7 +949,7 @@
         ].filter(Boolean);
 
         return `
-          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.id)}">
+          <div class="mem-row no-metrics${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.id)}">
             <span class="exp-rank">${idx + 1}</span>
             <div class="mem-row-body">
               <div class="mem-row-top">
@@ -886,7 +966,7 @@
           </div>
         `;
       })
-      .join("");
+      .join("")}`;
   }
 
   function renderLocalDetail(item) {
@@ -950,7 +1030,14 @@
       synced: { text: "Synced", cls: "is-ev-synced" },
     };
 
-    container.innerHTML = items
+    const headHtml = `
+      <div class="list-head" aria-hidden="true">
+        <span class="list-head-rank">#</span>
+        <span class="list-head-main">Event</span>
+      </div>
+    `;
+
+    container.innerHTML = `${headHtml}${items
       .map((ev, idx) => {
         const selected = ev.id === state.selectedId ? " selected" : "";
         const badge = kindLabels[ev.kind] || { text: ev.kind, cls: "is-ev-mined" };
@@ -961,7 +1048,7 @@
         ].filter(Boolean);
 
         return `
-          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(ev.id)}">
+          <div class="mem-row no-metrics${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(ev.id)}">
             <span class="exp-rank">${idx + 1}</span>
             <div class="mem-row-body">
               <div class="mem-row-top">
@@ -976,7 +1063,7 @@
           </div>
         `;
       })
-      .join("");
+      .join("")}`;
   }
 
   function renderEventDetail(ev) {
