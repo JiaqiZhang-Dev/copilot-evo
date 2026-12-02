@@ -349,7 +349,7 @@
       }
       if (gradProposalCount > 0) {
         chips.push(
-          `<button class="chip${state.signal === "graduate" ? " active" : ""}" type="button" data-signal="graduate" title="Verified 3+ times locally with zero downvotes — ready to graduate">Graduate ready <span class="chip-count">${gradProposalCount}</span></button>`
+          `<button class="chip${state.signal === "graduate" ? " active" : ""}" type="button" data-signal="graduate" title="Verified 3+ times locally with zero downvotes — ready to promote">Proven <span class="chip-count">${gradProposalCount}</span></button>`
         );
       }
       if (votedCount > 0 || state.signal === "voted") {
@@ -545,7 +545,7 @@
           : grads.some((g) => g.status === "pending")
             ? `<span class="status-tag"><span class="status-dot is-warn"></span>PR pending</span>`
             : proposal
-              ? `<span class="status-tag is-proposal" title="Verified ${m.observedUpvotes}× locally — ready to graduate to ${isRepo ? ".github/ PR" : "~/.copilot/"}">Graduate</span>`
+              ? `<span class="status-tag is-proposal" title="Verified ${m.observedUpvotes}× locally — open to promote to ${isRepo ? ".github/ PR" : "~/.copilot/"}">Proven</span>`
               : "";
 
         const voteHtml = renderVoteBadge(m);
@@ -561,8 +561,13 @@
 
         const recordedTs = m.firstSeenAt || m.lastSeenAt;
         const relTime = formatRelativeTime(recordedTs);
-        const footHtml = relTime
-          ? `<div class="exp-foot"><span class="exp-time" title="Recorded ${escapeHtml(formatLocalTime(recordedTs))}">${escapeHtml(relTime)}</span></div>`
+        const originLabel = isRepo ? (m.repository || "Repository") : "User memory";
+        const footParts = [
+          `<span class="exp-origin">${escapeHtml(originLabel)}</span>`,
+          relTime ? `<span class="exp-time" title="Recorded ${escapeHtml(formatLocalTime(recordedTs))}">${escapeHtml(relTime)}</span>` : "",
+        ].filter(Boolean);
+        const footHtml = footParts.length
+          ? `<div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>`
           : "";
 
         return `
