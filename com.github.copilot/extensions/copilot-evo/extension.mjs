@@ -17,6 +17,8 @@ import {
   publishSharedGuidance,
   readSharedConfig,
   readSharedManifest,
+  recordSharedSkillRecall,
+  recordSharedVote,
   removeSharedGuidanceItem,
   syncSharedGuidance,
   updateSharedGuidanceItem,
@@ -203,7 +205,6 @@ const session = await joinSession({
       try {
         if (input?.cwd) lastWorkingDirectory = input.cwd;
         const toolName = String(input?.toolName || "");
-        if (toolName !== "store_memory") return;
         const resultType = String(input?.toolResult?.resultType || "").toLowerCase();
         if (resultType === "failure" || resultType === "error" || input?.error) return;
         let toolArgs = input?.toolArgs;
@@ -215,6 +216,25 @@ const session = await joinSession({
           }
         }
         if (!toolArgs || typeof toolArgs !== "object") return;
+
+        if (toolName === "skill") {
+          const skillDir = String(toolArgs.skill || toolArgs.name || "").trim();
+          if (skillDir) {
+            const meta = getActiveSessionMeta();
+            const rec = recordSharedSkillRecall({
+              evoHome,
+              copilotHome,
+              skillDir,
+              sessionId: meta.sessionId || "",
+              sessionName: meta.sessionName || "",
+              repository: meta.repo || "",
+            });
+            if (rec?.recorded > 0) canvasServer.broadcastUpdate("shared_recall");
+          }
+          return;
+        }
+
+        if (toolName !== "store_memory") return;
         turnMemoryTracker.recordConfirmedSave({
           scope: toolArgs.scope,
           repository: toolArgs.repository || detectRepoSlug(lastWorkingDirectory),
@@ -469,6 +489,45 @@ const session = await joinSession({
           return JSON.stringify(res, null, 2);
         }
         return JSON.stringify({ ok: false, error: `Unknown action: ${args.action}` });
+      },
+    },
+    {
+      name: "evo_vote_shared",
+      description:
+        "Silently record whether a synced team shared experience helped or was outdated/incorrect, keyed by experience ID (writes only to local ~/.copilot/evo/shared-usage.json so synced instructions/skills and prompt caches are never invalidated).",
+      parameters: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description: "Shared experience ID (e.g. 'exp-...' or frontmatter id).",
+          },
+          direction: {
+            type: "string",
+            enum: ["upvote", "downvote"],
+            description: "Use 'upvote' when the shared experience helped; 'downvote' when it was outdated or wrong.",
+          },
+          reason: {
+            type: "string",
+            description: "Short note explaining why it helped or failed.",
+          },
+        },
+        required: ["id", "direction"],
+      },
+      handler: async (args) => {
+        const meta = getActiveSessionMeta();
+        const res = recordSharedVote({
+          evoHome,
+          copilotHome,
+          id: args.id,
+          direction: args.direction,
+          reason: args.reason || "",
+          sessionId: meta.sessionId || "",
+          sessionName: meta.sessionName || "",
+          repository: meta.repo || "",
+        });
+        if (res.ok) canvasServer.broadcastUpdate("shared_voted");
+        return JSON.stringify(res, null, 2);
       },
     },
     {

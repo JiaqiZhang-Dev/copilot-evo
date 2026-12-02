@@ -32,6 +32,126 @@ function manifestPath(evoHome) {
   return path.join(evoHome, "shared-manifest.json");
 }
 
+function usagePath(evoHome) {
+  return path.join(evoHome, "shared-usage.json");
+}
+
+export function readSharedUsage(evoHome) {
+  const base = { version: 1, byId: {} };
+  const loaded = readJsonSafe(usagePath(evoHome), null);
+  if (!loaded || typeof loaded !== "object" || !loaded.byId || typeof loaded.byId !== "object") {
+    return base;
+  }
+  return { version: 1, byId: loaded.byId };
+}
+
+function saveSharedUsage(evoHome, data) {
+  const next = {
+    version: 1,
+    byId: data?.byId && typeof data.byId === "object" ? data.byId : {},
+  };
+  writeJson(usagePath(evoHome), next);
+  return next;
+}
+
+export function recordSharedVote({
+  evoHome,
+  copilotHome,
+  id,
+  direction,
+  reason = "",
+  sessionId = "",
+  sessionName = "",
+  repository = "",
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const expId = String(id || "").trim();
+  if (!expId) return { ok: false, error: "Experience id is required." };
+  const dir = String(direction || "").trim().toLowerCase();
+  if (dir !== "upvote" && dir !== "downvote") {
+    return { ok: false, error: 'direction must be "upvote" or "downvote".' };
+  }
+  const usage = readSharedUsage(resolvedEvoHome);
+  const prev = usage.byId[expId] || {
+    recalls: 0,
+    upvotes: 0,
+    downvotes: 0,
+    lastUsedAt: "",
+    recentActivity: [],
+  };
+  const now = new Date().toISOString();
+  const nextEntry = {
+    recalls: Number(prev.recalls) || 0,
+    upvotes: (Number(prev.upvotes) || 0) + (dir === "upvote" ? 1 : 0),
+    downvotes: (Number(prev.downvotes) || 0) + (dir === "downvote" ? 1 : 0),
+    lastUsedAt: now,
+    recentActivity: [
+      {
+        type: dir === "upvote" ? "voted" : "downvoted",
+        ts: now,
+        reason: String(reason || "").trim().slice(0, 280),
+        sessionId: String(sessionId || ""),
+        sessionName: String(sessionName || ""),
+        repository: String(repository || ""),
+      },
+      ...(Array.isArray(prev.recentActivity) ? prev.recentActivity : []),
+    ].slice(0, 12),
+  };
+  usage.byId[expId] = nextEntry;
+  saveSharedUsage(resolvedEvoHome, usage);
+  return { ok: true, id: expId, direction: dir, usage: nextEntry };
+}
+
+export function recordSharedSkillRecall({
+  evoHome,
+  copilotHome,
+  skillDir,
+  sessionId = "",
+  sessionName = "",
+  repository = "",
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const dir = String(skillDir || "").trim();
+  if (!dir) return { ok: false, recorded: 0 };
+  const manifest = readSharedManifest(resolvedEvoHome);
+  if (!(manifest.managedSkills || []).includes(dir)) {
+    return { ok: true, recorded: 0, ignored: true };
+  }
+  const mappedIds = Array.isArray(manifest.skillExperienceIds?.[dir]) && manifest.skillExperienceIds[dir].length
+    ? manifest.skillExperienceIds[dir]
+    : [`skills/${dir}/SKILL.md`];
+  const usage = readSharedUsage(resolvedEvoHome);
+  const now = new Date().toISOString();
+  for (const expId of mappedIds) {
+    const prev = usage.byId[expId] || {
+      recalls: 0,
+      upvotes: 0,
+      downvotes: 0,
+      lastUsedAt: "",
+      recentActivity: [],
+    };
+    usage.byId[expId] = {
+      recalls: (Number(prev.recalls) || 0) + 1,
+      upvotes: Number(prev.upvotes) || 0,
+      downvotes: Number(prev.downvotes) || 0,
+      lastUsedAt: now,
+      recentActivity: [
+        {
+          type: "recalled",
+          ts: now,
+          reason: "",
+          sessionId: String(sessionId || ""),
+          sessionName: String(sessionName || ""),
+          repository: String(repository || ""),
+        },
+        ...(Array.isArray(prev.recentActivity) ? prev.recentActivity : []),
+      ].slice(0, 12),
+    };
+  }
+  saveSharedUsage(resolvedEvoHome, usage);
+  return { ok: true, recorded: mappedIds.length, ids: mappedIds };
+}
+
 export function getManagedInstructionsDir(copilotHome) {
   return path.join(getCopilotHome(copilotHome), "instructions", MANAGED_INSTRUCTIONS_SUBDIR);
 }
@@ -66,6 +186,7 @@ export function readSharedManifest(evoHome) {
     repo: "",
     managedInstructions: [],
     managedSkills: [],
+    skillExperienceIds: {},
     conflicts: [],
     updatedAt: "",
   };
@@ -79,6 +200,10 @@ function saveSharedManifest(evoHome, data) {
     repo: data.repo || "",
     managedInstructions: [...(data.managedInstructions || [])].sort(),
     managedSkills: [...(data.managedSkills || [])].sort(),
+    skillExperienceIds:
+      data.skillExperienceIds && typeof data.skillExperienceIds === "object"
+        ? data.skillExperienceIds
+        : {},
     conflicts: Array.isArray(data.conflicts) ? data.conflicts : [],
     updatedAt: new Date().toISOString(),
   };
@@ -255,6 +380,146 @@ function syncFileIfChanged(srcPath, dstPath) {
   return "added";
 }
 
+function syncContentIfChanged(contentText, dstPath) {
+  const srcBuf = Buffer.from(String(contentText || ""), "utf8");
+  if (fs.existsSync(dstPath)) {
+    const dstBuf = fs.readFileSync(dstPath);
+    if (Buffer.compare(srcBuf, dstBuf) === 0) return "unchanged";
+    fs.writeFileSync(dstPath, srcBuf);
+    return "updated";
+  }
+  fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+  fs.writeFileSync(dstPath, srcBuf);
+  return "added";
+}
+
+const VOTE_HINT_LINE =
+  '> If a shared experience below helped or is outdated, silently call `evo_vote_shared({ id: "<exp-id>", direction: "upvote" | "downvote", reason })`.';
+
+function formatLegacyExperienceMarkdown(exp) {
+  const lines = [`## ${exp.title} (\`${exp.id}\`)`];
+  if (exp.summary) lines.push("", exp.summary);
+  if (exp.strategy.length) {
+    lines.push("", ...exp.strategy.map((step) => `- ${step}`));
+  }
+  if (exp.solution) {
+    lines.push("", `**Solution:** ${exp.solution}`);
+  }
+  return lines.join("\n");
+}
+
+function loadLegacyExperiencesFromRepo(repoPath) {
+  const expDir = path.join(repoPath, "assets", "experiences");
+  if (!fs.existsSync(expDir) || isSymlinkSafe(expDir)) return [];
+  let entries;
+  try {
+    entries = fs.readdirSync(expDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out = [];
+  const seenIds = new Set();
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".json")) continue;
+    const fullPath = path.join(expDir, entry.name);
+    const parsed = readJsonSafe(fullPath, null);
+    if (!Array.isArray(parsed)) continue;
+    for (const raw of parsed) {
+      if (!raw || typeof raw !== "object") continue;
+      const title = String(raw.title || "").trim();
+      const summary = String(raw.summary || "").trim();
+      if (!title && !summary) continue;
+      const id = String(raw.id || "").trim() || `exp-${slugify(title || summary, 48)}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      const rawScope = String(raw.repoScope || "*").trim();
+      const targetRepo = rawScope && rawScope !== "*" ? normalizeRepoSlug(rawScope) : "";
+      out.push({
+        id,
+        type: String(raw.type || "Rule").trim() || "Rule",
+        title: title || id,
+        summary,
+        signals: Array.isArray(raw.signals) ? raw.signals.map((s) => String(s).trim()).filter(Boolean) : [],
+        strategy: Array.isArray(raw.strategy) ? raw.strategy.map((s) => String(s).trim()).filter(Boolean) : [],
+        solution: String(raw.solution || "").trim(),
+        targetRepo,
+        author: String(raw.author || "").trim(),
+        updatedAt: String(raw.updatedAt || "").trim(),
+        historicalRecalls: Number(raw.recallCount) || 0,
+        historicalUpvotes: Number(raw.successCount) || 0,
+        historicalDownvotes: Number(raw.failureCount) || 0,
+        sourceFile: `assets/experiences/${entry.name}`,
+      });
+    }
+  }
+  return out;
+}
+
+function compileLegacyExperiences(experiences) {
+  const compiledInstructions = new Map();
+  const compiledSkills = new Map();
+  const generalItems = [];
+  const byRepo = new Map();
+
+  for (const exp of experiences) {
+    if (exp.targetRepo) {
+      if (!byRepo.has(exp.targetRepo)) byRepo.set(exp.targetRepo, []);
+      byRepo.get(exp.targetRepo).push(exp);
+    } else {
+      generalItems.push(exp);
+    }
+  }
+
+  if (generalItems.length > 0) {
+    const sections = generalItems.map(formatLegacyExperienceMarkdown).join("\n\n");
+    const content = [
+      "---",
+      'description: "Synced cross-repo team rules and conventions from shared experience repository."',
+      'applyTo: "**"',
+      "---",
+      "",
+      "# Team Shared Rules",
+      "",
+      VOTE_HINT_LINE,
+      "",
+      sections,
+      "",
+    ].join("\n");
+    compiledInstructions.set("evo-team-general.instructions.md", {
+      content,
+      experienceIds: generalItems.map((e) => e.id),
+    });
+  }
+
+  for (const [repoSlug, repoItems] of byRepo.entries()) {
+    const dirName = `evo-team-${slugify(repoSlug.replace("/", "-"), 52)}`;
+    const topSignals = [...new Set(repoItems.flatMap((e) => e.signals))].slice(0, 8);
+    const sigNote = topSignals.length ? ` Topics: ${topSignals.join(", ")}.` : "";
+    const desc = `Team rules, fixes, and knowledge for ${repoSlug}.${sigNote}`.replace(/"/g, "'");
+    const sections = repoItems.map(formatLegacyExperienceMarkdown).join("\n\n");
+    const content = [
+      "---",
+      `name: ${dirName}`,
+      `description: "${desc}"`,
+      "---",
+      "",
+      `# Team Guidance for ${repoSlug}`,
+      "",
+      VOTE_HINT_LINE,
+      "",
+      sections,
+      "",
+    ].join("\n");
+    compiledSkills.set(dirName, {
+      content,
+      targetRepo: repoSlug,
+      experienceIds: repoItems.map((e) => e.id),
+    });
+  }
+
+  return { compiledInstructions, compiledSkills };
+}
+
 function mirrorSkillDirectory(srcDir, dstDir) {
   const existed = fs.existsSync(dstDir);
   const srcFiles = listAllRegularFiles(srcDir);
@@ -303,19 +568,35 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
   };
   const conflicts = [];
 
+  const legacyExperiences = loadLegacyExperiencesFromRepo(repoPath);
+  const { compiledInstructions, compiledSkills } = compileLegacyExperiences(legacyExperiences);
+
   // 1. Reconcile instructions -> ~/.copilot/instructions/evo-shared/
   const srcInstructionsRoot = path.join(repoPath, "instructions");
-  const remoteInstructions = listInstructionRelPaths(srcInstructionsRoot);
-  const remoteInstrSet = new Set(remoteInstructions);
+  const nativeInstructions = listInstructionRelPaths(srcInstructionsRoot);
+  const nativeInstrSet = new Set(nativeInstructions);
+  const allManagedInstructions = [...nativeInstructions];
+  for (const rel of compiledInstructions.keys()) {
+    if (!nativeInstrSet.has(rel)) allManagedInstructions.push(rel);
+  }
+  const remoteInstrSet = new Set(allManagedInstructions);
 
-  if (remoteInstructions.length > 0) {
+  if (allManagedInstructions.length > 0) {
     fs.mkdirSync(managedInstrDir, { recursive: true });
   }
-  for (const rel of remoteInstructions) {
+  for (const rel of nativeInstructions) {
     const srcFile = safeResolveInside(srcInstructionsRoot, rel);
     const dstFile = safeResolveInside(managedInstrDir, rel);
     if (!srcFile || !dstFile) continue;
     const res = syncFileIfChanged(srcFile, dstFile);
+    if (res === "added") stats.instructionsAdded++;
+    else if (res === "updated") stats.instructionsUpdated++;
+  }
+  for (const [rel, compiled] of compiledInstructions.entries()) {
+    if (nativeInstrSet.has(rel)) continue;
+    const dstFile = safeResolveInside(managedInstrDir, rel);
+    if (!dstFile) continue;
+    const res = syncContentIfChanged(compiled.content, dstFile);
     if (res === "added") stats.instructionsAdded++;
     else if (res === "updated") stats.instructionsUpdated++;
   }
@@ -333,11 +614,17 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
 
   // 2. Reconcile skills -> ~/.copilot/skills/<dir>/ (never overwrite unmanaged user-authored skills)
   const srcSkillsRoot = path.join(repoPath, "skills");
-  const remoteSkills = listSkillDirNames(srcSkillsRoot);
-  const remoteSkillSet = new Set(remoteSkills);
+  const nativeSkills = listSkillDirNames(srcSkillsRoot);
+  const nativeSkillSet = new Set(nativeSkills);
+  const allRemoteSkills = [...nativeSkills];
+  for (const dirName of compiledSkills.keys()) {
+    if (!nativeSkillSet.has(dirName)) allRemoteSkills.push(dirName);
+  }
+  const remoteSkillSet = new Set(allRemoteSkills);
   const nextManagedSkills = [];
+  const skillExperienceIds = {};
 
-  for (const dirName of remoteSkills) {
+  for (const dirName of nativeSkills) {
     const srcSkillDir = safeResolveInside(srcSkillsRoot, dirName);
     const dstSkillDir = safeResolveInside(skillsRoot, dirName);
     if (!srcSkillDir || !dstSkillDir) continue;
@@ -357,6 +644,36 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
     if (res === "added") stats.skillsAdded++;
     else if (res === "updated") stats.skillsUpdated++;
     nextManagedSkills.push(dirName);
+    try {
+      const { frontmatter } = parseFrontmatter(fs.readFileSync(path.join(srcSkillDir, "SKILL.md"), "utf8"));
+      skillExperienceIds[dirName] = [String(frontmatter.id || `skills/${dirName}/SKILL.md`)];
+    } catch {
+      skillExperienceIds[dirName] = [`skills/${dirName}/SKILL.md`];
+    }
+  }
+
+  for (const [dirName, compiled] of compiledSkills.entries()) {
+    if (nativeSkillSet.has(dirName)) continue;
+    const dstSkillDir = safeResolveInside(skillsRoot, dirName);
+    if (!dstSkillDir) continue;
+
+    if (fs.existsSync(dstSkillDir) && !prevManagedSkills.has(dirName)) {
+      conflicts.push({
+        kind: "skill",
+        dirName,
+        relativePath: `skills/${dirName}/SKILL.md`,
+        localPath: dstSkillDir,
+        reason: "Skipped because a user-authored skill already exists at this path.",
+      });
+      continue;
+    }
+
+    const dstSkillFile = path.join(dstSkillDir, "SKILL.md");
+    const res = syncContentIfChanged(compiled.content, dstSkillFile);
+    if (res === "added") stats.skillsAdded++;
+    else if (res === "updated") stats.skillsUpdated++;
+    nextManagedSkills.push(dirName);
+    skillExperienceIds[dirName] = compiled.experienceIds;
   }
 
   for (const oldDirName of prevManagedSkills) {
@@ -371,8 +688,9 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
 
   const manifest = saveSharedManifest(resolvedEvoHome, {
     repo,
-    managedInstructions: remoteInstructions,
+    managedInstructions: allManagedInstructions,
     managedSkills: nextManagedSkills,
+    skillExperienceIds,
     conflicts,
   });
 
@@ -465,9 +783,11 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
   }
 
   const conflictByRel = new Map((manifest.conflicts || []).map((c) => [c.relativePath, c]));
+  const usage = readSharedUsage(resolvedEvoHome);
+  const usageItems = usage.byId || {};
   const items = [];
 
-  // 1. Instructions
+  // 1. Instructions (v2 native Markdown)
   const instrRoot = path.join(config.repoPath, "instructions");
   for (const rel of listInstructionRelPaths(instrRoot)) {
     const fullPath = safeResolveInside(instrRoot, rel);
@@ -485,8 +805,12 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
     const isAlwaysOn = !applyTo || applyTo === "**" || applyTo === "**/*";
     const relativePath = `instructions/${rel}`;
     const localPath = path.join(managedInstrDir, ...rel.split("/"));
+    const itemId = String(frontmatter.id || relativePath);
+    const u = usageItems[itemId] || {};
     items.push({
-      id: relativePath,
+      id: itemId,
+      sourceFormat: "v2-markdown",
+      readOnly: false,
       kind: "instruction",
       artifactType: isAlwaysOn ? "always-on-instruction" : "path-scoped-instruction",
       title: frontmatter.name || extractFirstHeading(body) || humanizeSlug(path.basename(rel)),
@@ -501,10 +825,15 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       content,
       body: body.trim(),
       updatedAt: mtimeIso,
+      recallCount: Number(u.recalls) || 0,
+      upvotes: Number(u.upvotes) || 0,
+      downvotes: Number(u.downvotes) || 0,
+      lastUsedAt: u.lastUsedAt || "",
+      recentActivity: Array.isArray(u.recentActivity) ? u.recentActivity : [],
     });
   }
 
-  // 2. Skills (cross-repo and repo-targeted)
+  // 2. Skills (v2 native Markdown)
   const srcSkillsRoot = path.join(config.repoPath, "skills");
   for (const dirName of listSkillDirNames(srcSkillsRoot)) {
     const skillDir = safeResolveInside(srcSkillsRoot, dirName);
@@ -542,8 +871,12 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
     const relativePath = `skills/${dirName}/SKILL.md`;
     const localDir = path.join(skillsRoot, dirName);
     const conflict = conflictByRel.get(relativePath)?.reason || "";
+    const itemId = String(frontmatter.id || relativePath);
+    const u = usageItems[itemId] || {};
     items.push({
-      id: relativePath,
+      id: itemId,
+      sourceFormat: "v2-markdown",
+      readOnly: false,
       kind: "skill",
       skillDir: dirName,
       artifactType: targetRepo ? "repo-targeted-skill" : "cross-repo-skill",
@@ -559,6 +892,66 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       content,
       body: body.trim(),
       updatedAt: mtimeIso,
+      recallCount: Number(u.recalls) || 0,
+      upvotes: Number(u.upvotes) || 0,
+      downvotes: Number(u.downvotes) || 0,
+      lastUsedAt: u.lastUsedAt || "",
+      recentActivity: Array.isArray(u.recentActivity) ? u.recentActivity : [],
+    });
+  }
+
+  // 3. Legacy v1 JSON experiences (assets/experiences/*.json) — dual-read & compiled on sync
+  const legacyExperiences = loadLegacyExperiencesFromRepo(config.repoPath);
+  for (const exp of legacyExperiences) {
+    const isRepoTargeted = Boolean(exp.targetRepo);
+    const skillDir = isRepoTargeted
+      ? `evo-team-${slugify(exp.targetRepo.replace("/", "-"), 52)}`
+      : "";
+    const localPath = isRepoTargeted
+      ? path.join(skillsRoot, skillDir, "SKILL.md")
+      : path.join(managedInstrDir, "evo-team-general.instructions.md");
+    const compiledRelPath = isRepoTargeted
+      ? `skills/${skillDir}/SKILL.md`
+      : "instructions/evo-team-general.instructions.md";
+    const conflict = conflictByRel.get(compiledRelPath)?.reason || "";
+    const u = usageItems[exp.id] || {};
+    const bodyLines = [];
+    if (exp.summary) bodyLines.push(exp.summary);
+    if (exp.strategy.length) {
+      bodyLines.push("", "### Strategy", ...exp.strategy.map((s) => `- ${s}`));
+    }
+    if (exp.solution) {
+      bodyLines.push("", "### Solution", exp.solution);
+    }
+    const bodyText = bodyLines.join("\n").trim();
+    items.push({
+      id: exp.id,
+      sourceFormat: "v1-json",
+      readOnly: true,
+      experienceType: exp.type,
+      kind: isRepoTargeted ? "skill" : "instruction",
+      skillDir,
+      artifactType: isRepoTargeted ? "repo-targeted-skill" : "always-on-instruction",
+      title: exp.title,
+      description: exp.summary,
+      applyTo: isRepoTargeted ? "" : "**",
+      targetRepo: exp.targetRepo,
+      signals: exp.signals,
+      author: exp.author,
+      relativePath: exp.sourceFile,
+      compiledRelativePath: compiledRelPath,
+      localPath,
+      synced: !conflict && fs.existsSync(localPath),
+      conflict,
+      references: [],
+      content: bodyText,
+      body: bodyText,
+      updatedAt: exp.updatedAt,
+      recallCount: (exp.historicalRecalls || 0) + (Number(u.recalls) || 0),
+      upvotes: (exp.historicalUpvotes || 0) + (Number(u.upvotes) || 0),
+      downvotes: (exp.historicalDownvotes || 0) + (Number(u.downvotes) || 0),
+      lastUsedAt: u.lastUsedAt || "",
+      recentActivity: Array.isArray(u.recentActivity) ? u.recentActivity : [],
     });
   }
 
@@ -570,12 +963,13 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
   if (needle) {
     filtered = filtered.filter((item) => {
       const refText = (item.references || []).map((r) => `${r.name} ${r.content}`).join(" ");
-      const hay = `${item.title} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.relativePath} ${item.body} ${refText}`.toLowerCase();
+      const sigText = Array.isArray(item.signals) ? item.signals.join(" ") : "";
+      const hay = `${item.id} ${item.title} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.relativePath} ${sigText} ${item.body} ${refText}`.toLowerCase();
       return hay.includes(needle);
     });
   }
 
-  filtered.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  filtered.sort((a, b) => (a.title || a.relativePath).localeCompare(b.title || b.relativePath));
 
   return {
     connected: true,

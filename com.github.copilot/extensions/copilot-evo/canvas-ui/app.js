@@ -13,6 +13,11 @@
     "repo-targeted-skill": { label: "Repo skill", cls: "is-repo-skill" },
   };
 
+  const ICON_SPARKLE = `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>`;
+  const ICON_TRASH = `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 1 1 1.492-.15ZM6.5 1.75V3h3V1.75a.25.25 0 0 0-.25-.25h-2.5a.25.25 0 0 0-.25.25Z"></path></svg>`;
+  const ICON_THUMB_UP = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 7.2V13.5H3a.8.8 0 0 1-.8-.8V8a.8.8 0 0 1 .8-.8h2.5Zm0 0 2.3-4.6a1.1 1.1 0 0 1 1.9.7V6h3.2a1.1 1.1 0 0 1 1.1 1.3l-.9 5.1a1.2 1.2 0 0 1-1.2 1.1H5.5"/></svg>`;
+  const ICON_THUMB_DOWN = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.8V2.5H3a.8.8 0 0 0-.8.8V8a.8.8 0 0 0 .8.8h2.5Zm0 0 2.3 4.6a1.1 1.1 0 0 0 1.9-.7V10h3.2a1.1 1.1 0 0 0 1.1-1.3l-.9-5.1a1.2 1.2 0 0 0-1.2-1.1H5.5"/></svg>`;
+
   let canvasToken = "";
   let snapshot = null;
   let state = {
@@ -1189,20 +1194,33 @@
 
     const rows = items
       .map((item) => {
-        const selected = item.relativePath === state.selectedId ? " selected" : "";
+        const key = item.id || item.relativePath;
+        const selected = key === state.selectedId ? " selected" : "";
         const badge = ARTIFACT_SHORT[item.artifactType] || { label: "Item", cls: "is-path" };
         const target = item.targetRepo || item.applyTo || "Global";
         const conflictPill = item.conflict ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>` : "";
+        const votesHtml =
+          (item.upvotes || 0) > 0 || (item.downvotes || 0) > 0
+            ? `<span class="vote-chip is-up">${ICON_THUMB_UP}${item.upvotes || 0}</span>${
+                (item.downvotes || 0) > 0 ? `<span class="vote-chip is-down">${ICON_THUMB_DOWN}${item.downvotes}</span>` : ""
+              }`
+            : "";
+        const recallHtml =
+          (item.recallCount || 0) > 0
+            ? `<span class="exp-repo" title="Recalls">${item.recallCount} recalls</span>`
+            : "";
         return `
-          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.relativePath)}">
+          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
             <div class="mem-row-top">
               <div class="mem-row-title-group">
                 <span class="row-kind ${badge.cls}">${escapeHtml(badge.label)}</span>
                 <span class="exp-title">${escapeHtml(item.title || item.relativePath)}</span>
-                <span class="exp-repo" title="${escapeHtml(item.relativePath)}">${escapeHtml(item.relativePath)}</span>
+                <span class="exp-repo" title="${escapeHtml(item.id || item.relativePath)}">${escapeHtml(item.sourceFormat === "v1-json" ? item.id : item.relativePath)}</span>
                 ${conflictPill}
               </div>
               <div class="mem-row-meta">
+                ${votesHtml}
+                ${recallHtml}
                 <span class="exp-target" title="${escapeHtml(target)}">${escapeHtml(target)}</span>
               </div>
             </div>
@@ -1223,8 +1241,9 @@
     }
 
     const typeLabel = ARTIFACT_LABELS[item.artifactType] || item.artifactType;
-    const grads = getGraduationsForShared(item.relativePath);
+    const grads = getGraduationsForShared(item.id || item.relativePath);
     const refs = item.references || [];
+    const isReadOnly = Boolean(item.readOnly);
 
     pane.innerHTML = `
       <div class="detail-top">
@@ -1235,6 +1254,7 @@
               escapeHtml(typeLabel),
               item.applyTo ? `applyTo: <code>${escapeHtml(item.applyTo)}</code>` : "",
               item.targetRepo ? escapeHtml(item.targetRepo) : "",
+              item.id && item.id !== item.relativePath ? `<code>${escapeHtml(item.id)}</code>` : "",
               `<code>${escapeHtml(item.relativePath)}</code>`,
             ]
               .filter(Boolean)
@@ -1244,10 +1264,23 @@
         <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
       </div>
 
-      <div class="detail-actions">
-        <button id="btn-shared-edit" class="btn btn-primary" type="button">Edit</button>
-        <button id="btn-shared-grad-repo" class="btn" type="button">Graduate to repo PR</button>
-        <button id="btn-shared-remove" class="btn btn-danger-quiet" type="button">Remove</button>
+      <div class="detail-action-bar">
+        <div class="detail-action-left">
+          ${!isReadOnly ? `<button id="btn-shared-edit" class="btn btn-primary" type="button">Edit</button>` : ""}
+          <button id="btn-shared-grad-repo" class="btn ${isReadOnly ? "btn-primary" : ""}" type="button" title="Launch Copilot to graduate into a repository PR">${ICON_SPARKLE} Graduate</button>
+        </div>
+        <div class="detail-action-right">
+          ${!isReadOnly ? `<button id="btn-shared-remove" class="btn btn-danger-ghost" type="button">${ICON_TRASH} Remove</button>` : ""}
+        </div>
+      </div>
+
+      <div class="section-label">Recall &amp; activity</div>
+      <div class="detail-box detail-activity-row">
+        <span><strong>${Number(item.recallCount) || 0}</strong> recalls</span>
+        <span class="meta-dot" aria-hidden="true">·</span>
+        <span class="vote-chip is-up">${ICON_THUMB_UP}${Number(item.upvotes) || 0}</span>
+        <span class="vote-chip is-down">${ICON_THUMB_DOWN}${Number(item.downvotes) || 0}</span>
+        ${item.lastUsedAt ? `<span class="meta-dot" aria-hidden="true">·</span><span>Last used ${escapeHtml(formatLocalTime(item.lastUsedAt))}</span>` : ""}
       </div>
 
       <div class="section-label">Managed local path</div>
@@ -1340,7 +1373,7 @@
       renderEventDetail(selectedItem);
     } else {
       currentItems = getFilteredShared();
-      selectedItem = currentItems.find((i) => i.relativePath === state.selectedId) || null;
+      selectedItem = currentItems.find((i) => (i.id || i.relativePath) === state.selectedId) || null;
       if (state.selectedId && !selectedItem) state.selectedId = "";
       renderSharedList(currentItems);
       renderSharedDetail(selectedItem);
@@ -1836,7 +1869,7 @@
   async function launchRepoGraduation(sourceType, item, userNotes = "") {
     await apiPost("/api/graduate/repo-launch", {
       sourceType,
-      id: sourceType === "shared" ? item.relativePath : item.id,
+      id: sourceType === "shared" ? item.id || item.relativePath : item.id,
       repository: item.repository || item.targetRepo || snapshot?.currentRepo || "",
       userNotes,
     });

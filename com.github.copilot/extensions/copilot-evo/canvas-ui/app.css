@@ -1344,6 +1344,31 @@ code {
   padding: 10px 13px;
 }
 
+.detail-activity-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  white-space: normal;
+}
+
+.vote-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.vote-chip.is-up {
+  color: var(--ok-dot);
+}
+
+.vote-chip.is-down {
+  color: var(--down-tint);
+}
+
 .usage-list {
   display: flex;
   flex-direction: column;
