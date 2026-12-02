@@ -349,7 +349,7 @@
       }
       if (gradProposalCount > 0) {
         chips.push(
-          `<button class="chip${state.signal === "graduate" ? " active" : ""}" type="button" data-signal="graduate" title="Verified 3+ times locally with zero downvotes — ready to promote">Proven <span class="chip-count">${gradProposalCount}</span></button>`
+          `<button class="chip${state.signal === "graduate" ? " active" : ""}" type="button" data-signal="graduate" title="Verified 3+ times locally with zero downvotes — ready to graduate">Ready to graduate <span class="chip-count">${gradProposalCount}</span></button>`
         );
       }
       if (votedCount > 0 || state.signal === "voted") {
@@ -538,7 +538,7 @@
           : grads.some((g) => g.status === "pending")
             ? `<span class="status-tag"><span class="status-dot is-warn"></span>PR pending</span>`
             : proposal
-              ? `<span class="status-tag is-proposal" title="Verified ${m.observedUpvotes}× locally — open to promote to ${isRepo ? ".github/ PR" : "~/.copilot/"}">Proven</span>`
+              ? `<span class="status-tag is-proposal" title="Verified ${m.observedUpvotes}× locally — open to graduate to ${isRepo ? ".github/ PR" : "~/.copilot/"}">Ready to graduate</span>`
               : "";
 
         const voteHtml = renderVoteBadge(m);
