@@ -724,7 +724,7 @@ code {
 }
 
 .list-head-memories {
-  grid-template-columns: 24px minmax(0, 1fr) 48px 64px;
+  grid-template-columns: 24px minmax(0, 1fr) 48px 112px;
 }
 
 .list-head-rank {
@@ -737,11 +737,12 @@ code {
 
 .list-head-votes {
   text-align: right;
+  white-space: nowrap;
 }
 
 .mem-row {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 48px 64px;
+  grid-template-columns: 24px minmax(0, 1fr) 48px 112px;
   align-items: center;
   gap: 10px;
   padding: 10px 10px;

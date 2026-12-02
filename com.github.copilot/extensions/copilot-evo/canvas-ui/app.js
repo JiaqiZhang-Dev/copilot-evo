@@ -678,7 +678,7 @@
         <span class="list-head-rank">#</span>
         <span class="list-head-main">Memory</span>
         <span class="list-head-num">Score</span>
-        <span class="list-head-votes">Up / Down</span>
+        <span class="list-head-votes">Voted / Downvoted</span>
       </div>
     `;
 
