@@ -552,7 +552,7 @@
       state.tab === "memories"
         ? "Search subject, fact, or repo…"
         : state.tab === "local"
-          ? "Search local instructions, skills, or paths…"
+          ? "Search instructions, skills, or paths…"
           : state.tab === "events"
             ? "Search events by subject, action, or repo…"
             : "Search shared instructions and skills…";
@@ -932,12 +932,12 @@
           ? allAssets.length > 0
           : allAssets.some((item) => item.scope === state.localScope);
 
-      let title = "No local instructions or skills";
+      let title = "No instructions or skills";
       let body =
         "Graduate a memory or author files in <code>~/.copilot/</code> (or <code>.github/</code> inside a repository session) to see them here.";
 
       if (hasQuery && scopeHasItems) {
-        title = "No matching local assets";
+        title = "No matching instructions or skills";
         body = "Try clearing your search or switching the type filter.";
       } else if (state.localScope === "repo") {
         if (!snapshot?.currentRepo) {
@@ -967,7 +967,7 @@
     const headHtml = `
       <div class="list-head" aria-hidden="true">
         <span class="list-head-rank">#</span>
-        <span class="list-head-main">Local asset</span>
+        <span class="list-head-main">Instruction / Skill</span>
       </div>
     `;
 
