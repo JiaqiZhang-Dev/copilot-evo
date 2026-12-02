@@ -724,12 +724,12 @@
     const lastRecallRel = memory.lastSeenAt ? formatRelativeTime(memory.lastSeenAt) : "";
     const metaParts = [
       scopePill,
-      up ? `${up} voted` : "",
-      down ? `${down} downvoted` : "",
-      sessionsCount ? escapeHtml(formatSessionCount(sessionsCount)) : "",
-      isRepo ? escapeHtml(memory.repository || "unknown") : "Cross-repo",
-      lastRecallRel ? `Last recalled ${escapeHtml(lastRecallRel)}` : "",
-      memory.firstSeenAt ? escapeHtml(formatTimePhrase("Recorded", memory.firstSeenAt)) : "",
+      up ? `<span>${up} voted</span>` : "",
+      down ? `<span>${down} downvoted</span>` : "",
+      sessionsCount ? `<span>${escapeHtml(formatSessionCount(sessionsCount))}</span>` : "",
+      `<span>${isRepo ? escapeHtml(memory.repository || "unknown") : "Cross-repo"}</span>`,
+      lastRecallRel ? `<span>Last recalled ${escapeHtml(lastRecallRel)}</span>` : "",
+      memory.firstSeenAt ? `<span>${escapeHtml(formatTimePhrase("Recorded", memory.firstSeenAt))}</span>` : "",
     ].filter(Boolean);
 
     let calloutHtml = "";
@@ -766,18 +766,18 @@
           ${renderScoreRing(score.total, score.tooltip)}
           <div class="detail-head-main">
             <h2>${escapeHtml(memory.subject)}</h2>
-            <div class="detail-meta-line">${metaParts.join(`<span class="meta-dot" aria-hidden="true">·</span>`)}</div>
+            <div class="detail-meta-line">${metaParts.join("")}</div>
             <div class="detail-id-sub" title="${escapeHtml(memory.id)}">${escapeHtml(memory.id)}</div>
           </div>
         </div>
         <div class="detail-actions">
           ${
             isRepo
-              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated session to open a .github/ PR in this repository">Graduate to repo PR</button>`
-              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Write directly to ~/.copilot/ after duplicate and conflict checks">Graduate to ~/.copilot/</button>`
+              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated session to open a .github/ PR in this repository">Graduate</button>`
+              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Write directly to ~/.copilot/ after duplicate and conflict checks">Graduate</button>`
           }
           <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Create a sanitized copy in your team's private shared repo" : "Connect a private shared repo first to publish"}">
-            Share with team
+            Share
           </button>
           <button id="btn-detail-copy" class="btn btn-quiet" type="button" title="Copy fact to clipboard">Copy</button>
           <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">Settings ↗</a>
