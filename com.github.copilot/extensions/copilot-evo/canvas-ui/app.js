@@ -720,10 +720,9 @@
           .filter(Boolean);
 
     const score = computeMemoryScore(memory);
-    const scopePill = `<span class="detail-meta-pill">${isRepo ? "Repo" : "User"}</span>`;
+    const scopeTag = `<span class="row-kind ${isRepo ? "is-repo" : "is-user"}">${isRepo ? "Repo" : "User"}</span>`;
     const lastRecallRel = memory.lastSeenAt ? formatRelativeTime(memory.lastSeenAt) : "";
     const metaParts = [
-      scopePill,
       up ? `<span>${up} voted</span>` : "",
       down ? `<span>${down} downvoted</span>` : "",
       sessionsCount ? `<span>${escapeHtml(formatSessionCount(sessionsCount))}</span>` : "",
@@ -765,9 +764,12 @@
         <div class="detail-title-row">
           ${renderScoreRing(score.total, score.tooltip)}
           <div class="detail-head-main">
-            <h2>${escapeHtml(memory.subject)}</h2>
+            <div class="detail-title-heading">
+              ${scopeTag}
+              <h2>${escapeHtml(memory.subject)}</h2>
+              <span class="detail-id-sub" title="${escapeHtml(memory.id)}">${escapeHtml(memory.id)}</span>
+            </div>
             <div class="detail-meta-line">${metaParts.join("")}</div>
-            <div class="detail-id-sub" title="${escapeHtml(memory.id)}">${escapeHtml(memory.id)}</div>
           </div>
         </div>
         <div class="detail-actions">
