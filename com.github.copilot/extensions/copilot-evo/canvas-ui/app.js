@@ -52,6 +52,30 @@
     return parts.length > 1 ? parts[parts.length - 1] : slug;
   }
 
+  function formatLocalTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return String(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function formatRelativeTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return "";
+    const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (diffSec < 60) return "just now";
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days < 7) return `${days}d ago`;
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
   function formatCalendarDate(iso) {
     if (!iso) return "";
     const date = new Date(iso);
@@ -501,7 +525,6 @@
 
     const showUserBadge = state.scope === "all";
     const showRepoBadge = state.scope === "all" || (state.scope === "repository" && state.repo === "all");
-    const showRecordedDate = state.sort === "newest";
 
     const rows = items
       .map((m) => {
@@ -527,17 +550,20 @@
 
         const voteHtml = renderVoteBadge(m);
         const sessCount = getSessionCount(m);
-        const rightMetaText = showRecordedDate
-          ? formatCalendarDate(m.firstSeenAt || m.lastSeenAt)
-          : formatSessionCount(sessCount);
+        const sessText = formatSessionCount(sessCount);
         const rightTooltip = [
           m.observedUpvotes ? `Verified ${m.observedUpvotes}× locally` : "",
           m.observedDownvotes ? `Downvoted ${m.observedDownvotes}× locally` : "",
-          sessCount ? `Recalled in ${formatSessionCount(sessCount)}` : "",
-          m.firstSeenAt ? `Recorded ${formatCalendarDate(m.firstSeenAt)}` : "",
+          sessCount ? `Recalled in ${sessText}` : "",
         ]
           .filter(Boolean)
           .join(" · ");
+
+        const recordedTs = m.firstSeenAt || m.lastSeenAt;
+        const relTime = formatRelativeTime(recordedTs);
+        const footHtml = relTime
+          ? `<div class="exp-foot"><span class="exp-time" title="Recorded ${escapeHtml(formatLocalTime(recordedTs))}">${escapeHtml(relTime)}</span></div>`
+          : "";
 
         return `
           <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(m.id)}">
@@ -549,10 +575,11 @@
               </div>
               <div class="mem-row-meta">
                 ${voteHtml}
-                ${rightMetaText ? `<span class="seen-label" title="${escapeHtml(rightTooltip)}">${escapeHtml(rightMetaText)}</span>` : ""}
+                ${sessText ? `<span class="seen-label" title="${escapeHtml(rightTooltip)}">${escapeHtml(sessText)}</span>` : ""}
               </div>
             </div>
             <div class="exp-summary">${escapeHtml(m.fact)}</div>
+            ${footHtml}
           </div>
         `;
       })

@@ -821,6 +821,21 @@ code {
   overflow: hidden;
 }
 
+.exp-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--muted-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.exp-time {
+  white-space: nowrap;
+}
+
 /* Understated Inline Vote Stats (No Colored Pill Fills) */
 .vote-stat {
   display: inline-flex;
