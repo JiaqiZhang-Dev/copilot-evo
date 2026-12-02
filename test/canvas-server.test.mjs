@@ -88,6 +88,7 @@ test("v2 evo canvas server serves two-view UI, enforces security, and supports s
   ]);
 
   const mineLaunches = [];
+  const userGradLaunches = [];
   const repoGradLaunches = [];
   const server = createEvoCanvasServer({
     evoHome,
@@ -95,6 +96,7 @@ test("v2 evo canvas server serves two-view UI, enforces security, and supports s
     sessionStateDir,
     getCurrentRepo: () => "acme/web-app",
     onMineRequest: async (payload) => mineLaunches.push(payload),
+    onUserGraduateRequest: async (payload) => userGradLaunches.push(payload),
     onRepoGraduateRequest: async (payload) => repoGradLaunches.push(payload),
     idleCloseDelayMs: 0,
   });
@@ -219,6 +221,13 @@ test("v2 evo canvas server serves two-view UI, enforces security, and supports s
     assert.equal(mineRes.status, 200);
     assert.equal(mineLaunches.length, 1);
     assert.equal(mineLaunches[0].days, 14);
+
+    const userGradRes = await post("/api/graduate/user-launch", {
+      id: userMem.id,
+    });
+    assert.equal(userGradRes.status, 200);
+    assert.equal(userGradLaunches.length, 1);
+    assert.equal(userGradLaunches[0].memory.id, userMem.id);
 
     const repoGradRes = await post("/api/graduate/repo-launch", {
       sourceType: "repository-memory",

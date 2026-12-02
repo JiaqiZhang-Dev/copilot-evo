@@ -899,3 +899,30 @@ export function buildDedicatedGraduationPrompt({ item, repository = "", targetTy
     "4. Keep the graduation status pending until the pull request is merged.",
   ].join("\n");
 }
+
+export function buildDedicatedUserGraduationPrompt({ memory, targetType = "" } = {}) {
+  const subject = memory?.subject || "User preference";
+  const fact = memory?.fact || "";
+  const id = memory?.id || "";
+  const targetHint = targetType ? `Preferred asset type: \`${targetType}\`.` : "";
+  return [
+    "Graduate the following personal user memory into `~/.copilot/` in this dedicated session:",
+    "",
+    `- **Memory ID:** ${id || "(unknown)"}`,
+    `- **Subject:** ${subject}`,
+    `- **Fact:** ${fact}`,
+    ...(memory?.reason ? [`- **Context:** ${memory.reason}`] : []),
+    ...(memory?.citations ? [`- **Citations:** ${memory.citations}`] : []),
+    ...(targetHint ? [`- ${targetHint}`] : []),
+    "",
+    "Steps:",
+    "1. Inspect existing files under `~/.copilot/` (`copilot-instructions.md`, `instructions/*.md`, and `skills/*/SKILL.md`) to check current structure and avoid semantic duplicates or conflicts.",
+    "2. Choose the best native Copilot destination:",
+    "   - Use `~/.copilot/instructions/<slug>.instructions.md` (with `applyTo` and `description`) for topic-, tool-, or language-specific rules so they do not bloat always-on context across unrelated repos.",
+    "   - Use `~/.copilot/copilot-instructions.md` only for short, truly cross-repo always-on preferences, merged cleanly into the right section or bullet list.",
+    "   - Use `~/.copilot/skills/<slug>/SKILL.md` for multi-step workflows or procedures.",
+    "3. Rewrite the memory into a concise, imperative instruction (do not copy meta-commentary such as 'The user explicitly established...').",
+    "4. Show the user the proposed file path and exact diff/content and ask for confirmation before writing.",
+    "5. After confirmation, write the file cleanly and record the graduation via `evo_graduate` (`action: \"apply\"`, `path: \"local-user\"`, `memoryId`, `confirm: true`) if appropriate.",
+  ].join("\n");
+}

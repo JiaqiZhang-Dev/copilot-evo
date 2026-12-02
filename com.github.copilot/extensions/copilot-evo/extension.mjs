@@ -32,6 +32,7 @@ import {
   applyRepoGraduation,
   applyUserGraduation,
   buildDedicatedGraduationPrompt,
+  buildDedicatedUserGraduationPrompt,
   loadGraduations,
   planRepoGraduation,
   planUserGraduation,
@@ -89,6 +90,22 @@ const canvasServer = createEvoCanvasServer({
   getCurrentRepo: () => detectRepoSlug(lastWorkingDirectory),
   getWorkingDirectory: () => lastWorkingDirectory,
   getSessionInfo: getActiveSessionMeta,
+  onUserGraduateRequest: async ({ memory, targetType }) => {
+    if (!activeSession) throw new Error("Active session unavailable.");
+    const dedicatedPrompt = buildDedicatedUserGraduationPrompt({ memory, targetType });
+    const prompt = [
+      "[copilot-evo user graduation] Launch a dedicated session to graduate this personal user memory into `~/.copilot/` without disturbing active work:",
+      "",
+      "1. Check if `create_session` is available in this host.",
+      "2. If available, create a **new dedicated chat session** (`session_kind: \"chat\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
+      "3. If launching a new session is unavailable in this host, do NOT write files inline without asking; instead, give the user this ready-to-run prompt for a new session:",
+      "",
+      "```markdown",
+      dedicatedPrompt,
+      "```",
+    ].join("\n");
+    await activeSession.send({ prompt });
+  },
   onRepoGraduateRequest: async ({ sourceType, item, repository, targetType }) => {
     if (!activeSession) throw new Error("Active session unavailable.");
     const dedicatedPrompt = buildDedicatedGraduationPrompt({ item, repository, targetType });

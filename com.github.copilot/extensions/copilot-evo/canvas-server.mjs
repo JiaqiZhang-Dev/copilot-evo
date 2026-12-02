@@ -81,6 +81,7 @@ export function createEvoCanvasServer({
   getCurrentRepo = () => "",
   getWorkingDirectory = () => process.cwd(),
   getSessionInfo = () => ({}),
+  onUserGraduateRequest = null,
   onRepoGraduateRequest = null,
   onMineRequest = null,
   idleCloseDelayMs = 15_000,
@@ -324,6 +325,23 @@ export function createEvoCanvasServer({
             content: body.content || "",
             confirm: Boolean(body.confirm),
           });
+        }
+      } else if (reqUrl.pathname === "/api/graduate/user-launch") {
+        if (typeof onUserGraduateRequest !== "function") {
+          result = { ok: false, error: "Copilot session bridge is unavailable." };
+        } else {
+          const memory = findObservedMemoryById(body.id || body.memoryId || "", {
+            sessionStateDir: resolvedSessionStateDir,
+          });
+          if (!memory) {
+            result = { ok: false, error: "Observed user memory not found." };
+          } else {
+            await onUserGraduateRequest({
+              memory,
+              targetType: String(body.targetType || ""),
+            });
+            result = { ok: true, launched: true };
+          }
         }
       } else if (reqUrl.pathname === "/api/graduate/repo-launch") {
         if (typeof onRepoGraduateRequest !== "function") {

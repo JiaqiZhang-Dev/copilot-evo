@@ -774,7 +774,7 @@
           ${
             isRepo
               ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated session to open a .github/ PR in this repository">Graduate</button>`
-              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Write directly to ~/.copilot/ after duplicate and conflict checks">Graduate</button>`
+              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to choose the right ~/.copilot/ file and merge cleanly">Graduate</button>`
           }
           <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Create a sanitized copy in your team's private shared repo" : "Connect a private shared repo first to publish"}">
             Share
@@ -885,7 +885,7 @@
       render();
     });
     $("btn-detail-share")?.addEventListener("click", () => openShareModal(memory));
-    $("btn-detail-grad-user")?.addEventListener("click", () => openUserGradModal(memory));
+    $("btn-detail-grad-user")?.addEventListener("click", () => launchUserGraduation(memory));
     $("btn-detail-grad-repo")?.addEventListener("click", () => launchRepoGraduation("repository-memory", memory));
     $("btn-detail-copy")?.addEventListener("click", () => {
       const payload = isRepo && citationItems.length ? `${memory.fact}\n\nCitations:\n${citationItems.join("\n")}` : memory.fact;
@@ -1737,6 +1737,17 @@
           ? "Sent mining automation setup to Copilot."
           : `Requested dedicated mining session (last ${days} days).`
       );
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  async function launchUserGraduation(memory) {
+    try {
+      await apiPost("/api/graduate/user-launch", {
+        id: memory.id,
+      });
+      showToast("Requested dedicated Copilot graduation session for ~/.copilot/.");
     } catch (err) {
       showToast(err.message, true);
     }
