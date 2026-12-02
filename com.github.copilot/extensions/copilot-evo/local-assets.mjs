@@ -196,7 +196,7 @@ export function collectRecentEvents({ observedMemories, graduations = [], mineSt
       events.push({
         id: `up:${m.id}`,
         kind: "upvoted",
-        label: `Verified +${m.observedUpvotes}`,
+        label: `Voted +${m.observedUpvotes}`,
         title: m.subject || "Memory",
         summary: m.fact || "",
         meta: scopeLabel,
@@ -209,7 +209,7 @@ export function collectRecentEvents({ observedMemories, graduations = [], mineSt
       events.push({
         id: `down:${m.id}`,
         kind: "downvoted",
-        label: `Flagged -${m.observedDownvotes}`,
+        label: `Downvoted -${m.observedDownvotes}`,
         title: m.subject || "Memory",
         summary: m.fact || "",
         meta: scopeLabel,

@@ -112,14 +112,8 @@
     const up = memory.observedUpvotes || 0;
     const down = memory.observedDownvotes || 0;
     if (up === 0 && down === 0) return "";
-    const title = [up ? `${up} verified` : "", down ? `${down} flagged` : ""].filter(Boolean).join(" · ");
-    if (up > 0 && down > 0) {
-      return `<span class="vote-stat" title="${escapeHtml(title)}"><span class="vote-up">${up}</span><span class="meta-dot">/</span><span class="vote-down">${down}</span></span>`;
-    }
-    if (up > 0) {
-      return `<span class="vote-stat" title="${escapeHtml(title)}"><span class="vote-up">${up}</span></span>`;
-    }
-    return `<span class="vote-stat" title="${escapeHtml(title)}"><span class="vote-up">0</span><span class="meta-dot">/</span><span class="vote-down">${down}</span></span>`;
+    const title = `Voted (up): ${up} · Downvoted: ${down}`;
+    return `<span class="vote-stat" title="${escapeHtml(title)}"><span class="vote-up">${up}</span><span class="meta-dot">/</span><span class="${down > 0 ? "vote-down" : "seen-label"}">${down}</span></span>`;
   }
 
   async function copyText(text, label = "Copied to clipboard.") {
@@ -423,12 +417,12 @@
       }
       if (votedCount > 0 || state.signal === "voted") {
         chips.push(
-          `<button class="chip${state.signal === "voted" ? " active" : ""}" type="button" data-signal="voted" title="Show memories verified locally">Verified <span class="chip-count">${votedCount}</span></button>`
+          `<button class="chip${state.signal === "voted" ? " active" : ""}" type="button" data-signal="voted" title="Show memories with local votes">Voted <span class="chip-count">${votedCount}</span></button>`
         );
       }
       if (downvotedCount > 0) {
         chips.push(
-          `<button class="chip${state.signal === "downvoted" ? " active" : ""}" type="button" data-signal="downvoted" title="Show memories flagged locally">Flagged <span class="chip-count">${downvotedCount}</span></button>`
+          `<button class="chip${state.signal === "downvoted" ? " active" : ""}" type="button" data-signal="downvoted" title="Show memories downvoted locally">Downvoted <span class="chip-count">${downvotedCount}</span></button>`
         );
       }
       if (gradCount > 0) {
@@ -684,7 +678,7 @@
         <span class="list-head-rank">#</span>
         <span class="list-head-main">Memory</span>
         <span class="list-head-num">Score</span>
-        <span class="list-head-votes">Verified</span>
+        <span class="list-head-votes">Up / Down</span>
       </div>
     `;
 
@@ -718,8 +712,8 @@
     const lastRecallRel = memory.lastSeenAt ? formatRelativeTime(memory.lastSeenAt) : "";
     const metaParts = [
       scopePill,
-      up ? `${up} verified` : "",
-      down ? `${down} flagged` : "",
+      up ? `${up} voted` : "",
+      down ? `${down} downvoted` : "",
       sessionsCount ? escapeHtml(formatSessionCount(sessionsCount)) : "",
       isRepo ? escapeHtml(memory.repository || "unknown") : "Cross-repo",
       lastRecallRel ? `Last recalled ${escapeHtml(lastRecallRel)}` : "",
@@ -730,7 +724,7 @@
     if (down > 0) {
       calloutHtml = `
         <div class="insight-callout is-warn">
-          <span>Flagged locally (${down}×). Review or delete this memory in GitHub Settings if it is outdated.</span>
+          <span>Downvoted locally (${down}×). Review or delete this memory in GitHub Settings if it is outdated.</span>
         </div>
       `;
     } else if (!isGraduated && (up >= 3 || up > 0)) {
