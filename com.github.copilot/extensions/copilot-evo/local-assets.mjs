@@ -177,13 +177,17 @@ export function collectRecentEvents({ observedMemories, graduations = [], mineSt
 
   for (const m of memories) {
     const scopeLabel = m.scope === "repository" ? m.repository || "Repository" : "Cross-repo";
+    const firstSessionId = Array.isArray(m.sessionIds) && m.sessionIds.length ? m.sessionIds[0] : "";
+    const latestSessionId = Array.isArray(m.sessionIds) && m.sessionIds.length ? m.sessionIds[m.sessionIds.length - 1] : "";
     if (m.firstSeenAt) {
       events.push({
         id: `save:${m.id}`,
         kind: "saved",
+        label: "Saved",
         title: m.subject || "Memory saved",
         summary: m.fact || "",
         meta: scopeLabel,
+        sessionId: firstSessionId,
         memoryId: m.id,
         timestamp: m.firstSeenAt,
       });
@@ -192,9 +196,11 @@ export function collectRecentEvents({ observedMemories, graduations = [], mineSt
       events.push({
         id: `up:${m.id}`,
         kind: "upvoted",
-        title: `${m.subject || "Memory"} · +${m.observedUpvotes}`,
+        label: `Verified +${m.observedUpvotes}`,
+        title: m.subject || "Memory",
         summary: m.fact || "",
-        meta: `${scopeLabel} · verified locally`,
+        meta: scopeLabel,
+        sessionId: latestSessionId,
         memoryId: m.id,
         timestamp: m.lastSeenAt || m.firstSeenAt || "",
       });
@@ -203,9 +209,11 @@ export function collectRecentEvents({ observedMemories, graduations = [], mineSt
       events.push({
         id: `down:${m.id}`,
         kind: "downvoted",
-        title: `${m.subject || "Memory"} · -${m.observedDownvotes}`,
+        label: `Flagged -${m.observedDownvotes}`,
+        title: m.subject || "Memory",
         summary: m.fact || "",
-        meta: `${scopeLabel} · downvoted locally`,
+        meta: scopeLabel,
+        sessionId: latestSessionId,
         memoryId: m.id,
         timestamp: m.lastSeenAt || m.firstSeenAt || "",
       });
@@ -218,6 +226,7 @@ export function collectRecentEvents({ observedMemories, graduations = [], mineSt
     events.push({
       id: `grad:${g.id}`,
       kind: "graduated",
+      label: "Graduated",
       title: g.title || g.targetPath || "Graduation",
       summary: g.targetPath ? `Target: ${g.targetPath}` : g.status || "",
       meta: g.path === "repository-pr" ? `Repo PR · ${g.status || "pending"}` : `~/.copilot/ · ${g.status || "applied"}`,
@@ -234,9 +243,11 @@ export function collectRecentEvents({ observedMemories, graduations = [], mineSt
     events.push({
       id: `mine:${sessionId}`,
       kind: "mined",
-      title: `Session mined (${sessionId.slice(0, 8)})`,
+      label: "Mined",
+      title: `Session mined`,
       summary: `Scanned up to turn ${info.lastTurnIndex ?? 0}`,
       meta: info.repository || "Local session",
+      sessionId,
       timestamp: ts,
     });
   }
@@ -245,6 +256,7 @@ export function collectRecentEvents({ observedMemories, graduations = [], mineSt
     events.push({
       id: `sync:${shared.lastSyncedAt}`,
       kind: "synced",
+      label: "Synced",
       title: "Shared guidance synced",
       summary: `${shared.items?.length || 0} shared item(s)`,
       meta: shared.repoUrl || "Shared repo",

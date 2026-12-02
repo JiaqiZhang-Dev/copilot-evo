@@ -1021,49 +1021,61 @@
       return;
     }
 
-    const kindLabels = {
-      saved: { text: "Saved", cls: "is-ev-saved" },
-      upvoted: { text: "Upvoted", cls: "is-ev-upvoted" },
-      downvoted: { text: "Downvoted", cls: "is-ev-downvoted" },
-      graduated: { text: "Graduated", cls: "is-ev-graduated" },
-      mined: { text: "Mined", cls: "is-ev-mined" },
-      synced: { text: "Synced", cls: "is-ev-synced" },
+    const kindStyles = {
+      saved: "is-ev-saved",
+      upvoted: "is-ev-upvoted",
+      downvoted: "is-ev-downvoted",
+      graduated: "is-ev-graduated",
+      mined: "is-ev-mined",
+      synced: "is-ev-synced",
     };
 
-    const headHtml = `
-      <div class="list-head" aria-hidden="true">
-        <span class="list-head-rank">#</span>
-        <span class="list-head-main">Event</span>
-      </div>
-    `;
-
-    container.innerHTML = `${headHtml}${items
-      .map((ev, idx) => {
-        const selected = ev.id === state.selectedId ? " selected" : "";
-        const badge = kindLabels[ev.kind] || { text: ev.kind, cls: "is-ev-mined" };
-        const relTime = formatRelativeTime(ev.timestamp);
-        const footParts = [
-          ev.meta ? `<span class="exp-origin">${escapeHtml(ev.meta)}</span>` : "",
-          relTime ? `<span class="exp-time" title="${escapeHtml(formatLocalTime(ev.timestamp))}">${escapeHtml(relTime)}</span>` : "",
-        ].filter(Boolean);
+    container.innerHTML = `<div class="timeline">${items
+      .map((ev) => {
+        const isWarn = ev.kind === "downvoted";
+        const badgeCls = kindStyles[ev.kind] || "is-ev-mined";
+        const badgeLabel = ev.label || ev.kind;
+        const shortSid = ev.sessionId ? ev.sessionId.slice(0, 8) : "";
+        const sessionBadge = shortSid
+          ? `<span class="event-session-pill" title="Session ${escapeHtml(ev.sessionId)}">${escapeHtml(shortSid)}</span>`
+          : "";
+        const placeBadge = ev.meta
+          ? `<span class="event-repo-pill" title="Scope / repository">${escapeHtml(ev.meta)}</span>`
+          : "";
+        const memoryChip = ev.memoryId
+          ? `<div class="event-asset-chips"><button class="event-asset-chip" type="button" data-ev-jump="${escapeHtml(ev.memoryId)}" title="Open memory">${escapeHtml(ev.title)}</button></div>`
+          : "";
 
         return `
-          <div class="mem-row no-metrics${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(ev.id)}">
-            <span class="exp-rank">${idx + 1}</span>
-            <div class="mem-row-body">
-              <div class="mem-row-top">
-                <div class="mem-row-title-group">
-                  <span class="row-kind ${badge.cls}">${escapeHtml(badge.text)}</span>
-                  <span class="exp-title">${escapeHtml(ev.title)}</span>
-                </div>
+          <div class="event-row${isWarn ? " is-warn" : ""}">
+            <div class="event-top">
+              <div class="event-top-left">
+                <span class="row-kind ${badgeCls}">${escapeHtml(badgeLabel)}</span>
+                ${sessionBadge}
+                ${placeBadge}
               </div>
-              ${ev.summary ? `<div class="exp-summary">${escapeHtml(ev.summary)}</div>` : ""}
-              ${footParts.length ? `<div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>` : ""}
+              <span class="exp-time" title="${escapeHtml(ev.timestamp || "")}">${escapeHtml(formatLocalTime(ev.timestamp))}</span>
             </div>
+            <div class="event-detail">${escapeHtml(ev.summary || ev.title)}</div>
+            ${memoryChip}
           </div>
         `;
       })
-      .join("")}`;
+      .join("")}</div>`;
+
+    container.querySelectorAll("[data-ev-jump]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.tab = "memories";
+        state.scope = "all";
+        state.repo = "all";
+        state.signal = "all";
+        state.search = "";
+        $("search-input").value = "";
+        state.selectedId = btn.dataset.evJump;
+        render();
+      });
+    });
   }
 
   function renderEventDetail(ev) {
