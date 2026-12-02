@@ -1,92 +1,135 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="850" viewBox="0 0 1600 850" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="940" viewBox="0 0 1600 940" role="img" aria-labelledby="title description">
   <title id="title">Copilot Evo experience tiers</title>
-  <desc id="description">Experiences are mined from session history and imported into Copilot Memory, shared as edited copies to a team store with passive recall, or graduated into repository guidance. Selected cross-repository team experiences can also be imported into Copilot Memory or graduated into repository guidance.</desc>
+  <desc id="description">Experiences flow from Copilot Memory (user memory and repository memory) to private Git-backed shared guidance synced natively to managed local instructions and skills, and to reviewed repository guidance (instructions, prompts, and skills). User memory can also graduate directly to deterministic local user instructions and skills.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f8fbff"/><stop offset="1" stop-color="#f3f5fb"/></linearGradient>
     <filter id="shadow" x="-10%" y="-15%" width="120%" height="135%"><feDropShadow dx="0" dy="10" stdDeviation="13" flood-color="#273b60" flood-opacity=".09"/></filter>
+    <filter id="subshadow" x="-10%" y="-15%" width="120%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#273b60" flood-opacity=".06"/></filter>
     <marker id="arrow" markerWidth="14" markerHeight="14" refX="11" refY="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 2 L12 7 L2 12" fill="none" stroke="#71819c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></marker>
     <style>
       text { font-family: "Segoe UI", Arial, sans-serif; fill: #182b49; }
       .eyebrow { font-size: 15px; font-weight: 700; letter-spacing: 2px; fill: #627593; }
       .title { font-size: 42px; font-weight: 700; letter-spacing: -.8px; }
       .subtitle { font-size: 20px; fill: #687b97; }
-      .cardtitle { font-size: 27px; font-weight: 700; }
-      .body { font-size: 18px; fill: #495e7c; }
-      .detail { font-size: 16px; fill: #72829a; }
-      .label { font-size: 13px; font-weight: 700; letter-spacing: 1px; fill: #60728f; }
+      .cardtitle { font-size: 26px; font-weight: 700; }
+      .subcardtitle { font-size: 18px; font-weight: 700; }
+      .body { font-size: 17.5px; fill: #495e7c; }
+      .detail { font-size: 15.5px; fill: #72829a; }
+      .subpath { font-size: 14px; font-weight: 600; fill: #455c7d; }
+      .subdetail { font-size: 13.5px; fill: #72829a; }
+      .label { font-size: 12px; font-weight: 700; letter-spacing: .8px; fill: #60728f; }
       .step { font-size: 17px; font-weight: 600; }
     </style>
   </defs>
-  <rect width="1600" height="850" fill="url(#background)"/>
-  <rect x="64" y="52" width="8" height="22" rx="4" fill="#4d7bf2"/>
-  <text x="84" y="69" class="eyebrow">COPILOT EVO  /  PROPOSED DESIGN</text>
-  <text x="64" y="128" class="title">From experience to shared knowledge</text>
-  <text x="64" y="163" class="subtitle">Three tiers, connected by deliberate user choices.</text>
+  <rect width="1600" height="940" fill="url(#background)"/>
+  <rect x="64" y="46" width="8" height="22" rx="4" fill="#4d7bf2"/>
+  <text x="84" y="63" class="eyebrow">COPILOT EVO  /  PROPOSED DESIGN</text>
+  <text x="64" y="120" class="title">From Copilot Memory to shared experience</text>
+  <text x="64" y="153" class="subtitle">Three tiers loaded natively through Copilot Memory, managed ~/.copilot files, and repo assets.</text>
 
+  <!-- Top arch: direct repository graduation (zero line crossings) -->
+  <path d="M260 250 V198 H1340 V242" fill="none" stroke="#91a2bc" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#arrow)"/>
+  <rect x="656" y="184" width="288" height="28" rx="14" fill="#eef3fc"/>
+  <text x="800" y="202" text-anchor="middle" class="label">GRADUATE REPO MEMORY → PR</text>
+
+  <!-- Main 3 tier cards -->
   <g filter="url(#shadow)">
-    <rect x="64" y="235" width="392" height="286" rx="20" fill="#fff" stroke="#dce6f6"/>
-    <rect x="604" y="235" width="392" height="286" rx="20" fill="#fff" stroke="#e5dff3"/>
-    <rect x="1144" y="235" width="392" height="286" rx="20" fill="#fff" stroke="#dcece6"/>
+    <rect x="64" y="252" width="392" height="278" rx="20" fill="#fff" stroke="#dce6f6"/>
+    <rect x="604" y="252" width="392" height="278" rx="20" fill="#fff" stroke="#e5dff3"/>
+    <rect x="1144" y="252" width="392" height="278" rx="20" fill="#fff" stroke="#dcece6"/>
   </g>
-  <rect x="64" y="235" width="392" height="6" rx="3" fill="#4d7bf2"/>
-  <rect x="604" y="235" width="392" height="6" rx="3" fill="#8a65cf"/>
-  <rect x="1144" y="235" width="392" height="6" rx="3" fill="#31a67c"/>
+  <rect x="64" y="252" width="392" height="6" rx="3" fill="#4d7bf2"/>
+  <rect x="604" y="252" width="392" height="6" rx="3" fill="#8a65cf"/>
+  <rect x="1144" y="252" width="392" height="6" rx="3" fill="#31a67c"/>
 
-  <circle cx="104" cy="284" r="20" fill="#eaf1ff"/><path d="M95 283h18M98 277h12M98 289h12" stroke="#4d7bf2" stroke-width="2.4" stroke-linecap="round"/>
-  <text x="136" y="293" class="cardtitle">Copilot Memory</text>
-  <text x="90" y="344" class="body" font-weight="600">User preferences</text>
-  <text x="90" y="369" class="detail">Apply across the user's repositories</text>
-  <line x1="90" y1="390" x2="430" y2="390" stroke="#e8eef6"/>
-  <text x="90" y="423" class="body" font-weight="600">Repository facts</text>
-  <text x="90" y="448" class="detail">Available to eligible collaborators</text>
-  <rect x="90" y="472" width="310" height="27" rx="13.5" fill="#eef4ff"/>
-  <text x="105" y="491" class="detail" fill="#4168b3">GitHub-managed · read-only source</text>
+  <!-- Card 1: Copilot Memory -->
+  <circle cx="104" cy="300" r="20" fill="#eaf1ff"/><path d="M95 299h18M98 293h12M98 305h12" stroke="#4d7bf2" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="136" y="309" class="cardtitle">Copilot Memory</text>
+  <text x="90" y="357" class="body" font-weight="600">User memory</text>
+  <text x="90" y="381" class="detail">Cross-repo preferences · 90-day expiry</text>
+  <line x1="90" y1="401" x2="430" y2="401" stroke="#e8eef6"/>
+  <text x="90" y="432" class="body" font-weight="600">Repository memory</text>
+  <text x="90" y="456" class="detail">Single-repo facts · shared with collaborators</text>
+  <rect x="90" y="481" width="310" height="27" rx="13.5" fill="#eef4ff"/>
+  <text x="105" y="499" class="detail" style="fill: #4168b3;">GitHub-managed · read-only source</text>
 
-  <circle cx="644" cy="284" r="20" fill="#f3edff"/><circle cx="639" cy="281" r="3.3" fill="#8a65cf"/><circle cx="649" cy="281" r="3.3" fill="#8a65cf"/><path d="M633 291c1-5 4-7 6-7s5 2 6 7m-1 0c1-5 4-7 6-7s5 2 6 7" fill="none" stroke="#8a65cf" stroke-width="2" stroke-linecap="round"/>
-  <text x="676" y="293" class="cardtitle">Team shared store</text>
-  <text x="630" y="344" class="body" font-weight="600">Cross-repository experiences</text>
-  <text x="630" y="369" class="detail">Shared conventions and knowledge</text>
-  <line x1="630" y1="390" x2="970" y2="390" stroke="#eee9f5"/>
-  <text x="630" y="423" class="body" font-weight="600">Selected repository experiences</text>
-  <text x="630" y="448" class="detail">Scoped to the intended repository</text>
-  <rect x="630" y="472" width="300" height="27" rx="13.5" fill="#f5f0ff"/>
-  <text x="645" y="491" class="detail">Private Git repo · passive recall</text>
+  <!-- Card 2: Shared guidance -->
+  <circle cx="644" cy="300" r="20" fill="#f3edff"/><circle cx="639" cy="297" r="3.3" fill="#8a65cf"/><circle cx="649" cy="297" r="3.3" fill="#8a65cf"/><path d="M633 307c1-5 4-7 6-7s5 2 6 7m-1 0c1-5 4-7 6-7s5 2 6 7" fill="none" stroke="#8a65cf" stroke-width="2" stroke-linecap="round"/>
+  <text x="676" y="309" class="cardtitle">Shared guidance</text>
+  <text x="630" y="357" class="body" font-weight="600">Cross-repo instructions</text>
+  <text x="630" y="381" class="detail">Shared &amp; path-scoped conventions</text>
+  <line x1="630" y1="401" x2="970" y2="401" stroke="#eee9f5"/>
+  <text x="630" y="432" class="body" font-weight="600">Shared skills</text>
+  <text x="630" y="456" class="detail">Workflows &amp; private repo-targeted skills</text>
+  <rect x="630" y="481" width="310" height="27" rx="13.5" fill="#f5f0ff"/>
+  <text x="645" y="499" class="detail" style="fill: #6e4bb3;">Private Git repo · shared ownership</text>
 
-  <circle cx="1184" cy="284" r="20" fill="#e8f7f0"/><path d="M1176 277h16v16h-16zM1180 282h8M1180 286h8" fill="none" stroke="#31a67c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="1216" y="293" class="cardtitle">Repository guidance</text>
-  <text x="1170" y="346" class="body">Documentation</text>
-  <text x="1170" y="382" class="body">Copilot instructions</text>
-  <text x="1170" y="418" class="body">Agent skills</text>
-  <rect x="1170" y="472" width="295" height="27" rx="13.5" fill="#eaf8f1"/>
-  <text x="1185" y="491" class="detail">Maintained through repo review</text>
+  <!-- Card 3: Repository guidance -->
+  <circle cx="1184" cy="300" r="20" fill="#e8f7f0"/><path d="M1176 293h16v16h-16zM1180 298h8M1180 302h8" fill="none" stroke="#31a67c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1216" y="309" class="cardtitle">Repository guidance</text>
+  <text x="1170" y="360" class="body">Root &amp; scoped instructions</text>
+  <text x="1170" y="396" class="body">Reusable prompts</text>
+  <text x="1170" y="432" class="body">Repository agent skills</text>
+  <rect x="1170" y="481" width="300" height="27" rx="13.5" fill="#eaf8f1"/>
+  <text x="1185" y="499" class="detail" style="fill: #237f5e;">Maintained via repo PR review</text>
 
-  <rect x="464" y="308" width="132" height="25" rx="12.5" fill="#edf2fb"/>
-  <text x="530" y="325" text-anchor="middle" class="label" style="font-size: 11px; letter-spacing: 0.5px;">SHARE WITH TEAM</text>
-  <path d="M476 352 H580" fill="none" stroke="#71819c" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <path d="M584 406 H480" fill="none" stroke="#91a2bc" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
-  <rect x="474" y="425" width="112" height="25" rx="12.5" fill="#f5f0ff"/>
-  <text x="530" y="442" text-anchor="middle" class="label" font-size="12">OPT. IMPORT</text>
+  <!-- Horizontal connectors between tier cards -->
+  <rect x="464" y="352" width="132" height="25" rx="12.5" fill="#edf2fb"/>
+  <text x="530" y="369" text-anchor="middle" class="label" style="font-size: 11px; letter-spacing: 0.5px;">SHARE WITH TEAM</text>
+  <path d="M478 394 H578" fill="none" stroke="#71819c" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <rect x="1018" y="336" width="104" height="25" rx="12.5" fill="#edf2fb"/>
-  <text x="1070" y="353" text-anchor="middle" class="label" font-size="12">GRADUATE</text>
-  <path d="M1018 378 H1118" fill="none" stroke="#71819c" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="1006" y="352" width="128" height="25" rx="12.5" fill="#e8f7f0"/>
+  <text x="1070" y="369" text-anchor="middle" class="label" style="font-size: 11px; letter-spacing: 0.4px; fill: #237f5e;">GRADUATE → PR</text>
+  <path d="M1018 394 H1118" fill="none" stroke="#71819c" stroke-width="2.5" marker-end="url(#arrow)"/>
 
-  <path d="M260 522 V584 H1340 V529" fill="none" stroke="#91a2bc" stroke-width="2.5" stroke-dasharray="7 7" marker-end="url(#arrow)"/>
-  <rect x="681" y="570" width="238" height="28" rx="14" fill="#f3f6fd"/>
-  <text x="800" y="589" text-anchor="middle" class="label">DIRECT GRADUATION</text>
+  <!-- Vertical connectors to native consumption surfaces -->
+  <path d="M260 531 V596" fill="none" stroke="#91a2bc" stroke-width="2.2" stroke-dasharray="5 5" marker-end="url(#arrow)"/>
+  <rect x="160" y="547" width="200" height="24" rx="12" fill="#edf3ff"/>
+  <text x="260" y="563" text-anchor="middle" class="label" style="font-size: 10.5px; fill: #3b66d4;">GRADUATE USER MEMORY</text>
 
-  <rect x="64" y="638" width="1472" height="132" rx="20" fill="#fff" stroke="#dfe7f3"/>
-  <text x="93" y="674" class="label">SESSION MINING  (REPLACEABLE BY COPILOT DREAMING WHEN ENABLED)</text>
-  <rect x="93" y="693" width="250" height="48" rx="12" fill="#f3f6fb"/>
-  <text x="218" y="723" text-anchor="middle" class="step">Session history</text>
-  <path d="M355 717 H391" fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"/>
-  <rect x="403" y="693" width="320" height="48" rx="12" fill="#edf3ff"/>
-  <text x="563" y="723" text-anchor="middle" class="step">Mine in a new session</text>
-  <path d="M735 717 H771" fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"/>
-  <rect x="783" y="693" width="250" height="48" rx="12" fill="#f3f6fb"/>
-  <text x="908" y="723" text-anchor="middle" class="step">User reviews</text>
-  <path d="M1045 717 H1081" fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"/>
-  <rect x="1093" y="693" width="414" height="48" rx="12" fill="#edf3ff"/>
-  <text x="1300" y="723" text-anchor="middle" class="step">Import to Copilot Memory</text>
-  <text x="64" y="812" class="detail">Outbound sharing, import, and repository changes require approval. Team experiences are recalled passively once connected.</text>
+  <path d="M800 531 V596" fill="none" stroke="#71819c" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <rect x="722" y="547" width="156" height="24" rx="12" fill="#f3edff"/>
+  <text x="800" y="563" text-anchor="middle" class="label" style="font-size: 10.5px; fill: #6e4bb3;">AUTO GIT SYNC</text>
+
+  <path d="M1340 531 V596" fill="none" stroke="#71819c" stroke-width="2.2" marker-end="url(#arrow)"/>
+  <rect x="1264" y="547" width="152" height="24" rx="12" fill="#e8f7f0"/>
+  <text x="1340" y="563" text-anchor="middle" class="label" style="font-size: 10.5px; fill: #237f5e;">MERGED VIA PR</text>
+
+  <!-- Native loading sub-cards -->
+  <g filter="url(#subshadow)">
+    <rect x="64" y="604" width="392" height="92" rx="16" fill="#fff" stroke="#dce6f6"/>
+    <rect x="604" y="604" width="392" height="92" rx="16" fill="#fff" stroke="#e5dff3"/>
+    <rect x="1144" y="604" width="392" height="92" rx="16" fill="#fff" stroke="#dcece6"/>
+  </g>
+  <rect x="64" y="604" width="6" height="92" rx="3" fill="#4d7bf2"/>
+  <rect x="604" y="604" width="6" height="92" rx="3" fill="#8a65cf"/>
+  <rect x="1144" y="604" width="6" height="92" rx="3" fill="#31a67c"/>
+
+  <text x="88" y="633" class="subcardtitle">Personal ~/.copilot/ files</text>
+  <text x="88" y="657" class="subpath">copilot-instructions.md, instructions/, skills/</text>
+  <text x="88" y="680" class="subdetail">Optional graduation · deterministic, no 90-day expiry</text>
+
+  <text x="628" y="633" class="subcardtitle">Synced ~/.copilot/ files</text>
+  <text x="628" y="657" class="subpath">~/.copilot/instructions/evo-shared/ &amp; skills/</text>
+  <text x="628" y="680" class="subdetail">Auto-synced from Git · loaded natively by Copilot</text>
+
+  <text x="1168" y="633" class="subcardtitle">Checked-in .github/ files</text>
+  <text x="1168" y="657" class="subpath">.github/ instructions, prompts, skills &amp; AGENTS.md</text>
+  <text x="1168" y="680" class="subdetail">Reviewed via PR · deterministic for all contributors</text>
+
+  <!-- Bottom strip: Session Mining -->
+  <rect x="64" y="728" width="1472" height="132" rx="20" fill="#fff" stroke="#dfe7f3"/>
+  <text x="93" y="764" class="label">SESSION MINING · REPLACEABLE BY COPILOT DREAMING WHEN ENABLED</text>
+  <rect x="93" y="783" width="250" height="48" rx="12" fill="#f3f6fb"/>
+  <text x="218" y="813" text-anchor="middle" class="step">Session history</text>
+  <path d="M355 807 H391" fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="403" y="783" width="320" height="48" rx="12" fill="#edf3ff"/>
+  <text x="563" y="813" text-anchor="middle" class="step">Mine in a new session</text>
+  <path d="M735 807 H771" fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="783" y="783" width="250" height="48" rx="12" fill="#f3f6fb"/>
+  <text x="908" y="813" text-anchor="middle" class="step">User reviews</text>
+  <path d="M1045 807 H1081" fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="1093" y="783" width="414" height="48" rx="12" fill="#edf3ff"/>
+  <text x="1300" y="813" text-anchor="middle" class="step">Import to Copilot Memory</text>
+  <text x="64" y="902" class="detail">Outbound sharing, local writes, mining imports, and PRs require approval. Repo-specific items are never imported into user memory.</text>
 </svg>

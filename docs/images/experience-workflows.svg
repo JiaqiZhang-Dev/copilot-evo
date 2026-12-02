@@ -1,9 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1140" viewBox="0 0 1600 1140" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1300" viewBox="0 0 1600 1300" role="img" aria-labelledby="title description">
   <title id="title">End-to-end Copilot Evo user workflows</title>
-  <desc id="description">Four Copilot Evo workflows: reviewing and sharing Copilot memories, connecting and consuming the team store with passive recall, mining local session history in a new session, and graduating durable experiences to repository guidance in a new repository session.</desc>
+  <desc id="description">Four Copilot Evo workflows: reviewing and sharing Copilot memories, syncing and curating shared guidance via managed ~/.copilot files with optional curation in the Shared view, mining local session history in a dedicated session, and graduating proven guidance into either local user files or reviewed repository pull requests.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f8fbff"/><stop offset="1" stop-color="#f3f5fb"/></linearGradient>
-    <filter id="shadow" x="-10%" y="-15%" width="120%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="9" flood-color="#273b60" flood-opacity=".07"/></filter>
+    <filter id="shadow" x="-10%" y="-15%" width="120%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#273b60" flood-opacity=".065"/></filter>
+    <filter id="softshadow" x="-8%" y="-12%" width="116%" height="130%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#273b60" flood-opacity=".045"/></filter>
     <marker id="arrow" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M2 2 L10 6 L2 10" fill="none" stroke="#91a2bc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
     <style>
       text { font-family: "Segoe UI", Arial, sans-serif; fill: #182b49; }
@@ -11,115 +12,154 @@
       .title { font-size: 40px; font-weight: 700; letter-spacing: -.8px; }
       .subtitle { font-size: 19px; fill: #687b97; }
       .lane { font-size: 20px; font-weight: 700; }
-      .lanehint { font-size: 15px; fill: #72829a; }
-      .badge { font-size: 11.5px; font-weight: 700; letter-spacing: .8px; }
-      .number, .number text { font-size: 13.5px; font-weight: 700; fill: #ffffff; }
+      .lanehint { font-size: 14.5px; fill: #6b7e99; }
+      .sublane { font-size: 17px; font-weight: 700; }
+      .subhint { font-size: 14px; fill: #6b7e99; }
+      .badge { font-size: 11px; font-weight: 700; letter-spacing: .8px; }
+      .paneltag { font-size: 10.5px; font-weight: 700; letter-spacing: .9px; fill: #714db8; }
+      .number, .number text { font-size: 13px; font-weight: 700; fill: #ffffff; }
       .info-icon { font-size: 14px; font-weight: 700; fill: #446797; }
-      .step { font-size: 18px; font-weight: 700; }
-      .detail { font-size: 14.5px; fill: #6d7f99; }
+      .step { font-size: 17.5px; font-weight: 700; }
+      .step-sm { font-size: 16.5px; font-weight: 700; }
+      .detail { font-size: 14px; fill: #6d7f99; }
     </style>
   </defs>
-  <rect width="1600" height="1140" fill="url(#bg)"/>
-  <rect x="64" y="48" width="8" height="22" rx="4" fill="#4d7bf2"/>
-  <text x="84" y="65" class="eyebrow">COPILOT EVO  /  USER WORKFLOWS</text>
-  <text x="64" y="120" class="title">End-to-end user workflows</text>
-  <text x="64" y="153" class="subtitle">Four workflows spanning the dashboard, passive recall, and dedicated sessions.</text>
+  <rect width="1600" height="1300" fill="url(#bg)"/>
+  <rect x="64" y="44" width="8" height="22" rx="4" fill="#4d7bf2"/>
+  <text x="84" y="61" class="eyebrow">COPILOT EVO  /  USER WORKFLOWS</text>
+  <text x="64" y="116" class="title">End-to-end user workflows</text>
+  <text x="64" y="148" class="subtitle">Four workflows spanning the dashboard, native ~/.copilot sync, and dedicated sessions.</text>
 
-  <!-- Lane 1: Review & share memories -->
-  <circle cx="80" cy="215" r="15" fill="#e5edff"/>
-  <path d="M73 215h14M76 210h8M76 220h8" fill="none" stroke="#4d7bf2" stroke-width="2" stroke-linecap="round"/>
-  <text x="106" y="222" class="lane">1. Review &amp; share memories</text>
-  <text x="410" y="221" class="lanehint">Inspect observed Copilot memories and optionally share with team.</text>
-  <rect x="1312" y="201" width="222" height="26" rx="13" fill="#eaf1ff"/>
-  <text x="1423" y="218" text-anchor="middle" class="badge" style="fill: #3b66d4;">DASHBOARD · END-OF-TURN</text>
+  <!-- Workflow 1: Review & share memories (4 steps) -->
+  <circle cx="80" cy="204" r="16" fill="#e5edff"/>
+  <path d="M73 204h14M76 199h8M76 209h8" fill="none" stroke="#4d7bf2" stroke-width="2" stroke-linecap="round"/>
+  <text x="108" y="202" class="lane">1. Review &amp; share memories</text>
+  <text x="108" y="223" class="lanehint">Inspect observed Copilot memories and optionally publish a sanitized copy to shared guidance.</text>
+  <rect x="1266" y="191" width="268" height="26" rx="13" fill="#eaf1ff"/>
+  <text x="1400" y="208" text-anchor="middle" class="badge" style="fill: #3b66d4;">DASHBOARD · END-OF-TURN</text>
+
   <g filter="url(#shadow)" fill="#fff" stroke="#dfe7f3">
-    <rect x="64" y="243" width="266" height="118" rx="16"/>
-    <rect x="365" y="243" width="266" height="118" rx="16"/>
-    <rect x="666" y="243" width="266" height="118" rx="16"/>
-    <rect x="967" y="243" width="266" height="118" rx="16"/>
-    <rect x="1268" y="243" width="266" height="118" rx="16"/>
+    <rect x="64" y="242" width="342" height="108" rx="16"/>
+    <rect x="440" y="242" width="342" height="108" rx="16"/>
+    <rect x="816" y="242" width="342" height="108" rx="16"/>
+    <rect x="1192" y="242" width="342" height="108" rx="16"/>
   </g>
-  <g fill="#4d7bf2"><circle cx="92" cy="269" r="13"/><circle cx="393" cy="269" r="13"/><circle cx="694" cy="269" r="13"/><circle cx="995" cy="269" r="13"/><circle cx="1296" cy="269" r="13"/></g>
-  <g text-anchor="middle" class="number"><text x="92" y="274">1</text><text x="393" y="274">2</text><text x="694" y="274">3</text><text x="995" y="274">4</text><text x="1296" y="274">5</text></g>
-  <text x="86" y="309" class="step">Observe saves</text><text x="86" y="335" class="detail">End-of-turn cue or Memories</text>
-  <text x="387" y="309" class="step">Inspect memory</text><text x="387" y="335" class="detail">Personal or repo scope</text>
-  <text x="688" y="309" class="step">Share with team</text><text x="688" y="335" class="detail">Opens an editable copy</text>
-  <text x="989" y="309" class="step">Sanitize &amp; scope</text><text x="989" y="335" class="detail">Cross-repo or single repo</text>
-  <text x="1290" y="309" class="step">Publish to team</text><text x="1290" y="335" class="detail">Original stays untouched</text>
-  <g fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"><path d="M336 302h22"/><path d="M637 302h22"/><path d="M938 302h22"/><path d="M1239 302h22"/></g>
+  <g fill="#4d7bf2"><circle cx="92" cy="268" r="12.5"/><circle cx="468" cy="268" r="12.5"/><circle cx="844" cy="268" r="12.5"/><circle cx="1220" cy="268" r="12.5"/></g>
+  <g text-anchor="middle" class="number"><text x="92" y="273">1</text><text x="468" y="273">2</text><text x="844" y="273">3</text><text x="1220" y="273">4</text></g>
+  <text x="86" y="305" class="step">Observe saves</text><text x="86" y="330" class="detail">End-of-turn cue or Memories view</text>
+  <text x="462" y="305" class="step">Inspect memory</text><text x="462" y="330" class="detail">Review user or repository memory</text>
+  <text x="838" y="305" class="step">Share with team</text><text x="838" y="330" class="detail">Sanitize copy; pick instruction or skill</text>
+  <text x="1214" y="305" class="step">Publish to shared repo</text><text x="1214" y="330" class="detail">Original memory stays untouched</text>
+  <g fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"><path d="M412 296h20"/><path d="M788 296h20"/><path d="M1164 296h20"/></g>
 
-  <!-- Lane 2: Use & curate team store -->
-  <circle cx="80" cy="427" r="15" fill="#f3edff"/>
-  <circle cx="76" cy="425" r="2.7" fill="#8a65cf"/><circle cx="84" cy="425" r="2.7" fill="#8a65cf"/>
-  <path d="M71 433c.8-4 3-5.5 5-5.5s4.2 1.5 5 5.5m-1 0c.8-4 3-5.5 5-5.5s4.2 1.5 5 5.5" fill="none" stroke="#8a65cf" stroke-width="1.8" stroke-linecap="round"/>
-  <text x="106" y="434" class="lane">2. Use &amp; curate team store</text>
-  <text x="410" y="433" class="lanehint">Connect once for passive team recall, curation, and optional import.</text>
-  <rect x="1312" y="413" width="222" height="26" rx="13" fill="#f3edff"/>
-  <text x="1423" y="430" text-anchor="middle" class="badge" style="fill: #714db8;">ONE-TIME CONNECT · PASSIVE</text>
+  <!-- Workflow 2: Sync & curate shared guidance (3 passive steps + optional curation card aligned to the 4-column grid) -->
+  <circle cx="80" cy="400" r="16" fill="#f3edff"/>
+  <circle cx="76" cy="398" r="2.7" fill="#8a65cf"/><circle cx="84" cy="398" r="2.7" fill="#8a65cf"/>
+  <path d="M71 406c.8-4 3-5.5 5-5.5s4.2 1.5 5 5.5m-1 0c.8-4 3-5.5 5-5.5s4.2 1.5 5 5.5" fill="none" stroke="#8a65cf" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="108" y="398" class="lane">2. Sync &amp; curate shared guidance</text>
+  <text x="108" y="419" class="lanehint">Connect once for automatic native ~/.copilot loading, plus optional curation in the Shared view.</text>
+  <rect x="1266" y="387" width="268" height="26" rx="13" fill="#f3edff"/>
+  <text x="1400" y="404" text-anchor="middle" class="badge" style="fill: #714db8;">ONE-TIME CONNECT · NATIVE SYNC</text>
+
   <g filter="url(#shadow)" fill="#fff" stroke="#e5dff3">
-    <rect x="64" y="455" width="266" height="118" rx="16"/>
-    <rect x="365" y="455" width="266" height="118" rx="16"/>
-    <rect x="666" y="455" width="266" height="118" rx="16"/>
-    <rect x="967" y="455" width="266" height="118" rx="16"/>
-    <rect x="1268" y="455" width="266" height="118" rx="16"/>
+    <rect x="64" y="440" width="342" height="108" rx="16"/>
+    <rect x="440" y="440" width="342" height="108" rx="16"/>
+    <rect x="816" y="440" width="342" height="108" rx="16"/>
   </g>
-  <g fill="#8a65cf"><circle cx="92" cy="481" r="13"/><circle cx="393" cy="481" r="13"/><circle cx="694" cy="481" r="13"/><circle cx="995" cy="481" r="13"/><circle cx="1296" cy="481" r="13"/></g>
-  <g text-anchor="middle" class="number"><text x="92" y="486">1</text><text x="393" y="486">2</text><text x="694" y="486">3</text><text x="995" y="486">4</text><text x="1296" y="486">5</text></g>
-  <text x="86" y="521" class="step">Connect Git repo</text><text x="86" y="547" class="detail">Private team repository</text>
-  <text x="387" y="521" class="step">Sync team store</text><text x="387" y="547" class="detail">Background or manual pull</text>
-  <text x="688" y="521" class="step">Passive recall</text><text x="688" y="547" class="detail">Repo-scoped during work</text>
-  <text x="989" y="521" class="step">Curate in Team</text><text x="989" y="547" class="detail">Browse, edit, or remove</text>
-  <text x="1290" y="521" class="step">Optional import</text><text x="1290" y="547" class="detail">Cross-repo to memory</text>
-  <g fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"><path d="M336 514h22"/><path d="M637 514h22"/><path d="M938 514h22"/><path d="M1239 514h22"/></g>
+  <g fill="#8a65cf"><circle cx="92" cy="466" r="12.5"/><circle cx="468" cy="466" r="12.5"/><circle cx="844" cy="466" r="12.5"/></g>
+  <g text-anchor="middle" class="number"><text x="92" y="471">1</text><text x="468" y="471">2</text><text x="844" y="471">3</text></g>
+  <text x="86" y="503" class="step">Connect Git repo</text><text x="86" y="528" class="detail">Private shared repository</text>
+  <text x="462" y="503" class="step">Sync managed files</text><text x="462" y="528" class="detail">Clean Git updates &amp; deletes</text>
+  <text x="838" y="503" class="step">Load natively</text><text x="838" y="528" class="detail">~/.copilot/instructions &amp; skills</text>
+  <g fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"><path d="M412 494h20"/><path d="M788 494h20"/></g>
 
-  <!-- Lane 3: Mine session history -->
-  <circle cx="80" cy="639" r="15" fill="#e5edff"/>
-  <path d="M74 639h12m-6-6v12" fill="none" stroke="#3f6ee0" stroke-width="2" stroke-linecap="round"/>
-  <text x="106" y="646" class="lane">3. Mine session history</text>
-  <text x="410" y="645" class="lanehint">Capture durable learnings incrementally (replaceable by Copilot Dreaming).</text>
-  <rect x="1312" y="625" width="222" height="26" rx="13" fill="#eaf1ff"/>
-  <text x="1423" y="642" text-anchor="middle" class="badge" style="fill: #2f5cc9;">NEW DEDICATED SESSION</text>
+  <line x1="1175" y1="448" x2="1175" y2="540" stroke="#d9d1ec" stroke-width="1.6" stroke-dasharray="5 5"/>
+  <g filter="url(#softshadow)">
+    <rect x="1192" y="440" width="342" height="108" rx="16" fill="#faf7ff" stroke="#d6c8f2" stroke-dasharray="6 4"/>
+  </g>
+  <rect x="1214" y="454" width="84" height="22" rx="11" fill="#ede4ff"/>
+  <text x="1256" y="469" text-anchor="middle" class="paneltag">OPTIONAL</text>
+  <text x="1214" y="503" class="step">Curate in Shared</text><text x="1214" y="528" class="detail">Browse, edit, or remove via Git</text>
+
+  <!-- Workflow 3: Mine session history (4 steps) -->
+  <circle cx="80" cy="602" r="16" fill="#e5edff"/>
+  <path d="M74 602h12m-6-6v12" fill="none" stroke="#3f6ee0" stroke-width="2" stroke-linecap="round"/>
+  <text x="108" y="600" class="lane">3. Mine session history</text>
+  <text x="108" y="621" class="lanehint">Capture durable learnings incrementally—replaceable by Copilot Dreaming when enabled.</text>
+  <rect x="1266" y="589" width="268" height="26" rx="13" fill="#eaf1ff"/>
+  <text x="1400" y="606" text-anchor="middle" class="badge" style="fill: #2f5cc9;">NEW DEDICATED SESSION</text>
+
   <g filter="url(#shadow)" fill="#fff" stroke="#dfe7f3">
-    <rect x="64" y="667" width="266" height="118" rx="16"/>
-    <rect x="365" y="667" width="266" height="118" rx="16"/>
-    <rect x="666" y="667" width="266" height="118" rx="16"/>
-    <rect x="967" y="667" width="266" height="118" rx="16"/>
-    <rect x="1268" y="667" width="266" height="118" rx="16"/>
+    <rect x="64" y="640" width="342" height="108" rx="16"/>
+    <rect x="440" y="640" width="342" height="108" rx="16"/>
+    <rect x="816" y="640" width="342" height="108" rx="16"/>
+    <rect x="1192" y="640" width="342" height="108" rx="16"/>
   </g>
-  <g fill="#3f6ee0"><circle cx="92" cy="693" r="13"/><circle cx="393" cy="693" r="13"/><circle cx="694" cy="693" r="13"/><circle cx="995" cy="693" r="13"/><circle cx="1296" cy="693" r="13"/></g>
-  <g text-anchor="middle" class="number"><text x="92" y="698">1</text><text x="393" y="698">2</text><text x="694" y="698">3</text><text x="995" y="698">4</text><text x="1296" y="698">5</text></g>
-  <text x="86" y="733" class="step">Trigger mining</text><text x="86" y="759" class="detail">Dashboard, command, schedule</text>
-  <text x="387" y="733" class="step">Start new session</text><text x="387" y="759" class="detail">Active work undisturbed</text>
-  <text x="688" y="733" class="step">Scan new turns</text><text x="688" y="759" class="detail">Local watermark skips mined</text>
-  <text x="989" y="733" class="step">Review candidates</text><text x="989" y="759" class="detail">Approve or dismiss by scope</text>
-  <text x="1290" y="733" class="step">Import or share</text><text x="1290" y="759" class="detail">CLI import or team draft</text>
-  <g fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"><path d="M336 726h22"/><path d="M637 726h22"/><path d="M938 726h22"/><path d="M1239 726h22"/></g>
+  <g fill="#3f6ee0"><circle cx="92" cy="666" r="12.5"/><circle cx="468" cy="666" r="12.5"/><circle cx="844" cy="666" r="12.5"/><circle cx="1220" cy="666" r="12.5"/></g>
+  <g text-anchor="middle" class="number"><text x="92" y="671">1</text><text x="468" y="671">2</text><text x="844" y="671">3</text><text x="1220" y="671">4</text></g>
+  <text x="86" y="703" class="step">Start in a new session</text><text x="86" y="728" class="detail">Dashboard, command, or schedule</text>
+  <text x="462" y="703" class="step">Scan new turns</text><text x="462" y="728" class="detail">Local watermark skips mined history</text>
+  <text x="838" y="703" class="step">Review candidates</text><text x="838" y="728" class="detail">Approve or dismiss by scope</text>
+  <text x="1214" y="703" class="step">Import or share</text><text x="1214" y="728" class="detail">CLI import or Share with team</text>
+  <g fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"><path d="M412 694h20"/><path d="M788 694h20"/><path d="M1164 694h20"/></g>
 
-  <!-- Lane 4: Graduate to repository -->
-  <circle cx="80" cy="851" r="15" fill="#e5f6ef"/>
-  <path d="M74 851h12m-4-4 4 4-4 4" fill="none" stroke="#31a67c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="106" y="858" class="lane">4. Graduate to repository</text>
-  <text x="410" y="857" class="lanehint">Turn durable memories or team items into reviewed repository guidance.</text>
-  <rect x="1312" y="837" width="222" height="26" rx="13" fill="#e6f6ef"/>
-  <text x="1423" y="854" text-anchor="middle" class="badge" style="fill: #228460;">NEW REPO SESSION</text>
-  <g filter="url(#shadow)" fill="#fff" stroke="#dcece6">
-    <rect x="64" y="879" width="266" height="118" rx="16"/>
-    <rect x="365" y="879" width="266" height="118" rx="16"/>
-    <rect x="666" y="879" width="266" height="118" rx="16"/>
-    <rect x="967" y="879" width="266" height="118" rx="16"/>
-    <rect x="1268" y="879" width="266" height="118" rx="16"/>
+  <!-- Workflow 4: Graduate to instructions & skills (grouped container with 4a & 4b tracks) -->
+  <circle cx="80" cy="798" r="16" fill="#e5f6ef"/>
+  <path d="M74 798h12m-4-4 4 4-4 4" fill="none" stroke="#31a67c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="108" y="796" class="lane">4. Graduate to instructions &amp; skills</text>
+  <text x="108" y="817" class="lanehint">Promote proven guidance into permanent, deterministic Copilot files via two scope-matched paths.</text>
+  <rect x="1266" y="785" width="268" height="26" rx="13" fill="#e9f2f7"/>
+  <text x="1400" y="802" text-anchor="middle" class="badge" style="fill: #375c82;">PERSONAL OR REPO PR</text>
+
+  <rect x="64" y="834" width="1470" height="360" rx="20" fill="#fbfdff" stroke="#d8e3f2"/>
+
+  <!-- Track 4a: User memory -->
+  <rect x="92" y="855" width="5" height="20" rx="2.5" fill="#4d7bf2"/>
+  <text x="108" y="871" class="sublane">4a. Graduate user memory</text>
+  <text x="342" y="871" class="subhint">Promote a user memory directly into local ~/.copilot/ files.</text>
+  <rect x="1266" y="852" width="240" height="24" rx="12" fill="#eaf1ff"/>
+  <text x="1386" y="868" text-anchor="middle" class="badge" style="fill: #2f5cc9;">LOCAL ~/.copilot · NO PR</text>
+
+  <g filter="url(#softshadow)" fill="#fff" stroke="#dfe7f5">
+    <rect x="92" y="888" width="331" height="102" rx="14"/>
+    <rect x="453" y="888" width="331" height="102" rx="14"/>
+    <rect x="814" y="888" width="331" height="102" rx="14"/>
+    <rect x="1175" y="888" width="331" height="102" rx="14"/>
   </g>
-  <g fill="#31a67c"><circle cx="92" cy="905" r="13"/><circle cx="393" cy="905" r="13"/><circle cx="694" cy="905" r="13"/><circle cx="995" cy="905" r="13"/><circle cx="1296" cy="905" r="13"/></g>
-  <g text-anchor="middle" class="number"><text x="92" y="910">1</text><text x="393" y="910">2</text><text x="694" y="910">3</text><text x="995" y="910">4</text><text x="1296" y="910">5</text></g>
-  <text x="86" y="945" class="step">Select experience</text><text x="86" y="971" class="detail">Memory or team item</text>
-  <text x="387" y="945" class="step">Start repo session</text><text x="387" y="971" class="detail">Dedicated graduation work</text>
-  <text x="688" y="945" class="step">Assess &amp; check</text><text x="688" y="971" class="detail">Avoid duplicate guidance</text>
-  <text x="989" y="945" class="step">Confirm proposal</text><text x="989" y="971" class="detail">Docs, instructions, or skill</text>
-  <text x="1290" y="945" class="step">Merge PR</text><text x="1290" y="971" class="detail">Pending until merged</text>
-  <g fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"><path d="M336 938h22"/><path d="M637 938h22"/><path d="M938 938h22"/><path d="M1239 938h22"/></g>
+  <g fill="#4d7bf2"><circle cx="118" cy="913" r="12"/><circle cx="479" cy="913" r="12"/><circle cx="840" cy="913" r="12"/><circle cx="1201" cy="913" r="12"/></g>
+  <g text-anchor="middle" class="number"><text x="118" y="918">1</text><text x="479" y="918">2</text><text x="840" y="918">3</text><text x="1201" y="918">4</text></g>
+  <text x="112" y="949" class="step-sm">Pick user memory</text><text x="112" y="972" class="detail">From Memories view</text>
+  <text x="473" y="949" class="step-sm">Inspect ~/.copilot/</text><text x="473" y="972" class="detail">Avoid duplicate rules</text>
+  <text x="834" y="949" class="step-sm">Choose file type</text><text x="834" y="972" class="detail">Root, applyTo, or skill</text>
+  <text x="1195" y="949" class="step-sm">Confirm &amp; write locally</text><text x="1195" y="972" class="detail">Active next session, no expiry</text>
+  <g fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"><path d="M429 939h18"/><path d="M790 939h18"/><path d="M1151 939h18"/></g>
 
-  <rect x="64" y="1042" width="1470" height="50" rx="13" fill="#eaf0fb"/>
-  <circle cx="88" cy="1067" r="10" fill="#d2dff7"/>
-  <text x="88" y="1072" text-anchor="middle" class="info-icon">i</text>
-  <text x="108" y="1072" class="detail">Sharing edits a copy without altering original Copilot Memory. Outbound sharing, imports, and pull requests always require approval.</text>
+  <line x1="92" y1="1012" x2="1506" y2="1012" stroke="#e2eaf5"/>
+
+  <!-- Track 4b: Repository guidance -->
+  <rect x="92" y="1032" width="5" height="20" rx="2.5" fill="#31a67c"/>
+  <text x="108" y="1048" class="sublane">4b. Graduate to repository guidance</text>
+  <text x="424" y="1048" class="subhint">Promote a repository memory or shared item into reviewed .github/ assets.</text>
+  <rect x="1266" y="1029" width="240" height="24" rx="12" fill="#e6f6ef"/>
+  <text x="1386" y="1045" text-anchor="middle" class="badge" style="fill: #228460;">NEW REPO SESSION · PR</text>
+
+  <g filter="url(#softshadow)" fill="#fff" stroke="#dcece6">
+    <rect x="92" y="1065" width="331" height="102" rx="14"/>
+    <rect x="453" y="1065" width="331" height="102" rx="14"/>
+    <rect x="814" y="1065" width="331" height="102" rx="14"/>
+    <rect x="1175" y="1065" width="331" height="102" rx="14"/>
+  </g>
+  <g fill="#31a67c"><circle cx="118" cy="1090" r="12"/><circle cx="479" cy="1090" r="12"/><circle cx="840" cy="1090" r="12"/><circle cx="1201" cy="1090" r="12"/></g>
+  <g text-anchor="middle" class="number"><text x="118" y="1095">1</text><text x="479" y="1095">2</text><text x="840" y="1095">3</text><text x="1201" y="1095">4</text></g>
+  <text x="112" y="1126" class="step-sm">Pick memory or shared item</text><text x="112" y="1149" class="detail">Launch new repository session</text>
+  <text x="473" y="1126" class="step-sm">Inspect .github/ files</text><text x="473" y="1149" class="detail">Validate &amp; deduplicate assets</text>
+  <text x="834" y="1126" class="step-sm">Confirm proposal</text><text x="834" y="1149" class="detail">Instruction, prompt, or skill</text>
+  <text x="1195" y="1126" class="step-sm">Open pull request</text><text x="1195" y="1149" class="detail">Pending until merged</text>
+  <g fill="none" stroke="#91a2bc" stroke-width="2" marker-end="url(#arrow)"><path d="M429 1116h18"/><path d="M790 1116h18"/><path d="M1151 1116h18"/></g>
+
+  <!-- Footer notice -->
+  <rect x="64" y="1218" width="1470" height="48" rx="13" fill="#eaf0fb"/>
+  <circle cx="88" cy="1242" r="10" fill="#d2dff7"/>
+  <text x="88" y="1247" text-anchor="middle" class="info-icon">i</text>
+  <text x="108" y="1247" class="detail">Sharing edits a copy without altering Copilot Memory. Outbound sharing, local writes, imports, and pull requests always require approval.</text>
 </svg>
