@@ -166,12 +166,31 @@ const session = await joinSession({
     },
 
     onPostToolUse: async (input) => {
-      if (input?.cwd) lastWorkingDirectory = input.cwd;
-      const toolName = String(input?.toolName || "");
-      if (toolName === "store_memory") {
-        turnMemoryTracker.recordPostToolUse(input, {
-          repository: detectRepoSlug(lastWorkingDirectory),
+      try {
+        if (input?.cwd) lastWorkingDirectory = input.cwd;
+        const toolName = String(input?.toolName || "");
+        if (toolName !== "store_memory") return;
+        const resultType = String(input?.toolResult?.resultType || "").toLowerCase();
+        if (resultType === "failure" || resultType === "error" || input?.error) return;
+        let toolArgs = input?.toolArgs;
+        if (typeof toolArgs === "string") {
+          try {
+            toolArgs = JSON.parse(toolArgs);
+          } catch {
+            toolArgs = null;
+          }
+        }
+        if (!toolArgs || typeof toolArgs !== "object") return;
+        turnMemoryTracker.recordConfirmedSave({
+          scope: toolArgs.scope,
+          repository: toolArgs.repository || detectRepoSlug(lastWorkingDirectory),
+          subject: toolArgs.subject,
+          fact: toolArgs.fact,
+          reason: toolArgs.reason,
+          citations: toolArgs.citations,
         });
+      } catch (err) {
+        console.error("[copilot-evo] onPostToolUse error:", err?.message || err);
       }
     },
   },
@@ -767,12 +786,16 @@ activeSession = session;
 
 // Grouped, non-blocking end-of-turn cue after confirmed store_memory saves.
 session.on("session.idle", async () => {
-  const cue = turnMemoryTracker.flushTurnCue();
-  if (!cue) return;
-  canvasServer.broadcastUpdate("memory_saved");
   try {
-    await session.log(cue.message);
-  } catch {
-    // Host does not support session.log; users can review directly in the dashboard.
+    const cue = turnMemoryTracker.flushTurnSaves();
+    if (!cue) return;
+    canvasServer.broadcastUpdate("memory_saved");
+    try {
+      await session.log(cue.summaryText);
+    } catch {
+      // Host does not support session.log; users can review directly in the dashboard.
+    }
+  } catch (err) {
+    console.error("[copilot-evo] session.idle error:", err?.message || err);
   }
 });

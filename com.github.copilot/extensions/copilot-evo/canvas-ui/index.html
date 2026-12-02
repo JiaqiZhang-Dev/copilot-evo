@@ -75,47 +75,78 @@
         </div>
       </header>
 
-      <nav class="nav-strip" aria-label="Primary views">
+      <nav class="tabs-bar" aria-label="Primary views">
         <div class="tabs" role="tablist">
           <button id="tab-memories" class="tab active" type="button" role="tab" aria-selected="true">
-            <span>Memories</span>
-            <span id="count-memories" class="tab-count">0</span>
+            Memories <span id="count-memories" class="tab-pill">0</span>
           </button>
           <button id="tab-shared" class="tab" type="button" role="tab" aria-selected="false">
-            <span>Shared</span>
-            <span id="count-shared" class="tab-count">0</span>
+            Shared <span id="count-shared" class="tab-pill">0</span>
             <span id="conflict-dot" class="conflict-dot hidden" title="Local managed-path conflict detected"></span>
           </button>
         </div>
-        <div class="filter-bar">
-          <input id="search-input" class="search-input" type="search" placeholder="Search memories…" aria-label="Filter items" />
-          <div id="memories-filters" class="chip-group">
-            <button class="chip active" type="button" data-scope="all">All</button>
-            <button class="chip" type="button" data-scope="user">User</button>
-            <button class="chip" type="button" data-scope="repository">Repository</button>
-            <select id="repo-filter" class="select-compact" aria-label="Filter by repository">
+        <a id="github-settings-link" class="tabs-meta-link" href="https://github.com/settings/copilot/memory" target="_blank" rel="noopener noreferrer" title="Read-only view reconstructed from local Copilot session logs. Not an authoritative inventory of GitHub's cloud memory store.">
+          <span id="sessions-scanned-label">Local logs</span> · GitHub Settings ↗
+        </a>
+      </nav>
+
+      <div id="banner-slot" class="banner-slot hidden"></div>
+
+      <section class="toolbar" aria-label="Search and filters">
+        <div class="search-row">
+          <input id="search-input" class="search" type="search" placeholder="Search observed memories…" aria-label="Filter items" />
+          <div id="memories-scope-switch" class="kind-switch" role="group" aria-label="Memory scope">
+            <button class="seg active" type="button" data-scope="all">All</button>
+            <button class="seg" type="button" data-scope="user">User</button>
+            <button class="seg" type="button" data-scope="repository">Repo</button>
+          </div>
+          <div id="shared-kind-switch" class="kind-switch hidden" role="group" aria-label="Shared guidance kind">
+            <button class="seg active" type="button" data-shared-kind="all">All</button>
+            <button class="seg" type="button" data-shared-kind="instruction">Instructions</button>
+            <button class="seg" type="button" data-shared-kind="skill">Skills</button>
+          </div>
+        </div>
+
+        <div id="memories-filters" class="filters-bar">
+          <div class="filters-left">
+            <select id="repo-filter" class="compact-select" aria-label="Filter by repository">
               <option value="all">All repos</option>
             </select>
+            <span id="memories-shown-count" class="shown-count"></span>
           </div>
-          <div id="shared-filters" class="chip-group hidden">
+          <div class="filters-right">
+            <select id="memories-sort" class="compact-select" aria-label="Sort observed memories">
+              <option value="recent">Sort: Recent</option>
+              <option value="votes">Sort: Most voted</option>
+              <option value="subject">Sort: Subject</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="shared-filters" class="filters-bar hidden">
+          <div class="filters-left">
             <button class="chip active" type="button" data-artifact="all">All</button>
             <button class="chip" type="button" data-artifact="path-scoped-instruction">Path</button>
             <button class="chip" type="button" data-artifact="always-on-instruction">Always-on</button>
             <button class="chip" type="button" data-artifact="cross-repo-skill">Cross-repo skill</button>
             <button class="chip" type="button" data-artifact="repo-targeted-skill">Repo skill</button>
           </div>
+          <div class="filters-right">
+            <span id="shared-shown-count" class="shown-count"></span>
+          </div>
         </div>
-      </nav>
+      </section>
 
-      <div id="banner-slot" class="banner-slot hidden"></div>
-
-      <main class="workspace">
-        <section class="list-pane" aria-label="Items list">
+      <main id="content" class="content single-pane">
+        <section id="list-pane" class="list-pane" aria-label="Items list">
           <div id="item-list" class="item-list"></div>
         </section>
-        <section class="detail-pane" aria-label="Item details">
+        <div id="pane-splitter" class="pane-splitter hidden" role="separator" aria-orientation="horizontal" title="Drag to resize">
+          <span class="splitter-grip" aria-hidden="true"></span>
+        </div>
+        <aside id="detail-pane" class="detail-pane hidden" aria-label="Item details">
           <div id="detail-content" class="detail-content"></div>
-        </section>
+        </aside>
       </main>
     </div>
 
@@ -131,6 +162,7 @@
             Sync team instructions and skills from a private Git repository into Evo-managed paths under <code>~/.copilot/</code>. User-authored files are never overwritten.
           </p>
           <div id="repo-connected-summary" class="info-box hidden"></div>
+          <div id="repo-modal-error" class="safety-box safety-danger hidden"></div>
           <label class="field">
             <span>GitHub repository (<code>owner/repo</code>) or Git URL</span>
             <input id="input-repo-slug" class="text-input" type="text" placeholder="my-org/team-copilot-guidance" />
@@ -165,6 +197,7 @@
           <p class="help-text">
             Creates a sanitized copy in your connected shared guidance repository. Your original Copilot memory is never modified or deleted.
           </p>
+          <div id="share-modal-error" class="safety-box safety-danger hidden"></div>
           <div class="form-grid">
             <label class="field">
               <span>Artifact format</span>
@@ -201,7 +234,7 @@
           <div id="share-safety-box" class="safety-box hidden"></div>
           <label class="field">
             <span>Review &amp; edit sanitized Markdown before publishing</span>
-            <textarea id="share-content" class="code-textarea" rows="12"></textarea>
+            <textarea id="share-content" class="code-textarea" rows="11"></textarea>
           </label>
           <div id="share-extra-files" class="extra-files hidden"></div>
         </div>
@@ -223,6 +256,7 @@
           <p class="help-text">
             Promotes this personal user memory directly into your local Copilot customization files so Copilot loads it deterministically across repositories.
           </p>
+          <div id="ugrad-modal-error" class="safety-box safety-danger hidden"></div>
           <div class="form-grid">
             <label class="field">
               <span>Target asset</span>
@@ -248,7 +282,7 @@
           <div id="ugrad-warnings-box" class="safety-box hidden"></div>
           <label class="field">
             <span>Review &amp; edit content to write</span>
-            <textarea id="ugrad-content" class="code-textarea" rows="11"></textarea>
+            <textarea id="ugrad-content" class="code-textarea" rows="10"></textarea>
           </label>
         </div>
         <div class="modal-foot">
@@ -266,10 +300,11 @@
           <button class="btn-close" type="button" data-close-modal="modal-edit-shared" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
+          <div id="edit-modal-error" class="safety-box safety-danger hidden"></div>
           <p id="edit-shared-path" class="mono-path"></p>
           <label class="field">
             <span>Markdown content</span>
-            <textarea id="edit-shared-content" class="code-textarea" rows="14"></textarea>
+            <textarea id="edit-shared-content" class="code-textarea" rows="13"></textarea>
           </label>
           <label class="field">
             <span>Commit message</span>
@@ -291,6 +326,7 @@
           <button class="btn-close" type="button" data-close-modal="modal-remove-shared" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
+          <div id="remove-modal-error" class="safety-box safety-danger hidden"></div>
           <p class="help-text">
             This will remove <strong id="remove-shared-path" class="mono-inline"></strong> from the connected shared Git repository, push the removal commit, and remove its Evo-managed copy under <code>~/.copilot/</code>.
           </p>

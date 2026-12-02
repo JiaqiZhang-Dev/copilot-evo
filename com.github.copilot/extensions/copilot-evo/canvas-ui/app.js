@@ -6,12 +6,23 @@
     "repo-targeted-skill": "Repo skill",
   };
 
+  const ARTIFACT_SHORT = {
+    "path-scoped-instruction": { label: "PATH", cls: "is-path" },
+    "always-on-instruction": { label: "ALWAYS", cls: "is-always" },
+    "cross-repo-skill": { label: "SKILL", cls: "is-skill" },
+    "repo-targeted-skill": { label: "REPO SKILL", cls: "is-repo-skill" },
+  };
+
+  const SHARE_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10.5V2.8m0 0L5.2 5.6M8 2.8l2.8 2.8M3 10.2v2a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
   let canvasToken = "";
   let snapshot = null;
   let state = {
     tab: "memories",
     scope: "all",
     repo: "all",
+    sort: "recent",
+    sharedKind: "all",
     artifactType: "all",
     search: "",
     selectedId: "",
@@ -36,6 +47,13 @@
       .replace(/'/g, "&#39;");
   }
 
+  function formatCompactDate(iso) {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return String(iso);
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
   function formatShortDate(iso) {
     if (!iso) return "";
     const date = new Date(iso);
@@ -54,7 +72,19 @@
     el.classList.toggle("toast-error", Boolean(isError));
     el.classList.remove("hidden");
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 4200);
+  }
+
+  function setModalError(errorId, message = "") {
+    const el = $(errorId);
+    if (!el) return;
+    if (message) {
+      el.textContent = message;
+      el.classList.remove("hidden");
+    } else {
+      el.textContent = "";
+      el.classList.add("hidden");
+    }
   }
 
   function openModal(id) {
@@ -72,14 +102,19 @@
   }
 
   async function apiPost(path, payload = {}) {
-    const res = await fetch(path, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify(payload),
-    });
+    let res;
+    try {
+      res = await fetch(path, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Evo-Token": canvasToken,
+        },
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      throw new Error(`Canvas server unreachable (${err?.message || "network error"}). Try reopening the Canvas.`);
+    }
     const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
     if (!res.ok || data?.ok === false) {
       throw new Error(data?.error || `Request failed (${res.status})`);
@@ -90,7 +125,7 @@
   function getFilteredMemories() {
     const list = snapshot?.observedMemories?.memories || [];
     const q = state.search.trim().toLowerCase();
-    return list.filter((m) => {
+    const filtered = list.filter((m) => {
       if (state.scope !== "all" && m.scope !== state.scope) return false;
       if (state.repo !== "all" && (m.repository || "") !== state.repo) return false;
       if (!q) return true;
@@ -98,15 +133,30 @@
       const hay = `${m.subject} ${m.fact} ${m.reason} ${m.repository || ""} ${citeText}`.toLowerCase();
       return hay.includes(q);
     });
+
+    const sorted = [...filtered];
+    if (state.sort === "votes") {
+      sorted.sort((a, b) => {
+        const netA = (a.observedUpvotes || 0) - (a.observedDownvotes || 0);
+        const netB = (b.observedUpvotes || 0) - (b.observedDownvotes || 0);
+        if (netB !== netA) return netB - netA;
+        return String(b.lastSeenAt || "").localeCompare(String(a.lastSeenAt || ""));
+      });
+    } else if (state.sort === "subject") {
+      sorted.sort((a, b) => String(a.subject || "").localeCompare(String(b.subject || "")));
+    }
+    return sorted;
   }
 
   function getFilteredShared() {
     const list = snapshot?.shared?.items || [];
     const q = state.search.trim().toLowerCase();
     return list.filter((item) => {
+      if (state.sharedKind === "instruction" && item.kind !== "instruction") return false;
+      if (state.sharedKind === "skill" && item.kind !== "skill") return false;
       if (state.artifactType !== "all" && item.artifactType !== state.artifactType) return false;
       if (!q) return true;
-      const hay = `${item.title} ${item.slug} ${item.relativePath} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.content}`.toLowerCase();
+      const hay = `${item.title} ${item.slug || ""} ${item.relativePath} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.content}`.toLowerCase();
       return hay.includes(q);
     });
   }
@@ -122,14 +172,14 @@
   function renderHeader() {
     if (!snapshot) return;
     const { counts, shared, currentRepo } = snapshot;
-    const parts = [`${counts.memories} observed memories`, `${counts.shared} shared`];
+    const parts = [`${counts.memories} memories`, `${counts.shared} shared`];
     if (shared.connected && shared.config?.repo) {
       parts.push(shared.config.repo);
       if (shared.config.lastSyncAt) parts.push(`synced ${formatShortDate(shared.config.lastSyncAt)}`);
     } else {
-      parts.push("shared repo not connected");
+      parts.push("not connected");
     }
-    if (currentRepo) parts.push(`repo: ${currentRepo}`);
+    if (currentRepo) parts.push(currentRepo);
     const telemetry = $("telemetry-line");
     telemetry.textContent = parts.join(" · ");
     telemetry.title = telemetry.textContent;
@@ -141,29 +191,43 @@
     $("btn-sync-now").classList.toggle("hidden", !shared.connected);
     $("shared-repo-label").textContent = shared.connected ? "Shared repo" : "Connect repo";
 
+    const settingsUrl = snapshot.observedMemories?.settingsUrl || "https://github.com/settings/copilot/memory";
+    const settingsLink = $("github-settings-link");
+    settingsLink.href = settingsUrl;
+    settingsLink.classList.toggle("hidden", state.tab !== "memories");
+    $("sessions-scanned-label").textContent = `${snapshot.observedMemories?.sessionsScanned || 0} local sessions`;
+
     $("tab-memories").classList.toggle("active", state.tab === "memories");
     $("tab-memories").setAttribute("aria-selected", String(state.tab === "memories"));
     $("tab-shared").classList.toggle("active", state.tab === "shared");
     $("tab-shared").setAttribute("aria-selected", String(state.tab === "shared"));
 
+    $("memories-scope-switch").classList.toggle("hidden", state.tab !== "memories");
     $("memories-filters").classList.toggle("hidden", state.tab !== "memories");
+    $("shared-kind-switch").classList.toggle("hidden", state.tab !== "shared");
     $("shared-filters").classList.toggle("hidden", state.tab !== "shared");
     $("search-input").placeholder =
-      state.tab === "memories" ? "Search observed memories…" : "Search shared guidance…";
+      state.tab === "memories" ? "Search observed memories by subject, fact, or repo…" : "Search shared instructions and skills…";
 
     // Sync repo filter options.
     const repoSelect = $("repo-filter");
     const repos = snapshot.observedMemories?.repositories || [];
     const currentValue = state.repo;
-    repoSelect.innerHTML = `<option value="all">All repos</option>${repos
+    repoSelect.innerHTML = `<option value="all">All repos (${repos.length})</option>${repos
       .map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`)
       .join("")}`;
     repoSelect.value = repos.includes(currentValue) ? currentValue : "all";
     state.repo = repoSelect.value;
+    repoSelect.classList.toggle("is-filtered", state.repo !== "all");
 
-    // Sync active chips.
-    document.querySelectorAll("#memories-filters .chip").forEach((chip) => {
-      chip.classList.toggle("active", chip.dataset.scope === state.scope);
+    $("memories-sort").value = state.sort;
+
+    // Sync active controls.
+    document.querySelectorAll("#memories-scope-switch .seg").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.scope === state.scope);
+    });
+    document.querySelectorAll("#shared-kind-switch .seg").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.sharedKind === state.sharedKind);
     });
     document.querySelectorAll("#shared-filters .chip").forEach((chip) => {
       chip.classList.toggle("active", chip.dataset.artifact === state.artifactType);
@@ -174,30 +238,15 @@
     const slot = $("banner-slot");
     slot.className = "banner-slot hidden";
     slot.innerHTML = "";
-
     if (!snapshot) return;
-
-    if (state.tab === "memories") {
-      const settingsUrl = snapshot.observedMemories?.settingsUrl || "https://github.com/settings/copilot/memory";
-      slot.className = "banner-slot";
-      slot.innerHTML = `
-        <span class="banner-text">
-          Read-only view reconstructed from local Copilot session logs (${snapshot.observedMemories?.sessionsScanned || 0} sessions scanned). Not an authoritative inventory of GitHub's cloud memory store.
-        </span>
-        <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">
-          GitHub Memory Settings ↗
-        </a>
-      `;
-      return;
-    }
 
     const conflicts = snapshot.shared?.conflicts || [];
     const syncErr = snapshot.shared?.config?.lastSyncError || "";
     if (syncErr) {
-      slot.className = "banner-slot banner-warn";
+      slot.className = "banner-slot";
       slot.innerHTML = `<span class="banner-text"><strong>Last sync failed:</strong> ${escapeHtml(syncErr)}</span>`;
-    } else if (conflicts.length > 0) {
-      slot.className = "banner-slot banner-warn";
+    } else if (state.tab === "shared" && conflicts.length > 0) {
+      slot.className = "banner-slot";
       slot.innerHTML = `
         <span class="banner-text">
           <strong>${conflicts.length} managed-path conflict(s) skipped:</strong>
@@ -209,24 +258,39 @@
 
   function renderMemoriesList(items) {
     const container = $("item-list");
+    const total = snapshot?.counts?.memories || 0;
+    $("memories-shown-count").textContent =
+      items.length === total ? `${items.length} shown` : `${items.length} of ${total}`;
+
     if (!items.length) {
       container.innerHTML = `
         <div class="empty-state">
-          <h3>No observed memories</h3>
-          <p>Memories saved by Copilot in local sessions will appear here, or run <strong>Mine</strong> to extract durable memories from recent sessions.</p>
+          <h3>No observed memories match</h3>
+          <p>Adjust your search or filters, or run <strong>Mine</strong> to extract durable memories from recent local Copilot sessions.</p>
         </div>
       `;
       return;
     }
 
-    container.innerHTML = items
+    const header = `
+      <div class="exp-header" role="row">
+        <span>Scope</span>
+        <span>Memory</span>
+        <span class="col-num">Votes</span>
+        <span class="col-action" title="Share sanitized copy to team">Share</span>
+      </div>
+    `;
+
+    const rows = items
       .map((m) => {
         const selected = m.id === state.selectedId ? " selected" : "";
-        const scopePill =
-          m.scope === "repository"
-            ? `<span class="pill pill-purple">Repo</span>`
-            : `<span class="pill pill-blue">User</span>`;
-        const repoPill = m.repository ? `<span class="pill">${escapeHtml(m.repository)}</span>` : "";
+        const isRepo = m.scope === "repository";
+        const kindBadge = isRepo
+          ? `<span class="row-kind is-repo">Repo</span>`
+          : `<span class="row-kind is-user">User</span>`;
+        const repoTag = m.repository
+          ? `<span class="exp-repo" title="${escapeHtml(m.repository)}">${escapeHtml(m.repository)}</span>`
+          : "";
         const grads = getGraduationsForMemory(m.id);
         const gradPill = grads.some((g) => g.status === "merged" || g.status === "applied")
           ? `<span class="pill pill-green">Graduated</span>`
@@ -235,38 +299,40 @@
             : "";
         const up = m.observedUpvotes || 0;
         const down = m.observedDownvotes || 0;
-        const votePill =
-          up > 0 || down > 0
-            ? `<span class="pill" title="Locally observed vote_memory calls">${up > 0 ? `+${up}` : ""}${up > 0 && down > 0 ? " / " : ""}${down > 0 ? `-${down}` : ""}</span>`
-            : "";
+        const hasVotes = up > 0 || down > 0;
+        const votesText = hasVotes
+          ? `${up > 0 ? `+${up}` : ""}${up > 0 && down > 0 ? "/" : ""}${down > 0 ? `-${down}` : ""}`
+          : "—";
+        const dateText = formatCompactDate(m.lastSeenAt || m.firstSeenAt);
+
         return `
-          <button class="list-card${selected}" type="button" data-select-id="${escapeHtml(m.id)}">
-            <div class="card-top">
-              <span class="card-title">${escapeHtml(m.subject)}</span>
-              ${scopePill}
+          <div class="exp-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(m.id)}">
+            ${kindBadge}
+            <div class="exp-main">
+              <div class="exp-title-line">
+                <span class="exp-title">${escapeHtml(m.subject)}</span>
+                ${repoTag}
+                ${gradPill}
+                <span class="exp-date">${escapeHtml(dateText)}</span>
+              </div>
+              <div class="exp-summary">${escapeHtml(m.fact)}</div>
             </div>
-            <div class="card-summary">${escapeHtml(m.fact)}</div>
-            <div class="card-meta">
-              ${repoPill}
-              ${votePill}
-              ${gradPill}
-              <span class="pill">${escapeHtml(formatShortDate(m.lastSeenAt || m.firstSeenAt))}</span>
+            <span class="exp-votes${hasVotes ? "" : " is-zero"}" title="Locally observed vote_memory calls (+${up} / -${down})">${escapeHtml(votesText)}</span>
+            <div class="col-action">
+              <button class="row-share-icon" type="button" data-quick-share="${escapeHtml(m.id)}" title="Share sanitized copy to team">${SHARE_ICON_SVG}</button>
             </div>
-          </button>
+          </div>
         `;
       })
       .join("");
+
+    container.innerHTML = header + rows;
   }
 
   function renderMemoryDetail(memory) {
     const pane = $("detail-content");
     if (!memory) {
-      pane.innerHTML = `
-        <div class="empty-state">
-          <h3>Select an observed memory</h3>
-          <p>Review details, copy a sanitized version to your team's shared guidance repo, or graduate proven memories into deterministic instructions and skills.</p>
-        </div>
-      `;
+      pane.innerHTML = "";
       return;
     }
 
@@ -284,92 +350,91 @@
           .filter(Boolean);
 
     pane.innerHTML = `
-      <div class="detail-header">
-        <h2>${escapeHtml(memory.subject)}</h2>
-        <div class="detail-badges">
-          <span class="pill ${isRepo ? "pill-purple" : "pill-blue"}">${isRepo ? "Repository scope" : "User scope"}</span>
-          ${memory.repository ? `<span class="pill">${escapeHtml(memory.repository)}</span>` : ""}
-          <span class="pill" title="Locally observed vote_memory calls">Local votes: +${up} / -${down}</span>
-          <span class="pill">Observed ${escapeHtml(formatShortDate(memory.lastSeenAt || memory.firstSeenAt))}</span>
+      <div class="detail-top">
+        <div>
+          <h2>${escapeHtml(memory.subject)}</h2>
+          <div class="detail-badges">
+            <span class="pill ${isRepo ? "pill-purple" : "pill-blue"}">${isRepo ? "Repository scope" : "User scope"}</span>
+            ${memory.repository ? `<span class="pill">${escapeHtml(memory.repository)}</span>` : ""}
+            <span class="pill" title="Locally observed vote_memory calls">Local votes: +${up} / -${down}</span>
+            <span class="pill">Observed ${escapeHtml(formatShortDate(memory.lastSeenAt || memory.firstSeenAt))}</span>
+          </div>
         </div>
-        <div class="detail-actions">
-          <button id="btn-detail-share" class="btn btn-primary" type="button" title="${sharedConnected ? "Copy and sanitize to your team's private shared repo" : "Connect a shared repo first to publish"}">
-            Share with team
-          </button>
-          ${
-            isRepo
-              ? `<button id="btn-detail-grad-repo" class="btn" type="button">Graduate to repo PR</button>`
-              : `<button id="btn-detail-grad-user" class="btn" type="button">Graduate to ~/.copilot/</button>`
-          }
-          <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">
-            Manage / Delete on GitHub ↗
-          </a>
-        </div>
+        <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
       </div>
 
-      <div class="section-card">
-        <h3>Fact</h3>
-        <p>${escapeHtml(memory.fact)}</p>
+      <div class="detail-actions">
+        <button id="btn-detail-share" class="btn btn-primary" type="button" title="${sharedConnected ? "Copy and sanitize to your team's private shared repo" : "Connect a shared repo first to publish"}">
+          Share with team
+        </button>
+        ${
+          isRepo
+            ? `<button id="btn-detail-grad-repo" class="btn" type="button">Graduate to repo PR</button>`
+            : `<button id="btn-detail-grad-user" class="btn" type="button">Graduate to ~/.copilot/</button>`
+        }
+        <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">
+          Manage / Delete on GitHub ↗
+        </a>
       </div>
+
+      <div class="section-label">Fact</div>
+      <p class="detail-box">${escapeHtml(memory.fact)}</p>
 
       ${
         memory.reason
-          ? `<div class="section-card">
-              <h3>Why it matters</h3>
-              <p>${escapeHtml(memory.reason)}</p>
-            </div>`
+          ? `<div class="section-label">Why it matters</div><p class="detail-box">${escapeHtml(memory.reason)}</p>`
           : ""
       }
 
       ${
         citationItems.length
-          ? `<div class="section-card">
-              <h3>Citations</h3>
-              <ul class="citation-list">
-                ${citationItems.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}
-              </ul>
-            </div>`
+          ? `<div class="section-label">Citations</div>
+             <div class="detail-box"><ul class="citation-list">${citationItems.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>`
           : ""
       }
 
       ${
         grads.length
-          ? `<div class="section-card">
-              <h3>Graduation history</h3>
-              ${grads
-                .map((g) => {
-                  const statusClass =
-                    g.status === "applied" || g.status === "merged"
-                      ? "pill-green"
-                      : g.status === "pending"
-                        ? "pill-warn"
-                        : "pill-danger";
-                  const prLink = g.prUrl
-                    ? `<a class="btn-link" href="${escapeHtml(g.prUrl)}" target="_blank" rel="noopener noreferrer">PR ↗</a>`
-                    : "";
-                  const refreshBtn =
-                    g.path === "repository-pr" && g.prUrl && g.status === "pending"
-                      ? `<button class="btn btn-xs btn-quiet" type="button" data-refresh-pr="${escapeHtml(g.id)}">Refresh PR</button>`
-                      : "";
-                  return `
-                    <div class="grad-row">
-                      <div>
-                        <span class="pill ${statusClass}">${escapeHtml(g.status)}</span>
-                        <code>${escapeHtml(g.targetRelativePath || g.targetPath || "")}</code>
-                      </div>
-                      <div class="detail-badges">
-                        ${prLink}
-                        ${refreshBtn}
-                      </div>
-                    </div>
-                  `;
-                })
-                .join("")}
-            </div>`
+          ? `<div class="section-label">Graduation history</div>
+             <div class="detail-box">
+               ${grads
+                 .map((g) => {
+                   const statusClass =
+                     g.status === "applied" || g.status === "merged"
+                       ? "pill-green"
+                       : g.status === "pending"
+                         ? "pill-warn"
+                         : "pill-danger";
+                   const prLink = g.prUrl
+                     ? `<a class="btn-link" href="${escapeHtml(g.prUrl)}" target="_blank" rel="noopener noreferrer">PR ↗</a>`
+                     : "";
+                   const refreshBtn =
+                     g.path === "repository-pr" && g.prUrl && g.status === "pending"
+                       ? `<button class="btn btn-xs btn-quiet" type="button" data-refresh-pr="${escapeHtml(g.id)}">Refresh PR</button>`
+                       : "";
+                   return `
+                     <div class="grad-row">
+                       <div>
+                         <span class="pill ${statusClass}">${escapeHtml(g.status)}</span>
+                         <code>${escapeHtml(g.targetRelativePath || g.targetPath || "")}</code>
+                       </div>
+                       <div class="detail-badges">
+                         ${prLink}
+                         ${refreshBtn}
+                       </div>
+                     </div>
+                   `;
+                 })
+                 .join("")}
+             </div>`
           : ""
       }
     `;
 
+    $("btn-close-detail")?.addEventListener("click", () => {
+      state.selectedId = "";
+      render();
+    });
     $("btn-detail-share")?.addEventListener("click", () => openShareModal(memory));
     $("btn-detail-grad-user")?.addEventListener("click", () => openUserGradModal(memory));
     $("btn-detail-grad-repo")?.addEventListener("click", () => launchRepoGraduation("repository-memory", memory));
@@ -380,6 +445,13 @@
 
   function renderSharedList(items) {
     const container = $("item-list");
+    const total = snapshot?.counts?.shared || 0;
+    $("shared-shown-count").textContent = snapshot?.shared?.connected
+      ? items.length === total
+        ? `${items.length} synced`
+        : `${items.length} of ${total}`
+      : "";
+
     if (!snapshot.shared?.connected) {
       container.innerHTML = `
         <div class="empty-state">
@@ -398,59 +470,50 @@
       container.innerHTML = `
         <div class="empty-state">
           <h3>No shared guidance items yet</h3>
-          <p>Select a memory in the <strong>Memories</strong> tab and click <strong>Share with team</strong> to publish a sanitized instruction or skill.</p>
+          <p>Switch to <strong>Memories</strong> and click the share icon on any memory to publish a sanitized instruction or skill.</p>
         </div>
       `;
       return;
     }
 
-    container.innerHTML = items
+    const header = `
+      <div class="exp-header is-shared" role="row">
+        <span>Type</span>
+        <span>Shared guidance</span>
+        <span class="col-num">Target</span>
+      </div>
+    `;
+
+    const rows = items
       .map((item) => {
         const selected = item.relativePath === state.selectedId ? " selected" : "";
-        const typeLabel = ARTIFACT_LABELS[item.artifactType] || item.artifactType;
-        const typeClass =
-          item.artifactType === "repo-targeted-skill"
-            ? "pill-purple"
-            : item.artifactType === "always-on-instruction"
-              ? "pill-warn"
-              : "pill-blue";
+        const badge = ARTIFACT_SHORT[item.artifactType] || { label: "ITEM", cls: "is-path" };
+        const target = item.targetRepo || item.applyTo || "Global";
+        const conflictPill = item.conflict ? `<span class="pill pill-warn">Conflict</span>` : "";
         return `
-          <button class="list-card${selected}" type="button" data-select-id="${escapeHtml(item.relativePath)}">
-            <div class="card-top">
-              <span class="card-title">${escapeHtml(item.title || item.slug)}</span>
-              <span class="pill ${typeClass}">${escapeHtml(typeLabel)}</span>
+          <div class="exp-row is-shared${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.relativePath)}">
+            <span class="row-kind ${badge.cls}">${escapeHtml(badge.label)}</span>
+            <div class="exp-main">
+              <div class="exp-title-line">
+                <span class="exp-title">${escapeHtml(item.title || item.relativePath)}</span>
+                <span class="exp-repo" title="${escapeHtml(item.relativePath)}">${escapeHtml(item.relativePath)}</span>
+                ${conflictPill}
+              </div>
+              <div class="exp-summary">${escapeHtml(item.description || item.body || item.relativePath)}</div>
             </div>
-            <div class="card-summary">${escapeHtml(item.description || item.relativePath)}</div>
-            <div class="card-meta">
-              ${item.applyTo ? `<span class="pill">${escapeHtml(item.applyTo)}</span>` : ""}
-              ${item.targetRepo ? `<span class="pill">${escapeHtml(item.targetRepo)}</span>` : ""}
-              <span class="pill">${escapeHtml(item.relativePath)}</span>
-            </div>
-          </button>
+            <span class="exp-target" title="${escapeHtml(target)}">${escapeHtml(target)}</span>
+          </div>
         `;
       })
       .join("");
+
+    container.innerHTML = header + rows;
   }
 
   function renderSharedDetail(item) {
     const pane = $("detail-content");
-    if (!snapshot.shared?.connected) {
-      pane.innerHTML = `
-        <div class="empty-state">
-          <h3>Team shared guidance</h3>
-          <p>Synced shared instructions and skills are loaded natively by Copilot CLI from Evo-managed paths under <code>~/.copilot/instructions/evo-shared/</code> and <code>~/.copilot/skills/</code>.</p>
-        </div>
-      `;
-      return;
-    }
-
     if (!item) {
-      pane.innerHTML = `
-        <div class="empty-state">
-          <h3>Select a shared guidance item</h3>
-          <p>Inspect synced Markdown content, edit and push updates, remove obsolete items, or graduate a proven shared item into a repository PR.</p>
-        </div>
-      `;
+      pane.innerHTML = "";
       return;
     }
 
@@ -459,40 +522,38 @@
     const refs = item.references || [];
 
     pane.innerHTML = `
-      <div class="detail-header">
-        <h2>${escapeHtml(item.title || item.slug)}</h2>
-        <div class="detail-badges">
-          <span class="pill pill-blue">${escapeHtml(typeLabel)}</span>
-          ${item.applyTo ? `<span class="pill">applyTo: ${escapeHtml(item.applyTo)}</span>` : ""}
-          ${item.targetRepo ? `<span class="pill">targetRepo: ${escapeHtml(item.targetRepo)}</span>` : ""}
-          <span class="pill">${escapeHtml(item.relativePath)}</span>
+      <div class="detail-top">
+        <div>
+          <h2>${escapeHtml(item.title || item.relativePath)}</h2>
+          <div class="detail-badges">
+            <span class="pill pill-blue">${escapeHtml(typeLabel)}</span>
+            ${item.applyTo ? `<span class="pill">applyTo: ${escapeHtml(item.applyTo)}</span>` : ""}
+            ${item.targetRepo ? `<span class="pill">targetRepo: ${escapeHtml(item.targetRepo)}</span>` : ""}
+            <span class="pill">${escapeHtml(item.relativePath)}</span>
+          </div>
         </div>
-        <div class="detail-actions">
-          <button id="btn-shared-edit" class="btn btn-primary" type="button">Edit</button>
-          <button id="btn-shared-grad-repo" class="btn" type="button">Graduate to repo PR</button>
-          <button id="btn-shared-remove" class="btn btn-danger-quiet" type="button">Remove</button>
-        </div>
+        <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
       </div>
 
-      <div class="section-card">
-        <h3>Managed local path</h3>
-        <p class="mono-inline">${escapeHtml(item.localPath || "")}</p>
+      <div class="detail-actions">
+        <button id="btn-shared-edit" class="btn btn-primary" type="button">Edit</button>
+        <button id="btn-shared-grad-repo" class="btn" type="button">Graduate to repo PR</button>
+        <button id="btn-shared-remove" class="btn btn-danger-quiet" type="button">Remove</button>
       </div>
 
-      <div class="section-card">
-        <h3>Content</h3>
-        <pre class="code-block">${escapeHtml(item.content || "")}</pre>
-      </div>
+      <div class="section-label">Managed local path</div>
+      <p class="detail-box mono-inline">${escapeHtml(item.localPath || "")}</p>
+
+      <div class="section-label">Content</div>
+      <pre class="code-block">${escapeHtml(item.content || "")}</pre>
 
       ${
         refs.length
           ? refs
               .map(
                 (ref) => `
-                  <div class="section-card">
-                    <h3>Reference · ${escapeHtml(ref.relativePath)}</h3>
-                    <pre class="code-block">${escapeHtml(ref.content || "")}</pre>
-                  </div>
+                  <div class="section-label">Reference · ${escapeHtml(ref.relativePath)}</div>
+                  <pre class="code-block">${escapeHtml(ref.content || "")}</pre>
                 `
               )
               .join("")
@@ -501,33 +562,37 @@
 
       ${
         grads.length
-          ? `<div class="section-card">
-              <h3>Repository graduation history</h3>
-              ${grads
-                .map(
-                  (g) => `
-                    <div class="grad-row">
-                      <div>
-                        <span class="pill ${g.status === "merged" ? "pill-green" : "pill-warn"}">${escapeHtml(g.status)}</span>
-                        <code>${escapeHtml(g.targetRelativePath || g.targetPath || "")}</code>
-                      </div>
-                      <div class="detail-badges">
-                        ${g.prUrl ? `<a class="btn-link" href="${escapeHtml(g.prUrl)}" target="_blank" rel="noopener noreferrer">PR ↗</a>` : ""}
-                        ${
-                          g.prUrl && g.status === "pending"
-                            ? `<button class="btn btn-xs btn-quiet" type="button" data-refresh-pr="${escapeHtml(g.id)}">Refresh PR</button>`
-                            : ""
-                        }
-                      </div>
-                    </div>
-                  `
-                )
-                .join("")}
-            </div>`
+          ? `<div class="section-label">Repository graduation history</div>
+             <div class="detail-box">
+               ${grads
+                 .map(
+                   (g) => `
+                     <div class="grad-row">
+                       <div>
+                         <span class="pill ${g.status === "merged" ? "pill-green" : "pill-warn"}">${escapeHtml(g.status)}</span>
+                         <code>${escapeHtml(g.targetRelativePath || g.targetPath || "")}</code>
+                       </div>
+                       <div class="detail-badges">
+                         ${g.prUrl ? `<a class="btn-link" href="${escapeHtml(g.prUrl)}" target="_blank" rel="noopener noreferrer">PR ↗</a>` : ""}
+                         ${
+                           g.prUrl && g.status === "pending"
+                             ? `<button class="btn btn-xs btn-quiet" type="button" data-refresh-pr="${escapeHtml(g.id)}">Refresh PR</button>`
+                             : ""
+                         }
+                       </div>
+                     </div>
+                   `
+                 )
+                 .join("")}
+             </div>`
           : ""
       }
     `;
 
+    $("btn-close-detail")?.addEventListener("click", () => {
+      state.selectedId = "";
+      render();
+    });
     $("btn-shared-edit")?.addEventListener("click", () => openEditSharedModal(item));
     $("btn-shared-grad-repo")?.addEventListener("click", () => launchRepoGraduation("shared", item));
     $("btn-shared-remove")?.addEventListener("click", () => openRemoveSharedModal(item));
@@ -541,26 +606,48 @@
     renderHeader();
     renderBanner();
 
+    let selectedItem = null;
+    let currentItems = [];
+
     if (state.tab === "memories") {
-      const items = getFilteredMemories();
-      if (!items.some((m) => m.id === state.selectedId)) {
-        state.selectedId = items[0]?.id || "";
-      }
-      renderMemoriesList(items);
-      renderMemoryDetail(items.find((m) => m.id === state.selectedId) || null);
+      currentItems = getFilteredMemories();
+      selectedItem = currentItems.find((m) => m.id === state.selectedId) || null;
+      if (state.selectedId && !selectedItem) state.selectedId = "";
+      renderMemoriesList(currentItems);
+      renderMemoryDetail(selectedItem);
     } else {
-      const items = getFilteredShared();
-      if (!items.some((i) => i.relativePath === state.selectedId)) {
-        state.selectedId = items[0]?.relativePath || "";
-      }
-      renderSharedList(items);
-      renderSharedDetail(items.find((i) => i.relativePath === state.selectedId) || null);
+      currentItems = getFilteredShared();
+      selectedItem = currentItems.find((i) => i.relativePath === state.selectedId) || null;
+      if (state.selectedId && !selectedItem) state.selectedId = "";
+      renderSharedList(currentItems);
+      renderSharedDetail(selectedItem);
     }
 
-    $("item-list").querySelectorAll("[data-select-id]").forEach((el) => {
-      el.addEventListener("click", () => {
-        state.selectedId = el.dataset.selectId;
+    const hasDetail = Boolean(selectedItem);
+    $("content").classList.toggle("single-pane", !hasDetail);
+    $("pane-splitter").classList.toggle("hidden", !hasDetail);
+    $("detail-pane").classList.toggle("hidden", !hasDetail);
+
+    $("item-list").querySelectorAll("[data-select-id]").forEach((row) => {
+      const toggleSelect = () => {
+        const id = row.dataset.selectId;
+        state.selectedId = state.selectedId === id ? "" : id;
         render();
+      };
+      row.addEventListener("click", toggleSelect);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleSelect();
+        }
+      });
+    });
+
+    $("item-list").querySelectorAll("[data-quick-share]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const mem = currentItems.find((m) => m.id === btn.dataset.quickShare);
+        if (mem) openShareModal(mem);
       });
     });
   }
@@ -571,13 +658,14 @@
       state.tab = snapshot.viewState.tab === "shared" ? "shared" : "memories";
       if (snapshot.viewState.scope) state.scope = snapshot.viewState.scope;
       if (snapshot.viewState.repo) state.repo = snapshot.viewState.repo;
-      if (snapshot.viewState.selectedId) state.selectedId = snapshot.viewState.selectedId;
+      state.selectedId = snapshot.viewState.selectedId || "";
     }
     render();
   }
 
   // ---- Shared Repo Modal ----
   function openRepoModal() {
+    setModalError("repo-modal-error", "");
     const cfg = snapshot?.shared?.config || {};
     $("input-repo-slug").value = cfg.repo || "";
     $("input-repo-create").checked = false;
@@ -597,10 +685,11 @@
   }
 
   async function handleConnectRepo() {
+    setModalError("repo-modal-error", "");
     const repo = $("input-repo-slug").value.trim();
     const createPrivate = $("input-repo-create").checked;
     if (!repo) {
-      showToast("Enter an owner/repo or Git URL.", true);
+      setModalError("repo-modal-error", "Enter an owner/repo or Git URL.");
       return;
     }
     const btn = $("btn-repo-connect");
@@ -612,6 +701,7 @@
       await loadSnapshot();
       showToast(`Connected and synced ${repo}.`);
     } catch (err) {
+      setModalError("repo-modal-error", err.message);
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
@@ -620,6 +710,7 @@
   }
 
   async function handleDisconnectRepo() {
+    setModalError("repo-modal-error", "");
     const removeManagedFiles = $("input-remove-managed").checked;
     try {
       await apiPost("/api/shared/disconnect", { removeManagedFiles });
@@ -627,6 +718,7 @@
       await loadSnapshot();
       showToast("Disconnected shared guidance repository.");
     } catch (err) {
+      setModalError("repo-modal-error", err.message);
       showToast(err.message, true);
     }
   }
@@ -727,6 +819,7 @@
   }
 
   async function openShareModal(memory) {
+    setModalError("share-modal-error", "");
     activeShareMemory = memory;
     const defaultType =
       memory.scope === "repository" ? "repo-targeted-skill" : "path-scoped-instruction";
@@ -739,6 +832,7 @@
   }
 
   async function handleSharePublish() {
+    setModalError("share-modal-error", "");
     const relativePath = $("share-target-path").textContent.trim();
     const content = $("share-content").value;
     const commitMessage = $("share-commit-msg").value.trim();
@@ -759,6 +853,7 @@
       await loadSnapshot();
       showToast(`Published ${relativePath} to shared repo.`);
     } catch (err) {
+      setModalError("share-modal-error", err.message);
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
@@ -776,6 +871,7 @@
   async function refreshUserGradPlan() {
     if (!activeUserGradMemory) return;
     syncUserGradFields();
+    setModalError("ugrad-modal-error", "");
     try {
       const plan = await apiPost("/api/graduate/user-plan", {
         memoryId: activeUserGradMemory.id,
@@ -803,11 +899,13 @@
         $("btn-ugrad-apply").disabled = false;
       }
     } catch (err) {
+      setModalError("ugrad-modal-error", err.message);
       showToast(err.message, true);
     }
   }
 
   async function openUserGradModal(memory) {
+    setModalError("ugrad-modal-error", "");
     activeUserGradMemory = memory;
     $("ugrad-target-type").value = "copilot-instructions";
     $("ugrad-slug").value = "";
@@ -818,6 +916,7 @@
 
   async function handleUserGradApply() {
     if (!activeUserGradMemory) return;
+    setModalError("ugrad-modal-error", "");
     const btn = $("btn-ugrad-apply");
     btn.disabled = true;
     btn.textContent = "Writing…";
@@ -834,6 +933,7 @@
       await loadSnapshot();
       showToast(`Graduated locally to ~/.copilot/${res.targetRelativePath}.`);
     } catch (err) {
+      setModalError("ugrad-modal-error", err.message);
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
@@ -843,6 +943,7 @@
 
   // ---- Edit / Remove Shared Item Modals ----
   function openEditSharedModal(item) {
+    setModalError("edit-modal-error", "");
     activeEditSharedItem = item;
     $("edit-shared-path").textContent = item.relativePath;
     $("edit-shared-content").value = item.content || "";
@@ -852,6 +953,7 @@
 
   async function handleEditSharedSave() {
     if (!activeEditSharedItem) return;
+    setModalError("edit-modal-error", "");
     const btn = $("btn-edit-shared-save");
     btn.disabled = true;
     btn.textContent = "Pushing…";
@@ -866,6 +968,7 @@
       await loadSnapshot();
       showToast(`Updated and pushed ${activeEditSharedItem.relativePath}.`);
     } catch (err) {
+      setModalError("edit-modal-error", err.message);
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
@@ -874,6 +977,7 @@
   }
 
   function openRemoveSharedModal(item) {
+    setModalError("remove-modal-error", "");
     activeRemoveSharedItem = item;
     $("remove-shared-path").textContent = item.relativePath;
     $("remove-shared-commit").value = `copilot-evo: remove ${item.slug || item.relativePath}`;
@@ -882,6 +986,7 @@
 
   async function handleRemoveSharedConfirm() {
     if (!activeRemoveSharedItem) return;
+    setModalError("remove-modal-error", "");
     const btn = $("btn-remove-shared-confirm");
     btn.disabled = true;
     btn.textContent = "Removing…";
@@ -896,6 +1001,7 @@
       await loadSnapshot();
       showToast(`Removed ${activeRemoveSharedItem.relativePath}.`);
     } catch (err) {
+      setModalError("remove-modal-error", err.message);
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
@@ -946,6 +1052,32 @@
     }
   }
 
+  function wireSplitter() {
+    const splitter = $("pane-splitter");
+    const content = $("content");
+    if (!splitter || !content) return;
+    let dragging = false;
+    splitter.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      splitter.classList.add("dragging");
+      splitter.setPointerCapture(e.pointerId);
+    });
+    splitter.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const rect = content.getBoundingClientRect();
+      if (!rect.height) return;
+      const pct = Math.max(22, Math.min(76, ((e.clientY - rect.top) / rect.height) * 100));
+      content.style.setProperty("--split-top", `${pct.toFixed(1)}%`);
+    });
+    const stopDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      splitter.classList.remove("dragging");
+    };
+    splitter.addEventListener("pointerup", stopDrag);
+    splitter.addEventListener("pointercancel", stopDrag);
+  }
+
   function wireEvents() {
     $("tab-memories").addEventListener("click", () => {
       state.tab = "memories";
@@ -963,9 +1095,9 @@
       render();
     });
 
-    document.querySelectorAll("#memories-filters .chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        state.scope = chip.dataset.scope;
+    document.querySelectorAll("#memories-scope-switch .seg").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.scope = btn.dataset.scope;
         render();
       });
     });
@@ -975,9 +1107,23 @@
       render();
     });
 
+    $("memories-sort").addEventListener("change", (e) => {
+      state.sort = e.target.value;
+      render();
+    });
+
+    document.querySelectorAll("#shared-kind-switch .seg").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.sharedKind = btn.dataset.sharedKind;
+        state.artifactType = "all";
+        render();
+      });
+    });
+
     document.querySelectorAll("#shared-filters .chip").forEach((chip) => {
       chip.addEventListener("click", () => {
         state.artifactType = chip.dataset.artifact;
+        if (state.artifactType !== "all") state.sharedKind = "all";
         render();
       });
     });
@@ -1011,6 +1157,20 @@
       });
     });
 
+    // Escape closes active modal first, then collapses detail drawer.
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      const openModalEl = document.querySelector(".modal-backdrop:not(.hidden)");
+      if (openModalEl) {
+        openModalEl.classList.add("hidden");
+        return;
+      }
+      if (state.selectedId) {
+        state.selectedId = "";
+        render();
+      }
+    });
+
     $("btn-repo-connect").addEventListener("click", handleConnectRepo);
     $("btn-repo-disconnect").addEventListener("click", handleDisconnectRepo);
 
@@ -1024,6 +1184,8 @@
 
     $("btn-edit-shared-save").addEventListener("click", handleEditSharedSave);
     $("btn-remove-shared-confirm").addEventListener("click", handleRemoveSharedConfirm);
+
+    wireSplitter();
   }
 
   function connectEvents() {
