@@ -19,6 +19,7 @@ import {
   syncRepoPull,
   syncRepoPush,
 } from "./store.mjs";
+import { observeCopilotMemories } from "./memory-observer.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const UI_ROOT = join(__dirname, "canvas-ui");
@@ -69,6 +70,7 @@ function safeUiFilePath(pathname) {
 
 export function createEvoCanvasServer({
   evoHome,
+  sessionStateDir,
   getCurrentRepo = () => "",
   getWorkingDirectory = () => process.cwd(),
   getSessionInfo = () => ({}),
@@ -80,7 +82,7 @@ export function createEvoCanvasServer({
   const canvasToken = randomBytes(32).toString("hex");
   const sseClients = new Set();
   const activeInstances = new Set();
-  let viewState = { tab: "assets", filter: "all", assetId: "" };
+  let viewState = { tab: "memories", filter: "all", assetId: "" };
   let serverInfo = null;
   let serverPromise = null;
   let fsWatcher = null;
@@ -90,6 +92,7 @@ export function createEvoCanvasServer({
   function buildSnapshot() {
     const store = loadStore(evoHome);
     const events = readRecentEvents(evoHome, 250);
+    const observedMemories = observeCopilotMemories({ sessionStateDir, maxSessions: 150 });
     const allAssets = [...store.rules, ...store.fixes, ...store.knowledge];
     const currentRepo = getCurrentRepo();
     const nowMs = Date.now();
@@ -116,11 +119,15 @@ export function createEvoCanvasServer({
       currentSession: getSessionInfo(),
       syncRepoPath: resolveSyncRepoPath(evoHome),
       config: store.config,
+      observedMemories,
       rules,
       fixes,
       knowledge,
       events,
       counts: {
+        memories: observedMemories.counts.total,
+        userMemories: observedMemories.counts.user,
+        repositoryMemories: observedMemories.counts.repository,
         knowledge: store.knowledge.length,
         rules: store.rules.length,
         fixes: store.fixes.length,

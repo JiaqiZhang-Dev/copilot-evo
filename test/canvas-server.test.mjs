@@ -8,11 +8,13 @@ import { initStore, solidifyAsset } from "../com.github.copilot/extensions/copil
 
 test("evo canvas server serves UI, state snapshot, and enforces token on mutations", async () => {
   const evoHome = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-"));
+  const sessionStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-sessions-"));
   const refineCalls = [];
   const graduateCalls = [];
   const mineCalls = [];
   const server = createEvoCanvasServer({
     evoHome,
+    sessionStateDir,
     idleCloseDelayMs: 0,
     onRefineRequest: async (payload) => {
       refineCalls.push(payload);
@@ -66,6 +68,7 @@ test("evo canvas server serves UI, state snapshot, and enforces token on mutatio
     const state = await stateRes.json();
     assert.ok(state.rules.some((r) => r.id === "exp-canvas-preview"));
     assert.ok(Array.isArray(state.knowledge));
+    assert.ok(state.observedMemories && Array.isArray(state.observedMemories.memories));
     assert.equal(state.viewState.filter, "team");
 
     const unauthDelete = await fetch(`${baseUrl}/api/assets/delete`, {
@@ -237,13 +240,16 @@ test("evo canvas server serves UI, state snapshot, and enforces token on mutatio
   } finally {
     await server.closeInstance({ instanceId: "test-panel-1" });
     fs.rmSync(evoHome, { recursive: true, force: true });
+    fs.rmSync(sessionStateDir, { recursive: true, force: true });
   }
 });
 
 test("evo canvas server allows cross-site GET assets, blocks cross-site POST, and reuses port across rapid reopen", async () => {
   const evoHome = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-resilience-"));
+  const sessionStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-resilience-sessions-"));
   const server = createEvoCanvasServer({
     evoHome,
+    sessionStateDir,
     idleCloseDelayMs: 500,
   });
 
@@ -287,5 +293,6 @@ test("evo canvas server allows cross-site GET assets, blocks cross-site POST, an
   } finally {
     await server.close();
     fs.rmSync(evoHome, { recursive: true, force: true });
+    fs.rmSync(sessionStateDir, { recursive: true, force: true });
   }
 });

@@ -105,14 +105,42 @@
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
       <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="assets" type="button">Experiences <span id="count-assets" class="pill">0</span></button>
+        <button class="tab active" data-tab="memories" type="button">Memories <span id="count-memories" class="pill">0</span></button>
+        <button class="tab" data-tab="assets" type="button">Experiences <span id="count-assets" class="pill">0</span></button>
         <button class="tab" data-tab="local" type="button">Local <span id="count-local" class="pill">0</span></button>
         <button class="tab hidden" data-tab="contributors" hidden type="button">Leaderboard <span id="count-contributors" class="pill">0</span></button>
         <button class="tab" data-tab="relationships" type="button">Relationships <span id="count-links" class="pill">0</span></button>
         <button class="tab" data-tab="events" type="button">Events <span id="count-events" class="pill">0</span></button>
       </nav>
 
-      <section id="assets-toolbar" class="toolbar">
+      <section id="memories-toolbar" class="toolbar">
+        <div class="search-row">
+          <input id="memory-search-input" class="search" type="search" placeholder="Search observed memories by subject, fact, repo, or citation..." />
+          <div class="kind-switch" role="group" aria-label="Memory scope">
+            <button class="seg active" data-mem-scope="all" type="button">All</button>
+            <button class="seg" data-mem-scope="user" type="button">User</button>
+            <button class="seg" data-mem-scope="repository" type="button">Repo</button>
+          </div>
+        </div>
+        <div class="filters-bar">
+          <div class="filters">
+            <select id="memory-repo-select" class="sort-select" aria-label="Filter repository memories">
+              <option value="">All repositories</option>
+            </select>
+            <select id="memory-sort-select" class="sort-select" aria-label="Sort observed memories">
+              <option value="recent">Sort: Last seen</option>
+              <option value="votes">Sort: Observed votes</option>
+              <option value="seen">Sort: Times seen</option>
+            </select>
+          </div>
+          <a id="memory-settings-link" class="memory-settings-link" href="https://github.com/settings/copilot/memory" target="_blank" rel="noopener noreferrer" title="Manage or delete memories in GitHub settings">Manage on GitHub ↗</a>
+        </div>
+        <div id="memory-caveat-strip" class="memory-caveat">
+          Observed from local Copilot session logs (snapshots, confirmed saves, and locally observed votes).
+        </div>
+      </section>
+
+      <section id="assets-toolbar" class="toolbar hidden">
         <div class="search-row">
           <input id="search-input" class="search" type="search" placeholder="Search experiences by title, summary, or signal..." />
           <div class="kind-switch" role="group" aria-label="Experience kind">

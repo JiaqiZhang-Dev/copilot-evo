@@ -1,6 +1,11 @@
 let state = null;
 let canvasToken = "";
-let activeTab = "assets";
+let activeTab = "memories";
+let memoryScopeFilter = "all"; // "all" | "user" | "repository"
+let memoryRepoFilter = "";
+let memorySortBy = "recent"; // "recent" | "votes" | "seen"
+let memorySearchQuery = "";
+let selectedMemoryId = "";
 let activeFilter = "all";
 let activeKind = "all";
 let repoScopeFilter = ""; // "" | "cross" | "repo"
@@ -1231,6 +1236,194 @@ function renderContributorsView(listPane, groups) {
   renderContributorDetail(selectedGroup);
 }
 
+function getFilteredObservedMemories() {
+  const obs = state?.observedMemories;
+  const list = Array.isArray(obs?.memories) ? obs.memories : [];
+  const q = memorySearchQuery.trim().toLowerCase();
+  const repoLower = memoryRepoFilter.trim().toLowerCase();
+
+  const filtered = list.filter((m) => {
+    if (memoryScopeFilter === "user" && m.scope !== "user") return false;
+    if (memoryScopeFilter === "repository" && m.scope !== "repository") return false;
+    if (repoLower) {
+      if (m.scope !== "repository") return false;
+      if (String(m.repository || "").toLowerCase() !== repoLower) return false;
+    }
+    if (q) {
+      const hay = [m.subject, m.fact, m.citations, m.reason, m.repository || ""].join("\n").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (memorySortBy === "votes") {
+      const netA = (a.observedUpvotes || 0) - (a.observedDownvotes || 0);
+      const netB = (b.observedUpvotes || 0) - (b.observedDownvotes || 0);
+      if (netB !== netA) return netB - netA;
+      if ((b.observedUpvotes || 0) !== (a.observedUpvotes || 0)) {
+        return (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
+      }
+    } else if (memorySortBy === "seen") {
+      if ((b.seenCount || 0) !== (a.seenCount || 0)) return (b.seenCount || 0) - (a.seenCount || 0);
+    }
+    const ta = a.lastSeenAt ? Date.parse(a.lastSeenAt) || 0 : 0;
+    const tb = b.lastSeenAt ? Date.parse(b.lastSeenAt) || 0 : 0;
+    return tb - ta;
+  });
+
+  return filtered;
+}
+
+function renderMemoryDetail(mem) {
+  const pane = el("detail-pane");
+  if (!pane) return;
+  if (!mem) {
+    pane.innerHTML = `<div class="empty">Select an observed Copilot Memory to inspect its citations, observed votes, and history.</div>`;
+    return;
+  }
+
+  const scopeLabel = mem.scope === "user" ? `User${mem.userHandle ? ` (${mem.userHandle})` : ""}` : mem.repository || "Repository";
+  const settingsUrl = state?.observedMemories?.settingsUrl || "https://github.com/settings/copilot/memory";
+  const sources = (mem.sources || []).map((s) => `<span class="badge">${escapeHtml(s)}</span>`).join(" ");
+  const voteSummary =
+    (mem.observedUpvotes || 0) > 0 || (mem.observedDownvotes || 0) > 0
+      ? `↑ ${mem.observedUpvotes || 0} · ↓ ${mem.observedDownvotes || 0}`
+      : "No local votes observed";
+
+  pane.innerHTML = `
+    <div class="detail-head">
+      <div class="detail-title-row">
+        <span class="row-kind ${mem.scope === "user" ? "is-rule" : "is-knowledge"}">${mem.scope === "user" ? "User" : "Repo"}</span>
+        <h2 class="detail-title">${escapeHtml(mem.subject || "general")}</h2>
+      </div>
+      <div class="detail-sub">${escapeHtml(scopeLabel)} · ${sources || "snapshot"}</div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-label">Fact</div>
+      <p class="memory-detail-fact">${escapeHtml(mem.fact)}</p>
+    </div>
+    ${
+      mem.reason
+        ? `<div class="detail-section">
+            <div class="detail-label">Reason (captured from store_memory)</div>
+            <p class="memory-detail-text">${escapeHtml(mem.reason)}</p>
+          </div>`
+        : ""
+    }
+    ${
+      mem.citations
+        ? `<div class="detail-section">
+            <div class="detail-label">Citations</div>
+            <p class="memory-detail-citations">${escapeHtml(mem.citations)}</p>
+          </div>`
+        : ""
+    }
+    <div class="detail-section memory-meta-grid">
+      <div><span class="detail-label">Observed local votes</span><div class="memory-meta-val" title="Locally observed vote_memory calls only; excludes cloud or teammate votes">${escapeHtml(voteSummary)}</div></div>
+      <div><span class="detail-label">Times observed</span><div class="memory-meta-val">${escapeHtml(String(mem.seenCount || 1))}× across ${escapeHtml(String((mem.sessionIds || []).length || 1))} session(s)</div></div>
+      <div><span class="detail-label">Last seen</span><div class="memory-meta-val">${escapeHtml(mem.lastSeenAt ? formatLocalTime(mem.lastSeenAt) : "Unknown")}</div></div>
+      <div><span class="detail-label">First seen</span><div class="memory-meta-val">${escapeHtml(mem.firstSeenAt ? formatLocalTime(mem.firstSeenAt) : "Unknown")}</div></div>
+      ${
+        mem.lastVotedAt
+          ? `<div><span class="detail-label">Last local vote</span><div class="memory-meta-val">${escapeHtml(formatLocalTime(mem.lastVotedAt))}</div></div>`
+          : ""
+      }
+    </div>
+    <div class="detail-actions">
+      <a class="btn btn-quiet" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">Manage / Delete on GitHub ↗</a>
+    </div>
+  `;
+}
+
+function renderMemoriesView(listPane) {
+  const obs = state?.observedMemories || { memories: [], counts: { total: 0, user: 0, repository: 0 }, repositories: [] };
+  const repoSelect = el("memory-repo-select");
+  if (repoSelect) {
+    const repos = obs.repositories || [];
+    const currentVal = memoryRepoFilter;
+    const expectedOptions = ["", ...repos];
+    const existingOptions = Array.from(repoSelect.options).map((o) => o.value);
+    if (existingOptions.join("|") !== expectedOptions.join("|")) {
+      repoSelect.innerHTML =
+        `<option value="">All repositories (${repos.length})</option>` +
+        repos.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("");
+    }
+    repoSelect.value = repos.includes(currentVal) ? currentVal : "";
+  }
+
+  document.querySelectorAll(".seg[data-mem-scope]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.memScope === memoryScopeFilter);
+    if (btn.dataset.memScope === "all") btn.textContent = `All ${obs.counts?.total || 0}`;
+    else if (btn.dataset.memScope === "user") btn.textContent = `User ${obs.counts?.user || 0}`;
+    else if (btn.dataset.memScope === "repository") btn.textContent = `Repo ${obs.counts?.repository || 0}`;
+  });
+
+  const caveatEl = el("memory-caveat-strip");
+  if (caveatEl && obs.caveat) {
+    caveatEl.textContent = `Read-only · ${obs.sessionsScanned || 0} recent sessions scanned · Observed votes reflect local sessions only.`;
+    caveatEl.title = obs.caveat;
+  }
+
+  const items = getFilteredObservedMemories();
+  if (selectedMemoryId && !items.some((m) => m.id === selectedMemoryId)) {
+    selectedMemoryId = "";
+  }
+
+  if (!items.length) {
+    listPane.innerHTML = `<div class="empty">No observed Copilot memories match the current filter.</div>`;
+    renderMemoryDetail(null);
+    return;
+  }
+
+  listPane.innerHTML = `
+    <div class="memory-list">
+      ${items
+        .map((m) => {
+          const isSelected = m.id === selectedMemoryId;
+          const scopeBadge =
+            m.scope === "user"
+              ? `<span class="row-kind is-rule">User</span>`
+              : `<span class="row-kind is-knowledge">${escapeHtml(m.repository || "Repo")}</span>`;
+          const up = m.observedUpvotes || 0;
+          const down = m.observedDownvotes || 0;
+          const voteBadges =
+            up > 0 || down > 0
+              ? `<span class="memory-votes" title="Locally observed vote_memory calls (excludes cloud/teammate votes)">${up > 0 ? `<span class="vote-up">↑${up}</span>` : ""}${down > 0 ? `<span class="vote-down">↓${down}</span>` : ""}</span>`
+              : "";
+          const lastSeen = m.lastSeenAt ? formatLocalTime(m.lastSeenAt).slice(0, 16) : "";
+          return `
+            <div class="memory-row ${isSelected ? "selected" : ""}" data-memory-id="${escapeHtml(m.id)}">
+              <div class="memory-row-top">
+                <div class="memory-row-title-wrap">
+                  ${scopeBadge}
+                  <span class="exp-title">${escapeHtml(m.subject || "general")}</span>
+                </div>
+                <div class="memory-row-metrics">
+                  ${voteBadges}
+                  <span class="memory-seen" title="Observed across ${escapeHtml(String((m.sessionIds || []).length || 1))} session(s)">${escapeHtml(String(m.seenCount || 1))}×</span>
+                  <span class="memory-time">${escapeHtml(lastSeen)}</span>
+                </div>
+              </div>
+              <div class="memory-row-fact">${escapeHtml(m.fact)}</div>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+
+  listPane.querySelectorAll(".memory-row[data-memory-id]").forEach((row) => {
+    row.addEventListener("click", () => {
+      selectedMemoryId = selectedMemoryId === row.dataset.memoryId ? "" : row.dataset.memoryId;
+      render();
+    });
+  });
+
+  const selectedMem = selectedMemoryId ? items.find((m) => m.id === selectedMemoryId) || null : null;
+  renderMemoryDetail(selectedMem);
+}
+
 function render() {
   if (!state) return;
   const rules = state.rules || [];
@@ -1293,6 +1486,7 @@ function render() {
   const crossRepoCount = kindScopedAssets.filter((a) => (a.repoScope || "*") === "*").length;
   const repoOnlyCount = kindScopedAssets.filter((a) => isRepoSpecificMatch(a, curRepo)).length;
 
+  if (el("count-memories")) el("count-memories").textContent = String(state.counts?.memories || 0);
   el("count-assets").textContent = String(sharedCount);
   if (el("count-local")) el("count-local").textContent = String(localCount);
   el("count-contributors").textContent = String(contributorGroups.length);
@@ -1338,10 +1532,12 @@ function render() {
     selectedContribKey = "";
   }
 
+  el("memories-toolbar")?.classList.toggle("hidden", activeTab !== "memories");
   el("assets-toolbar").classList.toggle("hidden", activeTab !== "assets" && activeTab !== "local");
   el("contributors-toolbar")?.classList.toggle("hidden", activeTab !== "contributors");
   el("events-toolbar").classList.toggle("hidden", activeTab !== "events");
   const hasDetail =
+    (activeTab === "memories" && Boolean(selectedMemoryId)) ||
     ((activeTab === "assets" || activeTab === "local") && Boolean(selectedId)) ||
     (activeTab === "relationships" && Boolean(selectedId || selectedSignalHub)) ||
     (activeTab === "contributors" && Boolean(selectedContribKey));
@@ -1358,6 +1554,11 @@ function render() {
   el("scope-filters")?.classList.toggle("hidden", activeTab !== "assets");
 
   const listPane = el("list-pane");
+
+  if (activeTab === "memories") {
+    renderMemoriesView(listPane);
+    return;
+  }
 
   if (activeTab === "contributors") {
     renderContributorsView(listPane, contributorGroups);
@@ -1955,6 +2156,32 @@ async function init() {
 
   el("search-input").addEventListener("input", (e) => {
     searchQuery = e.target.value;
+    render();
+  });
+
+  el("memory-search-input")?.addEventListener("input", (e) => {
+    memorySearchQuery = e.target.value;
+    render();
+  });
+
+  document.querySelectorAll(".seg[data-mem-scope]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      memoryScopeFilter = btn.dataset.memScope || "all";
+      if (memoryScopeFilter === "user") memoryRepoFilter = "";
+      render();
+    });
+  });
+
+  el("memory-repo-select")?.addEventListener("change", (e) => {
+    memoryRepoFilter = e.target.value || "";
+    if (memoryRepoFilter && memoryScopeFilter === "user") {
+      memoryScopeFilter = "repository";
+    }
+    render();
+  });
+
+  el("memory-sort-select")?.addEventListener("change", (e) => {
+    memorySortBy = e.target.value || "recent";
     render();
   });
 

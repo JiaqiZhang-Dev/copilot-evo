@@ -1,0 +1,105 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+export function getCopilotHome(overrideHome) {
+  return overrideHome || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
+}
+
+export function getEvoHome(overrideHome, copilotHome) {
+  return overrideHome || process.env.COPILOT_EVO_HOME || path.join(getCopilotHome(copilotHome), "evo");
+}
+
+export function getSessionStateDir(overrideDir, copilotHome) {
+  return overrideDir || path.join(getCopilotHome(copilotHome), "session-state");
+}
+
+export function readJsonSafe(filePath, fallback) {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeJson(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+}
+
+export function parseSimpleYamlMap(raw) {
+  const map = {};
+  for (const line of String(raw || "").split(/\r?\n/)) {
+    const match = line.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+    if (!match) continue;
+    const key = match[1].trim();
+    let val = match[2].trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    map[key] = val;
+  }
+  return map;
+}
+
+export function normalizeRepoSlug(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "*" || trimmed.toLowerCase() === "global") return "";
+  const cleaned = trimmed
+    .replace(/^https?:\/\/(?:[^@/\s]+@)?[^/\s]+\//i, "")
+    .replace(/^git@[^:\s]+:/i, "")
+    .replace(/^ssh:\/\/(?:[^@/\s]+@)?[^/\s]+\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/^\/+|\/+$/g, "");
+  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleaned) ? cleaned : "";
+}
+
+export function detectRepoSlug(workingDirectory) {
+  if (!workingDirectory || !fs.existsSync(workingDirectory)) return "";
+  try {
+    const remote = execFileSync("git", ["-C", workingDirectory, "config", "--get", "remote.origin.url"], {
+      encoding: "utf8",
+      timeout: 2000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return normalizeRepoSlug(remote);
+  } catch {
+    return "";
+  }
+}
+
+export function slugify(text, maxLen = 48) {
+  const base = String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (!base) return "item";
+  return base.slice(0, maxLen).replace(/-+$/g, "") || "item";
+}
+
+const NAMED_HTML_ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+export function decodeHtmlEntities(text) {
+  if (typeof text !== "string" || !text.includes("&")) return String(text || "");
+  return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (full, body) => {
+    if (body.startsWith("#x") || body.startsWith("#X")) {
+      const code = Number.parseInt(body.slice(2), 16);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    }
+    if (body.startsWith("#")) {
+      const code = Number.parseInt(body.slice(1), 10);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+    }
+    return NAMED_HTML_ENTITIES[body] ?? full;
+  });
+}

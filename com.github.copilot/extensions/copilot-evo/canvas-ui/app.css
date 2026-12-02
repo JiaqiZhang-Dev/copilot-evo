@@ -2021,3 +2021,128 @@ body {
   color: var(--muted);
   font-size: 11.5px;
 }
+
+.memory-settings-link {
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.memory-settings-link:hover {
+  text-decoration: underline;
+}
+
+.memory-caveat {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.memory-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.memory-row {
+  padding: 10px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  border-bottom: 1px solid rgba(127, 138, 158, 0.12);
+  transition: background 0.12s ease;
+}
+
+.memory-row:last-child {
+  border-bottom: none;
+}
+
+.memory-row:hover {
+  background: var(--bg-subtle);
+}
+
+.memory-row.selected {
+  background: var(--accent-muted);
+}
+
+.memory-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.memory-row-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.memory-row-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.memory-votes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.vote-up {
+  color: #1a7f37;
+}
+
+.vote-down {
+  color: var(--danger);
+}
+
+.memory-row-fact {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.memory-detail-fact {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.memory-detail-text {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.memory-detail-citations {
+  margin: 4px 0 0;
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 11.5px;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.memory-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.memory-meta-val {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text);
+}

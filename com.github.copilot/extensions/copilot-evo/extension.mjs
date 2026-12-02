@@ -1101,7 +1101,7 @@ const session = await joinSession({
       inputSchema: {
         type: "object",
         properties: {
-          tab: { type: "string", enum: ["assets", "local", "relationships", "events"] },
+          tab: { type: "string", enum: ["memories", "assets", "local", "relationships", "events"] },
           filter: { type: "string", enum: ["all", "team", "local", "starter"] },
           assetId: { type: "string" },
         },

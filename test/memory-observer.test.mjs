@@ -1,0 +1,493 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  COPILOT_MEMORY_SETTINGS_URL,
+  createTurnMemoryTracker,
+  findObservedMemoryById,
+  makeObservedMemoryId,
+  observeCopilotMemories,
+  parseMemoriesXmlBlock,
+  parseSessionEventsFile,
+} from "../com.github.copilot/extensions/copilot-evo/memory-observer.mjs";
+
+function makeTempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-memory-observer-"));
+}
+
+function writeSessionFixture(sessionStateDir, sessionId, { workspaceYaml = "", events = [], mtimeMs } = {}) {
+  const dir = path.join(sessionStateDir, sessionId);
+  fs.mkdirSync(dir, { recursive: true });
+  if (workspaceYaml) {
+    fs.writeFileSync(path.join(dir, "workspace.yaml"), workspaceYaml, "utf8");
+  }
+  const eventsPath = path.join(dir, "events.jsonl");
+  const lines = events.map((ev) => (typeof ev === "string" ? ev : JSON.stringify(ev)));
+  fs.writeFileSync(eventsPath, `${lines.join("\n")}\n`, "utf8");
+  if (mtimeMs) {
+    const dt = new Date(mtimeMs);
+    fs.utimesSync(eventsPath, dt, dt);
+  }
+  return eventsPath;
+}
+
+test("parseMemoriesXmlBlock extracts user and repository memories and decodes HTML entities", () => {
+  const systemContent = [
+    "System preface",
+    "<memories>",
+    "Recent memories from earlier interactions appear below.",
+    "",
+    "## User memories for @octocat",
+    "",
+    "**markdown formatting**",
+    "- Fact: Keep paragraphs on single lines without &#96;hard wraps&#96; &amp; preserve links.",
+    '- Citations: User input: "don&apos;t wrap lines"',
+    "",
+    "## Repository memories for `octo-org/demo-repo`",
+    "",
+    "**lockfiles**",
+    "- Fact: Keep &#96;resolved&#96; URLs on registry.npmjs.org.",
+    "- Citations: package-lock.json:12-20",
+    "</memories>",
+  ].join("\n");
+
+  const parsed = parseMemoriesXmlBlock(systemContent, {
+    observedAt: "2026-11-10T10:00:00.000Z",
+    sessionId: "sess-1",
+  });
+
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].scope, "user");
+  assert.equal(parsed[0].repository, null);
+  assert.equal(parsed[0].userHandle, "@octocat");
+  assert.equal(parsed[0].subject, "markdown formatting");
+  assert.equal(parsed[0].fact, "Keep paragraphs on single lines without `hard wraps` & preserve links.");
+  assert.equal(parsed[0].citations, 'User input: "don\'t wrap lines"');
+
+  assert.equal(parsed[1].scope, "repository");
+  assert.equal(parsed[1].repository, "octo-org/demo-repo");
+  assert.equal(parsed[1].subject, "lockfiles");
+  assert.equal(parsed[1].fact, "Keep `resolved` URLs on registry.npmjs.org.");
+  assert.equal(parsed[1].citations, "package-lock.json:12-20");
+  assert.equal(parsed[1].source, "snapshot");
+});
+
+test("parseSessionEventsFile includes only confirmed store_memory saves and ignores failures", () => {
+  const root = makeTempDir();
+  try {
+    const eventsPath = writeSessionFixture(root, "sess-store", {
+      events: [
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-10T12:00:00.000Z",
+          data: {
+            toolCallId: "call_ok",
+            toolName: "store_memory",
+            arguments: {
+              scope: "repository",
+              subject: "build script",
+              fact: "Run npm test before opening a PR.",
+              reason: "CI checks fail without local test verification.",
+              citations: "package.json:10-14",
+            },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-10T12:00:02.000Z",
+          data: {
+            toolCallId: "call_ok",
+            success: true,
+            result: { content: "Memory stored successfully." },
+          },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-10T12:01:00.000Z",
+          data: {
+            toolCallId: "call_failed",
+            toolName: "store_memory",
+            arguments: {
+              scope: "user",
+              subject: "rejected",
+              fact: "User denied this memory save.",
+              reason: "Should not appear.",
+              citations: 'User input: "no"',
+            },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-10T12:01:01.000Z",
+          data: {
+            toolCallId: "call_failed",
+            success: false,
+            error: "User rejected tool call",
+          },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-10T12:02:00.000Z",
+          data: {
+            toolCallId: "call_incomplete",
+            toolName: "store_memory",
+            arguments: {
+              scope: "user",
+              subject: "aborted",
+              fact: "Never completed.",
+            },
+          },
+        },
+      ],
+    });
+
+    const { entries, parseWarnings } = parseSessionEventsFile(eventsPath, {
+      sessionId: "sess-store",
+      workspaceRepository: "octo-org/service",
+    });
+
+    assert.equal(parseWarnings, 0);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].scope, "repository");
+    assert.equal(entries[0].repository, "octo-org/service");
+    assert.equal(entries[0].subject, "build script");
+    assert.equal(entries[0].reason, "CI checks fail without local test verification.");
+    assert.equal(entries[0].source, "store_memory");
+    assert.equal(entries[0].observedAt, "2026-11-10T12:00:02.000Z");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("observeCopilotMemories deduplicates across sessions, merges metadata, and filters by scope/repo/query", () => {
+  const root = makeTempDir();
+  try {
+    writeSessionFixture(root, "sess-older", {
+      workspaceYaml: "id: sess-older\nrepository: octo-org/alpha\n",
+      mtimeMs: Date.parse("2026-11-08T10:00:00.000Z"),
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-11-08T10:00:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## User memories for @dev",
+              "",
+              "**testing**",
+              "- Fact: Run focused unit tests first.",
+              '- Citations: User input: "focused tests"',
+              "",
+              "## Repository memories for `octo-org/alpha`",
+              "",
+              "**migrations**",
+              "- Fact: Run DB migrations before integration tests.",
+              "- Citations: Makefile:12",
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+      ],
+    });
+
+    writeSessionFixture(root, "sess-newer", {
+      workspaceYaml: "id: sess-newer\nrepository: octo-org/beta\n",
+      mtimeMs: Date.parse("2026-11-12T15:00:00.000Z"),
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-11-12T15:00:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## User memories for @dev",
+              "",
+              "**testing**",
+              "- Fact: Run focused unit tests first.",
+              '- Citations: User input: "focused tests"',
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-12T15:05:00.000Z",
+          data: {
+            toolCallId: "c1",
+            toolName: "store_memory",
+            arguments: {
+              scope: "repository",
+              subject: "env vars",
+              fact: "Set BETA_MODE=1 for local dev.",
+              reason: "Avoids hitting staging endpoints.",
+              citations: "src/config.ts:4",
+            },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-12T15:05:01.000Z",
+          data: { toolCallId: "c1", success: true },
+        },
+      ],
+    });
+
+    const all = observeCopilotMemories({ sessionStateDir: root });
+    assert.equal(all.ok, true);
+    assert.equal(all.settingsUrl, COPILOT_MEMORY_SETTINGS_URL);
+    assert.equal(all.sessionsScanned, 2);
+    assert.equal(all.sessionsWithMemories, 2);
+    assert.equal(all.counts.total, 3);
+    assert.equal(all.counts.user, 1);
+    assert.equal(all.counts.repository, 2);
+    assert.deepEqual(all.repositories, ["octo-org/alpha", "octo-org/beta"]);
+
+    const userMem = all.memories.find((m) => m.scope === "user");
+    assert.equal(userMem.seenCount, 2);
+    assert.equal(userMem.firstSeenAt, "2026-11-08T10:00:00.000Z");
+    assert.equal(userMem.lastSeenAt, "2026-11-12T15:00:00.000Z");
+    assert.equal(
+      userMem.id,
+      makeObservedMemoryId({ scope: "user", fact: "Run focused unit tests first." })
+    );
+
+    const betaOnly = observeCopilotMemories({ sessionStateDir: root, repository: "octo-org/beta" });
+    assert.equal(betaOnly.counts.total, 1);
+    assert.equal(betaOnly.memories[0].subject, "env vars");
+
+    const betaPlusUser = observeCopilotMemories({
+      sessionStateDir: root,
+      repository: "octo-org/beta",
+      includeUserWithRepo: true,
+    });
+    assert.equal(betaPlusUser.counts.total, 2);
+
+    const search = observeCopilotMemories({ sessionStateDir: root, query: "migrations" });
+    assert.equal(search.counts.total, 1);
+    assert.equal(search.memories[0].repository, "octo-org/alpha");
+
+    const found = findObservedMemoryById(userMem.id, { sessionStateDir: root });
+    assert.ok(found);
+    assert.equal(found.fact, userMem.fact);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("observeCopilotMemories degrades gracefully on missing directories and malformed JSONL lines", () => {
+  const root = makeTempDir();
+  try {
+    const missing = observeCopilotMemories({ sessionStateDir: path.join(root, "does-not-exist") });
+    assert.equal(missing.ok, true);
+    assert.equal(missing.counts.total, 0);
+
+    writeSessionFixture(root, "sess-corrupt", {
+      events: [
+        '{"type":"system.message","data":{"content":"<memories>not closed properly',
+        'not json at all but mentions <memories>',
+        {
+          type: "system.message",
+          timestamp: "2026-11-12T00:00:00.000Z",
+          data: {
+            content: "<memories>\n## User memories for @dev\n\n**valid**\n- Fact: Still parsed cleanly.\n</memories>",
+          },
+        },
+      ],
+    });
+
+    const result = observeCopilotMemories({ sessionStateDir: root });
+    assert.equal(result.ok, true);
+    assert.equal(result.parseWarnings, 2);
+    assert.equal(result.counts.total, 1);
+    assert.equal(result.memories[0].fact, "Still parsed cleanly.");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("createTurnMemoryTracker groups confirmed saves into one end-of-turn cue and deduplicates within turn", () => {
+  const tracker = createTurnMemoryTracker();
+  assert.equal(tracker.flushTurnSaves(), null);
+
+  tracker.recordConfirmedSave({
+    scope: "user",
+    subject: "style",
+    fact: "Keep code comments short.",
+  });
+  // Duplicate within same turn is ignored.
+  tracker.recordConfirmedSave({
+    scope: "user",
+    subject: "style",
+    fact: "  Keep code comments short.  ",
+  });
+  assert.equal(tracker.getPendingCount(), 1);
+
+  const firstFlush = tracker.flushTurnSaves();
+  assert.equal(firstFlush.count, 1);
+  assert.equal(firstFlush.summaryText, "Copilot saved 1 memory · Review");
+  assert.equal(tracker.getPendingCount(), 0);
+
+  tracker.recordConfirmedSave({ scope: "user", subject: "a", fact: "First fact." });
+  tracker.recordConfirmedSave({
+    scope: "repository",
+    repository: "octo/repo",
+    subject: "b",
+    fact: "Second fact.",
+  });
+  const secondFlush = tracker.flushTurnSaves();
+  assert.equal(secondFlush.count, 2);
+  assert.equal(secondFlush.summaryText, "Copilot saved 2 memories · Review");
+});
+
+test("observeCopilotMemories updates cached session entries when events.jsonl grows", () => {
+  const root = makeTempDir();
+  try {
+    const eventsPath = writeSessionFixture(root, "sess-grow", {
+      workspaceYaml: "id: sess-grow\nrepository: octo-org/live\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-11-12T10:00:00.000Z",
+          data: {
+            content: "<memories>\n## User memories for @dev\n\n**initial**\n- Fact: Initial fact.\n</memories>",
+          },
+        },
+      ],
+    });
+
+    const first = observeCopilotMemories({ sessionStateDir: root });
+    assert.equal(first.counts.total, 1);
+
+    const appended = [
+      JSON.stringify({
+        type: "tool.execution_start",
+        timestamp: "2026-11-12T10:05:00.000Z",
+        data: {
+          toolCallId: "call_new",
+          toolName: "store_memory",
+          arguments: {
+            scope: "repository",
+            subject: "follow-up",
+            fact: "Appended live memory.",
+            reason: "Added mid-session.",
+            citations: "README.md:1",
+          },
+        },
+      }),
+      JSON.stringify({
+        type: "tool.execution_complete",
+        timestamp: "2026-11-12T10:05:01.000Z",
+        data: { toolCallId: "call_new", success: true },
+      }),
+    ].join("\n");
+    fs.appendFileSync(eventsPath, `${appended}\n`, "utf8");
+
+    const second = observeCopilotMemories({ sessionStateDir: root });
+    assert.equal(second.counts.total, 2);
+    assert.ok(second.memories.some((m) => m.fact === "Appended live memory." && m.repository === "octo-org/live"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("observeCopilotMemories aggregates confirmed vote_memory upvotes and downvotes while ignoring failed votes", () => {
+  const root = makeTempDir();
+  try {
+    writeSessionFixture(root, "sess-votes", {
+      workspaceYaml: "id: sess-votes\nrepository: octo-org/app\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-11-15T09:00:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## User memories for @dev",
+              "",
+              "**comments**",
+              "- Fact: Keep comments short.",
+              "",
+              "## Repository memories for `octo-org/app`",
+              "",
+              "**build**",
+              "- Fact: Run npm run check before merge.",
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-15T09:05:00.000Z",
+          data: {
+            toolCallId: "v1",
+            toolName: "vote_memory",
+            arguments: { scope: "repository", fact: "Run npm run check before merge.", direction: "upvote" },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-15T09:05:01.000Z",
+          data: { toolCallId: "v1", success: true },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-15T09:06:00.000Z",
+          data: {
+            toolCallId: "v2",
+            toolName: "vote_memory",
+            arguments: { fact: "Run npm run check before merge.", direction: "upvote" },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-15T09:06:01.000Z",
+          data: { toolCallId: "v2", success: true },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-15T09:07:00.000Z",
+          data: {
+            toolCallId: "v3",
+            toolName: "vote_memory",
+            arguments: { scope: "user", fact: "Keep comments short.", direction: "downvote" },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-15T09:07:01.000Z",
+          data: { toolCallId: "v3", success: true },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-15T09:08:00.000Z",
+          data: {
+            toolCallId: "v_fail",
+            toolName: "vote_memory",
+            arguments: { scope: "user", fact: "Keep comments short.", direction: "upvote" },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-15T09:08:01.000Z",
+          data: { toolCallId: "v_fail", success: false },
+        },
+      ],
+    });
+
+    const result = observeCopilotMemories({ sessionStateDir: root });
+    const repoMem = result.memories.find((m) => m.scope === "repository");
+    const userMem = result.memories.find((m) => m.scope === "user");
+
+    assert.equal(repoMem.observedUpvotes, 2);
+    assert.equal(repoMem.observedDownvotes, 0);
+    assert.equal(repoMem.lastVotedAt, "2026-11-15T09:06:01.000Z");
+
+    assert.equal(userMem.observedUpvotes, 0);
+    assert.equal(userMem.observedDownvotes, 1);
+    assert.equal(userMem.lastVotedAt, "2026-11-15T09:07:01.000Z");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
