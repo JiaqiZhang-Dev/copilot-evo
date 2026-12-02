@@ -20,7 +20,7 @@
     scope: "all",
     repo: "all",
     signal: "all", // all | graduate | voted | downvoted | graduated
-    sort: "votes", // votes | graduation | newest | subject
+    sort: "score", // votes | graduation | newest | subject
     sharedKind: "all",
     artifactType: "all",
     search: "",
@@ -226,6 +226,47 @@
     );
   }
 
+  function computeMemoryScore(m) {
+    const up = Number(m.observedUpvotes) || 0;
+    const down = Number(m.observedDownvotes) || 0;
+    const reliability =
+      up + down === 0
+        ? 40
+        : Math.max(
+            0,
+            Math.min(100, Math.round(((up + 0.5) / (up + down + 1)) * 75 + Math.min(25, up * 2.5) - down * 12)),
+          );
+
+    const sessions = getSessionCount(m);
+    const recall = sessions > 0 ? Math.min(100, Math.round(Math.log2(sessions + 1) * 28)) : 10;
+
+    const factLen = String(m.fact || "").trim().length;
+    const hasSubject = String(m.subject || "").trim().length >= 3;
+    const hasEvidence =
+      (Array.isArray(m.citations) && m.citations.length > 0) || String(m.reason || "").trim().length >= 10;
+    const clarity = Math.min(100, (factLen >= 25 ? 50 : 25) + (hasSubject ? 20 : 0) + (hasEvidence ? 30 : 0));
+
+    const ts = m.lastSeenAt || m.firstSeenAt;
+    let freshness = 50;
+    if (ts) {
+      const ageDays = Math.max(0, (Date.now() - new Date(ts).getTime()) / 86400000);
+      if (Number.isFinite(ageDays)) {
+        freshness = ageDays <= 3 ? 100 : ageDays <= 7 ? 85 : ageDays <= 14 ? 70 : ageDays <= 30 ? 55 : 40;
+      }
+    }
+
+    const total = Number((reliability * 0.45 + recall * 0.25 + clarity * 0.15 + freshness * 0.15).toFixed(1));
+    const tooltip = [
+      `Score ${total.toFixed(1)}`,
+      `• Verification ${reliability} × 45% (${(reliability * 0.45).toFixed(1)})`,
+      `• Recall ${recall} × 25% (${(recall * 0.25).toFixed(1)})`,
+      `• Clarity ${clarity} × 15% (${(clarity * 0.15).toFixed(1)})`,
+      `• Freshness ${freshness} × 15% (${(freshness * 0.15).toFixed(1)})`,
+    ].join("\n");
+
+    return { total, text: total.toFixed(1), tooltip };
+  }
+
   function isGraduationProposal(memory) {
     return (memory.observedUpvotes || 0) >= 3 && (memory.observedDownvotes || 0) === 0 && !isMemoryGraduatedOrPending(memory);
   }
@@ -254,7 +295,15 @@
     });
 
     const sorted = [...filtered];
-    if (state.sort === "votes") {
+    if (state.sort === "score") {
+      sorted.sort((a, b) => {
+        const scoreDiff = computeMemoryScore(b).total - computeMemoryScore(a).total;
+        if (Math.abs(scoreDiff) > 0.05) return scoreDiff;
+        const upDiff = (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
+        if (upDiff !== 0) return upDiff;
+        return cmpText(a.subject, b.subject);
+      });
+    } else if (state.sort === "votes") {
       sorted.sort((a, b) => {
         const upDiff = (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
         if (upDiff !== 0) return upDiff;
@@ -542,15 +591,9 @@
               : "";
 
         const voteHtml = renderVoteBadge(m);
+        const score = computeMemoryScore(m);
         const sessCount = getSessionCount(m);
         const sessText = formatSessionCount(sessCount);
-        const rightTooltip = [
-          m.observedUpvotes ? `Verified ${m.observedUpvotes}× locally` : "",
-          m.observedDownvotes ? `Downvoted ${m.observedDownvotes}× locally` : "",
-          sessCount ? `Recalled in ${sessText}` : "",
-        ]
-          .filter(Boolean)
-          .join(" · ");
 
         const recordedTs = m.firstSeenAt || m.lastSeenAt;
         const relTime = formatRelativeTime(recordedTs);
@@ -558,6 +601,7 @@
         const footParts = [
           `<span class="exp-origin">${escapeHtml(originLabel)}</span>`,
           relTime ? `<span class="exp-time" title="Recorded ${escapeHtml(formatLocalTime(recordedTs))}">${escapeHtml(relTime)}</span>` : "",
+          sessText ? `<span class="exp-time" title="Recalled in ${escapeHtml(sessText)}">${escapeHtml(sessText)}</span>` : "",
         ].filter(Boolean);
         const footHtml = footParts.length
           ? `<div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>`
@@ -573,13 +617,13 @@
                   <span class="exp-title">${escapeHtml(m.subject)}</span>
                   ${gradPill}
                 </div>
-                <div class="mem-row-meta">
-                  ${voteHtml}
-                  ${sessText ? `<span class="seen-label" title="${escapeHtml(rightTooltip)}">${escapeHtml(sessText)}</span>` : ""}
-                </div>
               </div>
               <div class="exp-summary">${escapeHtml(m.fact)}</div>
               ${footHtml}
+            </div>
+            <div class="mem-row-metrics">
+              <span class="exp-score" title="${escapeHtml(score.tooltip)}">${escapeHtml(score.text)}</span>
+              ${voteHtml}
             </div>
           </div>
         `;
