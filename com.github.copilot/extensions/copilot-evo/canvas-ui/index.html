@@ -94,44 +94,44 @@
 
       <section class="toolbar" aria-label="Search and filters">
         <div class="search-row">
-          <input id="search-input" class="search" type="search" placeholder="Search observed memories…" aria-label="Filter items" />
           <div id="memories-scope-switch" class="kind-switch" role="group" aria-label="Memory scope">
-            <button class="seg active" type="button" data-scope="all">All</button>
-            <button class="seg" type="button" data-scope="user">User</button>
-            <button class="seg" type="button" data-scope="repository">Repo</button>
+            <button class="seg active" type="button" data-scope="all">All <span id="scope-count-all" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-scope="user">User <span id="scope-count-user" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-scope="repository">Repo <span id="scope-count-repo" class="seg-count">0</span></button>
           </div>
           <div id="shared-kind-switch" class="kind-switch hidden" role="group" aria-label="Shared guidance kind">
-            <button class="seg active" type="button" data-shared-kind="all">All</button>
-            <button class="seg" type="button" data-shared-kind="instruction">Instructions</button>
-            <button class="seg" type="button" data-shared-kind="skill">Skills</button>
+            <button class="seg active" type="button" data-shared-kind="all">All <span id="shared-count-all" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-shared-kind="instruction">Instructions <span id="shared-count-inst" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-shared-kind="skill">Skills <span id="shared-count-skill" class="seg-count">0</span></button>
           </div>
+          <input id="search-input" class="search" type="search" placeholder="Search subject, fact, or repo…" aria-label="Filter items" />
+          <select id="memories-sort" class="compact-select" aria-label="Sort observed memories">
+            <option value="votes">Most voted</option>
+            <option value="recent">Recently seen</option>
+            <option value="first">First seen</option>
+            <option value="subject">Subject A–Z</option>
+          </select>
         </div>
 
-        <div id="memories-filters" class="filters-bar">
-          <div class="filters-left">
-            <select id="repo-filter" class="compact-select" aria-label="Filter by repository">
+        <div id="memories-subbar" class="subbar">
+          <div id="memories-subbar-left" class="subbar-left"></div>
+          <div id="memories-subbar-right" class="subbar-right">
+            <select id="repo-filter" class="compact-select hidden" aria-label="Filter by repository">
               <option value="all">All repos</option>
             </select>
             <span id="memories-shown-count" class="shown-count"></span>
           </div>
-          <div class="filters-right">
-            <select id="memories-sort" class="compact-select" aria-label="Sort observed memories">
-              <option value="recent">Sort: Recent</option>
-              <option value="votes">Sort: Most voted</option>
-              <option value="subject">Sort: Subject</option>
-            </select>
-          </div>
         </div>
 
-        <div id="shared-filters" class="filters-bar hidden">
-          <div class="filters-left">
-            <button class="chip active" type="button" data-artifact="all">All</button>
+        <div id="shared-filters" class="subbar hidden">
+          <div class="subbar-left">
+            <button class="chip active" type="button" data-artifact="all">All types</button>
             <button class="chip" type="button" data-artifact="path-scoped-instruction">Path</button>
             <button class="chip" type="button" data-artifact="always-on-instruction">Always-on</button>
             <button class="chip" type="button" data-artifact="cross-repo-skill">Cross-repo skill</button>
             <button class="chip" type="button" data-artifact="repo-targeted-skill">Repo skill</button>
           </div>
-          <div class="filters-right">
+          <div class="subbar-right">
             <span id="shared-shown-count" class="shown-count"></span>
           </div>
         </div>

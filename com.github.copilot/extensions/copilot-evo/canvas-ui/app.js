@@ -7,13 +7,11 @@
   };
 
   const ARTIFACT_SHORT = {
-    "path-scoped-instruction": { label: "PATH", cls: "is-path" },
-    "always-on-instruction": { label: "ALWAYS", cls: "is-always" },
-    "cross-repo-skill": { label: "SKILL", cls: "is-skill" },
-    "repo-targeted-skill": { label: "REPO SKILL", cls: "is-repo-skill" },
+    "path-scoped-instruction": { label: "Path", cls: "is-path" },
+    "always-on-instruction": { label: "Always-on", cls: "is-always" },
+    "cross-repo-skill": { label: "Skill", cls: "is-skill" },
+    "repo-targeted-skill": { label: "Repo skill", cls: "is-repo-skill" },
   };
-
-  const SHARE_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 10.5V2.8m0 0L5.2 5.6M8 2.8l2.8 2.8M3 10.2v2a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
   let canvasToken = "";
   let snapshot = null;
@@ -21,7 +19,8 @@
     tab: "memories",
     scope: "all",
     repo: "all",
-    sort: "recent",
+    signal: "all", // all | voted | downvoted | graduated
+    sort: "votes", // votes | recent | first | subject
     sharedKind: "all",
     artifactType: "all",
     search: "",
@@ -47,11 +46,27 @@
       .replace(/'/g, "&#39;");
   }
 
-  function formatCompactDate(iso) {
+  function shortRepoName(slug) {
+    if (!slug) return "";
+    const parts = String(slug).split("/");
+    return parts.length > 1 ? parts[parts.length - 1] : slug;
+  }
+
+  function formatLabeledDate(iso, verb = "Seen") {
     if (!iso) return "";
     const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return String(iso);
-    return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    if (Number.isNaN(date.getTime())) return `${verb} ${iso}`;
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const dateStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    const diffDays = Math.round((todayStart - dateStart) / 86400000);
+    if (diffDays === 0) return `${verb} today`;
+    if (diffDays === 1) return `${verb} yesterday`;
+    const opts =
+      date.getFullYear() === now.getFullYear()
+        ? { month: "short", day: "numeric" }
+        : { month: "short", day: "numeric", year: "numeric" };
+    return `${verb} ${date.toLocaleDateString(undefined, opts)}`;
   }
 
   function formatShortDate(iso) {
@@ -64,6 +79,29 @@
       hour: "2-digit",
       minute: "2-digit",
     });
+  }
+
+  function renderVoteBadge(memory) {
+    const up = memory.observedUpvotes || 0;
+    const down = memory.observedDownvotes || 0;
+    if (up === 0 && down === 0) return "";
+    const title = `${up} upvote${up === 1 ? "" : "s"}, ${down} downvote${down === 1 ? "" : "s"} observed in local sessions (excludes cloud/teammate votes)`;
+    if (up > 0 && down > 0) {
+      return `<span class="vote-badge is-mixed" title="${escapeHtml(title)}"><span class="vote-up">▲ ${up}</span><span class="vote-down">▼ ${down}</span></span>`;
+    }
+    if (up > 0) {
+      return `<span class="vote-badge is-up" title="${escapeHtml(title)}">▲ ${up}</span>`;
+    }
+    return `<span class="vote-badge is-down" title="${escapeHtml(title)}">▼ ${down}</span>`;
+  }
+
+  async function copyText(text, label = "Copied to clipboard.") {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(label);
+    } catch {
+      showToast("Copy unavailable in this browser context.", true);
+    }
   }
 
   function showToast(message, isError = false) {
@@ -122,12 +160,42 @@
     return data;
   }
 
-  function getFilteredMemories() {
+  function getRepoCounts(memories) {
+    const map = new Map();
+    for (const m of memories || []) {
+      if (m.scope === "repository" && m.repository) {
+        map.set(m.repository, (map.get(m.repository) || 0) + 1);
+      }
+    }
+    const currentRepo = snapshot?.currentRepo || "";
+    return [...map.entries()]
+      .sort((a, b) => {
+        if (currentRepo && a[0] === currentRepo) return -1;
+        if (currentRepo && b[0] === currentRepo) return 1;
+        if (b[1] !== a[1]) return b[1] - a[1];
+        return a[0].localeCompare(b[0]);
+      });
+  }
+
+  function getScopedMemoriesBase() {
     const list = snapshot?.observedMemories?.memories || [];
-    const q = state.search.trim().toLowerCase();
-    const filtered = list.filter((m) => {
+    return list.filter((m) => {
       if (state.scope !== "all" && m.scope !== state.scope) return false;
-      if (state.repo !== "all" && (m.repository || "") !== state.repo) return false;
+      if (state.scope !== "user" && state.repo !== "all" && (m.repository || "") !== state.repo) return false;
+      return true;
+    });
+  }
+
+  function getFilteredMemories() {
+    const base = getScopedMemoriesBase();
+    const q = state.search.trim().toLowerCase();
+    const filtered = base.filter((m) => {
+      if (state.signal === "voted" && !((m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0)) return false;
+      if (state.signal === "downvoted" && !(m.observedDownvotes > 0)) return false;
+      if (state.signal === "graduated") {
+        const grads = getGraduationsForMemory(m.id);
+        if (!grads.some((g) => g.status === "applied" || g.status === "merged" || g.status === "pending")) return false;
+      }
       if (!q) return true;
       const citeText = Array.isArray(m.citations) ? m.citations.join(" ") : String(m.citations || "");
       const hay = `${m.subject} ${m.fact} ${m.reason} ${m.repository || ""} ${citeText}`.toLowerCase();
@@ -140,8 +208,21 @@
         const netA = (a.observedUpvotes || 0) - (a.observedDownvotes || 0);
         const netB = (b.observedUpvotes || 0) - (b.observedDownvotes || 0);
         if (netB !== netA) return netB - netA;
+        const totA = (a.observedUpvotes || 0) + (a.observedDownvotes || 0);
+        const totB = (b.observedUpvotes || 0) + (b.observedDownvotes || 0);
+        if (totB !== totA) return totB - totA;
         return String(b.lastSeenAt || "").localeCompare(String(a.lastSeenAt || ""));
       });
+    } else if (state.sort === "recent") {
+      sorted.sort((a, b) => {
+        const cmp = String(b.lastSeenAt || "").localeCompare(String(a.lastSeenAt || ""));
+        if (cmp !== 0) return cmp;
+        const netA = (a.observedUpvotes || 0) - (a.observedDownvotes || 0);
+        const netB = (b.observedUpvotes || 0) - (b.observedDownvotes || 0);
+        return netB - netA;
+      });
+    } else if (state.sort === "first") {
+      sorted.sort((a, b) => String(b.firstSeenAt || "").localeCompare(String(a.firstSeenAt || "")));
     } else if (state.sort === "subject") {
       sorted.sort((a, b) => String(a.subject || "").localeCompare(String(b.subject || "")));
     }
@@ -169,6 +250,105 @@
     return (snapshot?.graduations || []).filter((g) => g.sourceId === relativePath);
   }
 
+  function renderMemoriesSubbar() {
+    const left = $("memories-subbar-left");
+    const repoSelect = $("repo-filter");
+    const allMemories = snapshot?.observedMemories?.memories || [];
+    const repoEntries = getRepoCounts(allMemories);
+    const currentRepo = snapshot?.currentRepo || "";
+
+    // Keep dropdown options synced with live counts.
+    repoSelect.innerHTML = `<option value="all">All repos (${repoEntries.length})</option>${repoEntries
+      .map(([repo, count]) => `<option value="${escapeHtml(repo)}">${escapeHtml(shortRepoName(repo))} (${count})</option>`)
+      .join("")}`;
+    const validRepo = repoEntries.some(([r]) => r === state.repo);
+    if (!validRepo) state.repo = "all";
+    repoSelect.value = state.repo;
+    repoSelect.classList.toggle("is-filtered", state.repo !== "all");
+
+    const base = getScopedMemoriesBase();
+    const votedCount = base.filter((m) => (m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0).length;
+    const downvotedCount = base.filter((m) => (m.observedDownvotes || 0) > 0).length;
+    const gradCount = base.filter((m) =>
+      getGraduationsForMemory(m.id).some((g) => g.status === "applied" || g.status === "merged" || g.status === "pending")
+    ).length;
+
+    // Reset stale signal filter if no items exist for it.
+    if (state.signal === "downvoted" && downvotedCount === 0) state.signal = "all";
+    if (state.signal === "graduated" && gradCount === 0) state.signal = "all";
+
+    const buildSignalChips = (includeAllChip) => {
+      const chips = [];
+      if (includeAllChip) {
+        chips.push(
+          `<button class="chip${state.signal === "all" ? " active" : ""}" type="button" data-signal="all">All</button>`
+        );
+      }
+      if (votedCount > 0 || state.signal === "voted") {
+        chips.push(
+          `<button class="chip${state.signal === "voted" ? " active" : ""}" type="button" data-signal="voted" title="Show memories with locally observed upvotes or downvotes">▲ Voted <span class="chip-count">${votedCount}</span></button>`
+        );
+      }
+      if (downvotedCount > 0) {
+        chips.push(
+          `<button class="chip${state.signal === "downvoted" ? " active" : ""}" type="button" data-signal="downvoted" title="Show memories downvoted locally (candidates to review or delete on GitHub)">▼ Downvoted <span class="chip-count">${downvotedCount}</span></button>`
+        );
+      }
+      if (gradCount > 0) {
+        chips.push(
+          `<button class="chip${state.signal === "graduated" ? " active" : ""}" type="button" data-signal="graduated">Graduated <span class="chip-count">${gradCount}</span></button>`
+        );
+      }
+      return chips.join("");
+    };
+
+    if (state.scope === "user") {
+      repoSelect.classList.add("hidden");
+      left.innerHTML = `${buildSignalChips(true)}<span class="chip-sep" aria-hidden="true"></span><span class="subbar-hint">Personal cross-repo rules · click to graduate to ~/.copilot/ or share</span>`;
+    } else if (state.scope === "repository") {
+      const useRepoPills = repoEntries.length > 0 && repoEntries.length <= 8;
+      repoSelect.classList.toggle("hidden", useRepoPills || repoEntries.length === 0);
+      if (useRepoPills) {
+        const repoTotal = repoEntries.reduce((sum, [, c]) => sum + c, 0);
+        const repoPills = [
+          `<button class="chip${state.repo === "all" ? " active" : ""}" type="button" data-repo-pill="all">All repos <span class="chip-count">${repoTotal}</span></button>`,
+          ...repoEntries.map(([repo, count]) => {
+            const active = state.repo === repo ? " active" : "";
+            const isCurrent = currentRepo && repo === currentRepo;
+            const dot = isCurrent ? `<span class="chip-dot" title="Current workspace repository"></span>` : "";
+            return `<button class="chip${active}" type="button" data-repo-pill="${escapeHtml(repo)}" title="${escapeHtml(repo)}">${dot}${escapeHtml(shortRepoName(repo))} <span class="chip-count">${count}</span></button>`;
+          }),
+        ].join("");
+        const sig = buildSignalChips(false);
+        left.innerHTML = sig ? `${repoPills}<span class="chip-sep" aria-hidden="true"></span>${sig}` : repoPills;
+      } else {
+        left.innerHTML = buildSignalChips(true);
+      }
+    } else {
+      repoSelect.classList.toggle("hidden", repoEntries.length === 0);
+      left.innerHTML = buildSignalChips(true);
+    }
+
+    left.querySelectorAll("[data-signal]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = btn.dataset.signal;
+        if (state.scope === "repository" && val !== "all" && state.signal === val) {
+          state.signal = "all";
+        } else {
+          state.signal = val;
+        }
+        render();
+      });
+    });
+
+    left.querySelectorAll("[data-repo-pill]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.repo = btn.dataset.repoPill;
+        render();
+      });
+    });
+  }
+
   function renderHeader() {
     if (!snapshot) return;
     const { counts, shared, currentRepo } = snapshot;
@@ -188,6 +368,16 @@
     $("count-shared").textContent = String(counts.shared);
     $("conflict-dot").classList.toggle("hidden", !(counts.conflicts > 0));
 
+    // Scope & shared kind counts on the left segmented switches.
+    $("scope-count-all").textContent = String(counts.memories || 0);
+    $("scope-count-user").textContent = String(counts.userMemories || 0);
+    $("scope-count-repo").textContent = String(counts.repositoryMemories || 0);
+
+    const sharedItems = snapshot.shared?.items || [];
+    $("shared-count-all").textContent = String(sharedItems.length);
+    $("shared-count-inst").textContent = String(sharedItems.filter((i) => i.kind === "instruction").length);
+    $("shared-count-skill").textContent = String(sharedItems.filter((i) => i.kind === "skill").length);
+
     $("btn-sync-now").classList.toggle("hidden", !shared.connected);
     $("shared-repo-label").textContent = shared.connected ? "Shared repo" : "Connect repo";
 
@@ -203,26 +393,15 @@
     $("tab-shared").setAttribute("aria-selected", String(state.tab === "shared"));
 
     $("memories-scope-switch").classList.toggle("hidden", state.tab !== "memories");
-    $("memories-filters").classList.toggle("hidden", state.tab !== "memories");
+    $("memories-sort").classList.toggle("hidden", state.tab !== "memories");
+    $("memories-subbar").classList.toggle("hidden", state.tab !== "memories");
     $("shared-kind-switch").classList.toggle("hidden", state.tab !== "shared");
     $("shared-filters").classList.toggle("hidden", state.tab !== "shared");
     $("search-input").placeholder =
-      state.tab === "memories" ? "Search observed memories by subject, fact, or repo…" : "Search shared instructions and skills…";
-
-    // Sync repo filter options.
-    const repoSelect = $("repo-filter");
-    const repos = snapshot.observedMemories?.repositories || [];
-    const currentValue = state.repo;
-    repoSelect.innerHTML = `<option value="all">All repos (${repos.length})</option>${repos
-      .map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`)
-      .join("")}`;
-    repoSelect.value = repos.includes(currentValue) ? currentValue : "all";
-    state.repo = repoSelect.value;
-    repoSelect.classList.toggle("is-filtered", state.repo !== "all");
+      state.tab === "memories" ? "Search subject, fact, or repo…" : "Search shared instructions and skills…";
 
     $("memories-sort").value = state.sort;
 
-    // Sync active controls.
     document.querySelectorAll("#memories-scope-switch .seg").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.scope === state.scope);
     });
@@ -232,6 +411,10 @@
     document.querySelectorAll("#shared-filters .chip").forEach((chip) => {
       chip.classList.toggle("active", chip.dataset.artifact === state.artifactType);
     });
+
+    if (state.tab === "memories") {
+      renderMemoriesSubbar();
+    }
   }
 
   function renderBanner() {
@@ -258,9 +441,9 @@
 
   function renderMemoriesList(items) {
     const container = $("item-list");
-    const total = snapshot?.counts?.memories || 0;
+    const scopedTotal = getScopedMemoriesBase().length;
     $("memories-shown-count").textContent =
-      items.length === total ? `${items.length} shown` : `${items.length} of ${total}`;
+      items.length === scopedTotal ? `${items.length}` : `${items.length} of ${scopedTotal}`;
 
     if (!items.length) {
       container.innerHTML = `
@@ -272,61 +455,62 @@
       return;
     }
 
-    const header = `
-      <div class="exp-header" role="row">
-        <span>Scope</span>
-        <span>Memory</span>
-        <span class="col-num">Votes</span>
-        <span class="col-action" title="Share sanitized copy to team">Share</span>
-      </div>
-    `;
+    const showUserBadge = state.scope === "all";
+    const showRepoBadge = state.scope === "all" || (state.scope === "repository" && state.repo === "all");
+    const dateField = state.sort === "first" ? "firstSeenAt" : "lastSeenAt";
+    const dateVerb = state.sort === "first" ? "First" : "Seen";
 
     const rows = items
       .map((m) => {
         const selected = m.id === state.selectedId ? " selected" : "";
         const isRepo = m.scope === "repository";
-        const kindBadge = isRepo
-          ? `<span class="row-kind is-repo">Repo</span>`
-          : `<span class="row-kind is-user">User</span>`;
-        const repoTag = m.repository
-          ? `<span class="exp-repo" title="${escapeHtml(m.repository)}">${escapeHtml(m.repository)}</span>`
-          : "";
+        let originBadge = "";
+        if (!isRepo && showUserBadge) {
+          originBadge = `<span class="row-kind is-user" title="User memory — applies across all repositories">User</span>`;
+        } else if (isRepo && showRepoBadge) {
+          const label = m.repository ? shortRepoName(m.repository) : "Repo";
+          originBadge = `<span class="row-kind is-repo" title="Repository memory · ${escapeHtml(m.repository || "unknown")}">${escapeHtml(label)}</span>`;
+        }
+
         const grads = getGraduationsForMemory(m.id);
         const gradPill = grads.some((g) => g.status === "merged" || g.status === "applied")
           ? `<span class="pill pill-green">Graduated</span>`
           : grads.some((g) => g.status === "pending")
             ? `<span class="pill pill-warn">PR pending</span>`
             : "";
-        const up = m.observedUpvotes || 0;
-        const down = m.observedDownvotes || 0;
-        const hasVotes = up > 0 || down > 0;
-        const votesText = hasVotes
-          ? `${up > 0 ? `+${up}` : ""}${up > 0 && down > 0 ? "/" : ""}${down > 0 ? `-${down}` : ""}`
-          : "—";
-        const dateText = formatCompactDate(m.lastSeenAt || m.firstSeenAt);
+
+        const voteHtml = renderVoteBadge(m);
+        const primaryDate = m[dateField] || m.lastSeenAt || m.firstSeenAt;
+        const dateText = formatLabeledDate(primaryDate, dateVerb);
+        const sessionsCount = Array.isArray(m.sessionIds) ? m.sessionIds.length : 0;
+        const dateTooltip = [
+          m.firstSeenAt ? `First seen ${formatShortDate(m.firstSeenAt)}` : "",
+          m.lastSeenAt ? `Last seen ${formatShortDate(m.lastSeenAt)}` : "",
+          sessionsCount ? `Observed in ${sessionsCount >= 10 ? "10+" : sessionsCount} local session${sessionsCount === 1 ? "" : "s"}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
 
         return `
-          <div class="exp-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(m.id)}">
-            ${kindBadge}
-            <div class="exp-main">
-              <div class="exp-title-line">
+          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(m.id)}">
+            <div class="mem-row-top">
+              <div class="mem-row-title-group">
+                ${originBadge}
                 <span class="exp-title">${escapeHtml(m.subject)}</span>
-                ${repoTag}
                 ${gradPill}
-                <span class="exp-date">${escapeHtml(dateText)}</span>
               </div>
-              <div class="exp-summary">${escapeHtml(m.fact)}</div>
+              <div class="mem-row-meta">
+                ${voteHtml}
+                ${dateText ? `<span class="seen-label" title="${escapeHtml(dateTooltip)}">${escapeHtml(dateText)}</span>` : ""}
+              </div>
             </div>
-            <span class="exp-votes${hasVotes ? "" : " is-zero"}" title="Locally observed vote_memory calls (+${up} / -${down})">${escapeHtml(votesText)}</span>
-            <div class="col-action">
-              <button class="row-share-icon" type="button" data-quick-share="${escapeHtml(m.id)}" title="Share sanitized copy to team">${SHARE_ICON_SVG}</button>
-            </div>
+            <div class="exp-summary">${escapeHtml(m.fact)}</div>
           </div>
         `;
       })
       .join("");
 
-    container.innerHTML = header + rows;
+    container.innerHTML = rows;
   }
 
   function renderMemoryDetail(memory) {
@@ -341,7 +525,9 @@
     const up = memory.observedUpvotes || 0;
     const down = memory.observedDownvotes || 0;
     const grads = getGraduationsForMemory(memory.id);
+    const isGraduated = grads.some((g) => g.status === "applied" || g.status === "merged" || g.status === "pending");
     const sharedConnected = Boolean(snapshot.shared?.connected);
+    const sessionsCount = Array.isArray(memory.sessionIds) ? memory.sessionIds.length : 0;
     const citationItems = Array.isArray(memory.citations)
       ? memory.citations.filter(Boolean)
       : String(memory.citations || "")
@@ -349,29 +535,53 @@
           .map((s) => s.trim())
           .filter(Boolean);
 
+    const voteBadge = renderVoteBadge(memory) || `<span class="pill" title="No local vote_memory calls observed yet">No local votes yet</span>`;
+
+    let calloutHtml = "";
+    if (down > 0) {
+      calloutHtml = `
+        <div class="insight-callout is-warn">
+          <span>Downvoted locally (▼ ${down}). If this memory is outdated or noisy, review or delete it in GitHub Memory Settings.</span>
+        </div>
+      `;
+    } else if (up >= 3 && !isGraduated) {
+      calloutHtml = isRepo
+        ? `<div class="insight-callout is-proven">
+             <span>Verified ${up}× locally — strong candidate to graduate into <strong>${escapeHtml(memory.repository || "this repository")}</strong> via a <code>.github/</code> PR so every contributor and cloud agent applies it deterministically.</span>
+           </div>`
+        : `<div class="insight-callout is-proven">
+             <span>Verified ${up}× locally — strong candidate to graduate to <code>~/.copilot/</code> so Copilot always follows it across repositories.</span>
+           </div>`;
+    }
+
     pane.innerHTML = `
       <div class="detail-top">
         <div>
           <h2>${escapeHtml(memory.subject)}</h2>
           <div class="detail-badges">
-            <span class="pill ${isRepo ? "pill-purple" : "pill-blue"}">${isRepo ? "Repository scope" : "User scope"}</span>
+            <span class="pill ${isRepo ? "pill-purple" : "pill-blue"}">${isRepo ? "Repository memory" : "User memory · all repos"}</span>
             ${memory.repository ? `<span class="pill">${escapeHtml(memory.repository)}</span>` : ""}
-            <span class="pill" title="Locally observed vote_memory calls">Local votes: +${up} / -${down}</span>
-            <span class="pill">Observed ${escapeHtml(formatShortDate(memory.lastSeenAt || memory.firstSeenAt))}</span>
+            ${voteBadge}
+            ${memory.firstSeenAt ? `<span class="pill" title="First observed in local session logs">First seen ${escapeHtml(formatShortDate(memory.firstSeenAt))}</span>` : ""}
+            ${memory.lastSeenAt ? `<span class="pill" title="Most recently observed in local session logs">Last seen ${escapeHtml(formatShortDate(memory.lastSeenAt))}</span>` : ""}
+            ${sessionsCount ? `<span class="pill">${sessionsCount >= 10 ? "10+" : sessionsCount} session${sessionsCount === 1 ? "" : "s"}</span>` : ""}
           </div>
         </div>
         <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
       </div>
 
+      ${calloutHtml}
+
       <div class="detail-actions">
-        <button id="btn-detail-share" class="btn btn-primary" type="button" title="${sharedConnected ? "Copy and sanitize to your team's private shared repo" : "Connect a shared repo first to publish"}">
-          Share with team
-        </button>
         ${
           isRepo
-            ? `<button id="btn-detail-grad-repo" class="btn" type="button">Graduate to repo PR</button>`
-            : `<button id="btn-detail-grad-user" class="btn" type="button">Graduate to ~/.copilot/</button>`
+            ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated session to open a .github/ PR in this repository">Graduate to repo PR</button>`
+            : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Write directly to ~/.copilot/ after duplicate and conflict checks">Graduate to ~/.copilot/</button>`
         }
+        <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Create a sanitized copy in your team's private shared repo" : "Connect a private shared repo first to publish"}">
+          Share with team
+        </button>
+        <button id="btn-detail-copy" class="btn btn-quiet" type="button" title="Copy fact to clipboard">Copy</button>
         <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">
           Manage / Delete on GitHub ↗
         </a>
@@ -388,7 +598,7 @@
 
       ${
         citationItems.length
-          ? `<div class="section-label">Citations</div>
+          ? `<div class="section-label">${isRepo ? "Code citations" : "Citations"}</div>
              <div class="detail-box"><ul class="citation-list">${citationItems.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>`
           : ""
       }
@@ -438,6 +648,10 @@
     $("btn-detail-share")?.addEventListener("click", () => openShareModal(memory));
     $("btn-detail-grad-user")?.addEventListener("click", () => openUserGradModal(memory));
     $("btn-detail-grad-repo")?.addEventListener("click", () => launchRepoGraduation("repository-memory", memory));
+    $("btn-detail-copy")?.addEventListener("click", () => {
+      const payload = isRepo && citationItems.length ? `${memory.fact}\n\nCitations:\n${citationItems.join("\n")}` : memory.fact;
+      copyText(payload, "Copied memory to clipboard.");
+    });
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
       btn.addEventListener("click", () => refreshPrStatus(btn.dataset.refreshPr));
     });
@@ -470,44 +684,38 @@
       container.innerHTML = `
         <div class="empty-state">
           <h3>No shared guidance items yet</h3>
-          <p>Switch to <strong>Memories</strong> and click the share icon on any memory to publish a sanitized instruction or skill.</p>
+          <p>Open any memory under <strong>Memories</strong> and click <strong>Share with team</strong> to publish a sanitized instruction or skill.</p>
         </div>
       `;
       return;
     }
 
-    const header = `
-      <div class="exp-header is-shared" role="row">
-        <span>Type</span>
-        <span>Shared guidance</span>
-        <span class="col-num">Target</span>
-      </div>
-    `;
-
     const rows = items
       .map((item) => {
         const selected = item.relativePath === state.selectedId ? " selected" : "";
-        const badge = ARTIFACT_SHORT[item.artifactType] || { label: "ITEM", cls: "is-path" };
+        const badge = ARTIFACT_SHORT[item.artifactType] || { label: "Item", cls: "is-path" };
         const target = item.targetRepo || item.applyTo || "Global";
         const conflictPill = item.conflict ? `<span class="pill pill-warn">Conflict</span>` : "";
         return `
-          <div class="exp-row is-shared${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.relativePath)}">
-            <span class="row-kind ${badge.cls}">${escapeHtml(badge.label)}</span>
-            <div class="exp-main">
-              <div class="exp-title-line">
+          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.relativePath)}">
+            <div class="mem-row-top">
+              <div class="mem-row-title-group">
+                <span class="row-kind ${badge.cls}">${escapeHtml(badge.label)}</span>
                 <span class="exp-title">${escapeHtml(item.title || item.relativePath)}</span>
                 <span class="exp-repo" title="${escapeHtml(item.relativePath)}">${escapeHtml(item.relativePath)}</span>
                 ${conflictPill}
               </div>
-              <div class="exp-summary">${escapeHtml(item.description || item.body || item.relativePath)}</div>
+              <div class="mem-row-meta">
+                <span class="exp-target" title="${escapeHtml(target)}">${escapeHtml(target)}</span>
+              </div>
             </div>
-            <span class="exp-target" title="${escapeHtml(target)}">${escapeHtml(target)}</span>
+            <div class="exp-summary">${escapeHtml(item.description || item.body || item.relativePath)}</div>
           </div>
         `;
       })
       .join("");
 
-    container.innerHTML = header + rows;
+    container.innerHTML = rows;
   }
 
   function renderSharedDetail(item) {
@@ -640,14 +848,6 @@
           e.preventDefault();
           toggleSelect();
         }
-      });
-    });
-
-    $("item-list").querySelectorAll("[data-quick-share]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const mem = currentItems.find((m) => m.id === btn.dataset.quickShare);
-        if (mem) openShareModal(mem);
       });
     });
   }
@@ -1098,12 +1298,17 @@
     document.querySelectorAll("#memories-scope-switch .seg").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.scope = btn.dataset.scope;
+        if (state.scope === "user") state.repo = "all";
+        state.selectedId = "";
         render();
       });
     });
 
     $("repo-filter").addEventListener("change", (e) => {
       state.repo = e.target.value;
+      if (state.repo !== "all" && state.scope === "user") {
+        state.scope = "repository";
+      }
       render();
     });
 
