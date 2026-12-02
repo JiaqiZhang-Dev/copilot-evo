@@ -171,7 +171,7 @@ function normalizeScopeArg(rawScope) {
 
 export function parseSessionEventsFile(
   eventsPath,
-  { sessionId = "", workspaceRepository = "", fallbackTimestamp = "" } = {}
+  { sessionId = "", sessionName = "", workspaceRepository = "", fallbackTimestamp = "" } = {}
 ) {
   const entries = [];
   const votes = [];
@@ -232,6 +232,8 @@ export function parseSessionEventsFile(
         if (item.scope === "repository" && item.repository) {
           lastSnapshotRepo = item.repository;
         }
+        item.sessionName = sessionName || "";
+        item.sessionRepository = normalizedWsRepo || item.repository || "";
         entries.push(item);
       }
       continue;
@@ -291,6 +293,8 @@ export function parseSessionEventsFile(
           source: "store_memory",
           observedAt: evTs || pending.timestamp || fallbackTimestamp || "",
           sessionId,
+          sessionName: sessionName || "",
+          sessionRepository: normalizedWsRepo || repository || "",
         });
         continue;
       }
@@ -320,8 +324,11 @@ export function parseSessionEventsFile(
           repository,
           fact,
           direction,
+          reason: decodeHtmlEntities(String(args.reason || "").trim()),
           observedAt: evTs || pending.timestamp || fallbackTimestamp || "",
           sessionId,
+          sessionName: sessionName || "",
+          sessionRepository: normalizedWsRepo || repository || "",
         });
       }
     }
@@ -344,6 +351,22 @@ function compareIsoTimestamps(a, b) {
 function mergeObservedEntries(rawEntries, rawVotes = []) {
   const byKey = new Map();
   const byFactKey = new Map();
+  const activityById = new Map();
+
+  const recordActivity = (memId, ev) => {
+    if (!activityById.has(memId)) {
+      activityById.set(memId, { recallsBySession: new Map(), events: [] });
+    }
+    const bucket = activityById.get(memId);
+    if (ev.type === "recalled" && ev.sessionId) {
+      const prev = bucket.recallsBySession.get(ev.sessionId);
+      if (!prev || compareIsoTimestamps(ev.ts, prev.ts) >= 0) {
+        bucket.recallsBySession.set(ev.sessionId, ev);
+      }
+      return;
+    }
+    bucket.events.push(ev);
+  };
 
   for (const item of rawEntries) {
     const scope = item.scope === "repository" ? "repository" : "user";
@@ -354,6 +377,14 @@ function mergeObservedEntries(rawEntries, rawVotes = []) {
     const key = `${scope}|${(repository || "").toLowerCase()}|${factKey}`;
     const existing = byKey.get(key);
     const ts = item.observedAt || "";
+    const activityType = item.source === "store_memory" ? "stored" : "recalled";
+    const activityEv = {
+      type: activityType,
+      ts,
+      sessionId: item.sessionId || "",
+      sessionName: item.sessionName || "",
+      repository: item.sessionRepository || repository || "",
+    };
 
     if (!existing) {
       const record = {
@@ -377,8 +408,11 @@ function mergeObservedEntries(rawEntries, rawVotes = []) {
       byKey.set(key, record);
       if (!byFactKey.has(factKey)) byFactKey.set(factKey, []);
       byFactKey.get(factKey).push(record);
+      recordActivity(record.id, activityEv);
       continue;
     }
+
+    recordActivity(existing.id, activityEv);
 
     existing.seenCount += 1;
     if (item.source && !existing.sources.includes(item.source)) {
@@ -441,9 +475,29 @@ function mergeObservedEntries(rawEntries, rawVotes = []) {
     if (vote.observedAt && compareIsoTimestamps(vote.observedAt, target.lastVotedAt) >= 0) {
       target.lastVotedAt = vote.observedAt;
     }
+    recordActivity(target.id, {
+      type: vote.direction === "upvote" ? "voted" : "downvoted",
+      ts: vote.observedAt || "",
+      sessionId: vote.sessionId || "",
+      sessionName: vote.sessionName || "",
+      repository: vote.sessionRepository || vote.repository || target.repository || "",
+      reason: vote.reason || "",
+    });
   }
 
-  return Array.from(byKey.values());
+  const results = Array.from(byKey.values());
+  for (const record of results) {
+    const bucket = activityById.get(record.id);
+    if (!bucket) {
+      record.recentActivity = [];
+      continue;
+    }
+    const combined = [...bucket.events, ...bucket.recallsBySession.values()];
+    combined.sort((a, b) => compareIsoTimestamps(b.ts, a.ts));
+    record.recentActivity = combined.slice(0, 12);
+  }
+
+  return results;
 }
 
 const sessionParseCache = new Map();
@@ -539,11 +593,13 @@ export function observeCopilotMemories({
     } else {
       let wsRepo = "";
       let wsCwd = "";
+      let wsName = "";
       if (fs.existsSync(session.wsPath)) {
         try {
           const ws = parseSimpleYamlMap(fs.readFileSync(session.wsPath, "utf8"));
           wsRepo = normalizeRepoSlug(ws.repository || "");
           wsCwd = ws.cwd || ws.git_root || "";
+          wsName = String(ws.name || ws.summary || "").trim();
         } catch {
           // Ignore unreadable workspace.yaml.
         }
@@ -551,6 +607,7 @@ export function observeCopilotMemories({
 
       const result = parseSessionEventsFile(session.eventsPath, {
         sessionId: session.id,
+        sessionName: wsName,
         workspaceRepository: wsRepo,
         fallbackTimestamp: new Date(session.mtimeMs).toISOString(),
       });
@@ -571,10 +628,16 @@ export function observeCopilotMemories({
             if (entry.scope === "repository" && !entry.repository) {
               entry.repository = detected;
             }
+            if (!entry.sessionRepository) {
+              entry.sessionRepository = detected;
+            }
           }
           for (const vote of result.votes) {
             if (vote.scope !== "user" && !vote.repository) {
               vote.repository = detected;
+            }
+            if (!vote.sessionRepository) {
+              vote.sessionRepository = detected;
             }
           }
         }

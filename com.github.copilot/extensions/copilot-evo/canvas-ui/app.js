@@ -747,11 +747,13 @@
       if (proposal) {
         calloutHtml = `
           <div class="grad-proposal-box is-ready">
-            <div class="grad-proposal-title">Graduation proposal · ${escapeHtml(targetHint)}</div>
+            <div class="grad-proposal-title">Ready to graduate → ${escapeHtml(targetHint)}</div>
             <div class="grad-checks">
-              ${checkItem(true, `Verified ${up}× locally (≥3)`)}
+              ${checkItem(true, `Score ${score.text}`)}
+              ${checkItem(true, `Voted ${up}/3`)}
               ${checkItem(true, "Zero downvotes")}
-              ${checkItem(true, isRepo ? `Repo PR (${memory.repository || "current repo"})` : "Direct write to ~/.copilot/")}
+              ${checkItem(true, `Target: ${targetHint}`)}
+              ${isRepo && memory.repository ? checkItem(true, `Repo: ${memory.repository}`) : ""}
             </div>
           </div>
         `;
@@ -801,47 +803,44 @@
           : ""
       }
 
-      ${
-        memory.lastSeenAt || memory.firstSeenAt || sessionsCount || up > 0 || down > 0
-          ? `<div class="section-label">Recall & activity</div>
-             <div class="detail-box is-structured">
-               <div class="usage-list">
-                 ${
-                   memory.lastSeenAt
-                     ? `<div class="usage-item">
-                          <span class="usage-label">Last recalled</span>
-                          <span class="usage-value" title="${escapeHtml(memory.lastSeenAt)}">${escapeHtml(formatLocalTime(memory.lastSeenAt))} · ${escapeHtml(formatRelativeTime(memory.lastSeenAt))}</span>
-                        </div>`
-                     : ""
-                 }
-                 ${
-                   memory.firstSeenAt
-                     ? `<div class="usage-item">
-                          <span class="usage-label">First recorded</span>
-                          <span class="usage-value" title="${escapeHtml(memory.firstSeenAt)}">${escapeHtml(formatLocalTime(memory.firstSeenAt))}</span>
-                        </div>`
-                     : ""
-                 }
-                 ${
-                   sessionsCount
-                     ? `<div class="usage-item">
-                          <span class="usage-label">Sessions</span>
-                          <span class="usage-value" title="${escapeHtml((memory.sessionIds || []).join(", "))}">${escapeHtml(formatSessionCount(sessionsCount))}</span>
-                        </div>`
-                     : ""
-                 }
-                 ${
-                   up > 0 || down > 0
-                     ? `<div class="usage-item">
-                          <span class="usage-label">Votes</span>
-                          <span class="usage-value">${up ? `${up} voted` : ""}${up && down ? " · " : ""}${down ? `${down} downvoted` : ""}</span>
-                        </div>`
-                     : ""
-                 }
-               </div>
-             </div>`
-          : ""
-      }
+      ${(() => {
+        const activity = Array.isArray(memory.recentActivity) ? memory.recentActivity : [];
+        const labelMap = {
+          recalled: { text: "Recalled", cls: "is-recalled" },
+          voted: { text: "Voted", cls: "is-voted" },
+          downvoted: { text: "Downvoted", cls: "is-downvoted" },
+          stored: { text: "Stored", cls: "" },
+        };
+        if (!activity.length) {
+          return `<div class="section-label">Recall & activity</div>
+                  <p class="empty-note">No detailed recall or vote events recorded yet.</p>`;
+        }
+        const rowsHtml = activity
+          .map((ev) => {
+            const meta = labelMap[ev.type] || { text: "Observed", cls: "" };
+            const sessionDisplay = ev.sessionName || (ev.sessionId ? `Session ${ev.sessionId.slice(0, 8)}` : "Session");
+            const repoBadge = ev.repository
+              ? `<span class="usage-repo">${escapeHtml(ev.repository)}</span>`
+              : "";
+            const reasonHtml = ev.reason
+              ? `<div class="usage-reason">${escapeHtml(ev.reason)}</div>`
+              : "";
+            return `<div class="usage-item">
+              <div class="usage-item-row">
+                <div class="usage-main">
+                  <span class="usage-action ${meta.cls}">${meta.text}</span>
+                  <span class="usage-where" title="${escapeHtml(ev.sessionId || "")}">${escapeHtml(sessionDisplay)}</span>
+                  ${repoBadge}
+                </div>
+                <span class="usage-value" title="${escapeHtml(ev.ts || "")}">${escapeHtml(formatLocalTime(ev.ts))}</span>
+              </div>
+              ${reasonHtml}
+            </div>`;
+          })
+          .join("");
+        return `<div class="section-label">Recall & activity (${activity.length})</div>
+                <div class="detail-box is-structured"><div class="usage-list">${rowsHtml}</div></div>`;
+      })()}
 
       ${
         grads.length
