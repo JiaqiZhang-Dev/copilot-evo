@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 
 export function getCopilotHome(overrideHome) {
   return overrideHome || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
@@ -101,5 +101,80 @@ export function decodeHtmlEntities(text) {
       return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
     }
     return NAMED_HTML_ENTITIES[body] ?? full;
+  });
+}
+
+export function parseFrontmatter(markdown) {
+  const raw = String(markdown || "");
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/);
+  if (!match) return { frontmatter: {}, body: raw, hasFrontmatter: false };
+  const frontmatter = {};
+  const lines = match[1].split(/\r?\n/);
+  let currentKey = "";
+  let blockLines = null;
+  const flushBlock = () => {
+    if (currentKey && blockLines) {
+      frontmatter[currentKey] = blockLines.join("\n").trim();
+    }
+    currentKey = "";
+    blockLines = null;
+  };
+  for (const line of lines) {
+    if (blockLines && (/^[ \t]+/.test(line) || line.trim() === "")) {
+      blockLines.push(line.replace(/^[ \t]{2}/, ""));
+      continue;
+    }
+    flushBlock();
+    const kv = line.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+    if (!kv) continue;
+    const key = kv[1].trim();
+    let val = kv[2].trim();
+    if (val === "|" || val === ">" || val === "|-" || val === ">-") {
+      currentKey = key;
+      blockLines = [];
+      continue;
+    }
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    frontmatter[key] = val;
+  }
+  flushBlock();
+  return { frontmatter, body: match[2], hasFrontmatter: true };
+}
+
+export function safeResolveInside(rootDir, relativePath) {
+  if (!rootDir || typeof relativePath !== "string" || !relativePath.trim()) return null;
+  const normalizedRel = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!normalizedRel || normalizedRel.split("/").some((seg) => !seg || seg === "." || seg === "..")) {
+    return null;
+  }
+  const absRoot = path.resolve(rootDir);
+  const absTarget = path.resolve(absRoot, normalizedRel);
+  const rel = path.relative(absRoot, absTarget);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  return absTarget;
+}
+
+export function runExecFile(cmd, args, { cwd, timeout = 30000, env } = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      cmd,
+      args,
+      {
+        cwd,
+        timeout,
+        windowsHide: true,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...(env || {}) },
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          const detail = String(stderr || "").trim() || err.message;
+          reject(new Error(detail));
+        } else {
+          resolve(String(stdout || "").trim());
+        }
+      }
+    );
   });
 }

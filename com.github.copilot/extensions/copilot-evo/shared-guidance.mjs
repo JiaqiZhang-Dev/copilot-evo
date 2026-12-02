@@ -1,0 +1,1289 @@
+import fs from "node:fs";
+import path from "node:path";
+import {
+  getCopilotHome,
+  getEvoHome,
+  normalizeRepoSlug,
+  parseFrontmatter,
+  readJsonSafe,
+  runExecFile,
+  safeResolveInside,
+  slugify,
+  writeJson,
+} from "./common.mjs";
+import { fullLeakCheck, normalizeEvidenceLink, redactString } from "./sanitize.mjs";
+
+export const ARTIFACT_TYPES = [
+  "path-scoped-instruction",
+  "always-on-instruction",
+  "cross-repo-skill",
+  "repo-targeted-skill",
+];
+
+const MANAGED_INSTRUCTIONS_SUBDIR = "evo-shared";
+const SKILL_DIR_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+const REPO_SLUG_IN_TEXT_RE = /\b([A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*)\b/g;
+
+function configPath(evoHome) {
+  return path.join(evoHome, "shared-config.json");
+}
+
+function manifestPath(evoHome) {
+  return path.join(evoHome, "shared-manifest.json");
+}
+
+export function getManagedInstructionsDir(copilotHome) {
+  return path.join(getCopilotHome(copilotHome), "instructions", MANAGED_INSTRUCTIONS_SUBDIR);
+}
+
+export function getManagedSkillsRoot(copilotHome) {
+  return path.join(getCopilotHome(copilotHome), "skills");
+}
+
+export function readSharedConfig(evoHome) {
+  const base = {
+    version: 1,
+    repo: "",
+    repoPath: "",
+    connectedAt: "",
+    lastSyncAt: "",
+    lastSyncCommit: "",
+    lastSyncError: "",
+  };
+  const loaded = readJsonSafe(configPath(evoHome), null);
+  return loaded && typeof loaded === "object" ? { ...base, ...loaded } : base;
+}
+
+function saveSharedConfig(evoHome, patch) {
+  const next = { ...readSharedConfig(evoHome), ...patch };
+  writeJson(configPath(evoHome), next);
+  return next;
+}
+
+export function readSharedManifest(evoHome) {
+  const base = {
+    version: 1,
+    repo: "",
+    managedInstructions: [],
+    managedSkills: [],
+    conflicts: [],
+    updatedAt: "",
+  };
+  const loaded = readJsonSafe(manifestPath(evoHome), null);
+  return loaded && typeof loaded === "object" ? { ...base, ...loaded } : base;
+}
+
+function saveSharedManifest(evoHome, data) {
+  const next = {
+    version: 1,
+    repo: data.repo || "",
+    managedInstructions: [...(data.managedInstructions || [])].sort(),
+    managedSkills: [...(data.managedSkills || [])].sort(),
+    conflicts: Array.isArray(data.conflicts) ? data.conflicts : [],
+    updatedAt: new Date().toISOString(),
+  };
+  writeJson(manifestPath(evoHome), next);
+  return next;
+}
+
+function slugToDirName(slugOrUrl) {
+  return (
+    String(slugOrUrl || "shared-repo")
+      .trim()
+      .replace(/[^a-zA-Z0-9._-]+/g, "--")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 80) || "shared-repo"
+  );
+}
+
+function isRemoteGitUrl(str) {
+  return /^(?:https?:\/\/|git@|ssh:\/\/|file:\/\/)/i.test(String(str || "").trim());
+}
+
+export function parseSharedRepoTarget(raw) {
+  const trimmed = String(raw || "").trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return null;
+  const ghUrlMatch = trimmed.match(
+    /^(?:https?:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?(?:\/.*)?$/i
+  );
+  if (ghUrlMatch) {
+    const slug = ghUrlMatch[1];
+    return { target: slug, cloneUrl: `https://github.com/${slug}.git`, slug, isSlug: true };
+  }
+  if (isRemoteGitUrl(trimmed) || fs.existsSync(trimmed)) {
+    const slug = isRemoteGitUrl(trimmed) ? normalizeRepoSlug(trimmed) : "";
+    return { target: trimmed, cloneUrl: trimmed, slug, isSlug: false };
+  }
+  const slug = normalizeRepoSlug(trimmed);
+  if (!slug) return null;
+  return { target: slug, cloneUrl: `https://github.com/${slug}.git`, slug, isSlug: true };
+}
+
+function runGit(repoPath, args, timeout = 30000) {
+  return runExecFile("git", ["-C", repoPath, ...args], { timeout });
+}
+
+async function hasGitHead(repoPath) {
+  try {
+    await runGit(repoPath, ["rev-parse", "--verify", "HEAD"], 5000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function hasOriginRemote(repoPath) {
+  try {
+    const url = await runGit(repoPath, ["remote", "get-url", "origin"], 5000);
+    return Boolean(url);
+  } catch {
+    return false;
+  }
+}
+
+async function getGitHeadSha(repoPath) {
+  try {
+    return await runGit(repoPath, ["rev-parse", "--short", "HEAD"], 5000);
+  } catch {
+    return "";
+  }
+}
+
+function isSymlinkSafe(targetPath) {
+  try {
+    return fs.lstatSync(targetPath).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function listInstructionRelPaths(instructionsRoot, relPrefix = "") {
+  if (!fs.existsSync(instructionsRoot)) return [];
+  const results = [];
+  let entries;
+  try {
+    entries = fs.readdirSync(instructionsRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+    const full = path.join(instructionsRoot, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listInstructionRelPaths(full, rel));
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".instructions.md")) {
+      results.push(rel);
+    }
+  }
+  return results.sort();
+}
+
+function listSkillDirNames(skillsRoot) {
+  if (!fs.existsSync(skillsRoot)) return [];
+  const dirs = [];
+  let entries;
+  try {
+    entries = fs.readdirSync(skillsRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+    if (!SKILL_DIR_RE.test(entry.name)) continue;
+    const skillMd = path.join(skillsRoot, entry.name, "SKILL.md");
+    if (fs.existsSync(skillMd) && !isSymlinkSafe(skillMd)) {
+      dirs.push(entry.name);
+    }
+  }
+  return dirs.sort();
+}
+
+function listAllRegularFiles(rootDir, relPrefix = "") {
+  if (!fs.existsSync(rootDir)) return [];
+  const out = [];
+  let entries;
+  try {
+    entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const entry of entries) {
+    if (entry.name === ".git" || entry.isSymbolicLink()) continue;
+    const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+    const full = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listAllRegularFiles(full, rel));
+    } else if (entry.isFile()) {
+      out.push(rel);
+    }
+  }
+  return out.sort();
+}
+
+function removeEmptyDirs(dirPath, stopAtRoot) {
+  if (!fs.existsSync(dirPath)) return;
+  let entries;
+  try {
+    entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory() && !entry.isSymbolicLink()) {
+      removeEmptyDirs(path.join(dirPath, entry.name), stopAtRoot);
+    }
+  }
+  if (path.resolve(dirPath) === path.resolve(stopAtRoot)) return;
+  try {
+    if (fs.readdirSync(dirPath).length === 0) fs.rmdirSync(dirPath);
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+function syncFileIfChanged(srcPath, dstPath) {
+  const srcBuf = fs.readFileSync(srcPath);
+  if (fs.existsSync(dstPath)) {
+    const dstBuf = fs.readFileSync(dstPath);
+    if (Buffer.compare(srcBuf, dstBuf) === 0) return "unchanged";
+    fs.writeFileSync(dstPath, srcBuf);
+    return "updated";
+  }
+  fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+  fs.writeFileSync(dstPath, srcBuf);
+  return "added";
+}
+
+function mirrorSkillDirectory(srcDir, dstDir) {
+  const existed = fs.existsSync(dstDir);
+  const srcFiles = listAllRegularFiles(srcDir);
+  const srcSet = new Set(srcFiles);
+  let changed = !existed;
+
+  fs.mkdirSync(dstDir, { recursive: true });
+  for (const rel of srcFiles) {
+    const srcFile = safeResolveInside(srcDir, rel);
+    const dstFile = safeResolveInside(dstDir, rel);
+    if (!srcFile || !dstFile) continue;
+    const status = syncFileIfChanged(srcFile, dstFile);
+    if (status !== "unchanged") changed = true;
+  }
+
+  for (const existingRel of listAllRegularFiles(dstDir)) {
+    if (srcSet.has(existingRel)) continue;
+    const stalePath = safeResolveInside(dstDir, existingRel);
+    if (stalePath && fs.existsSync(stalePath)) {
+      fs.rmSync(stalePath, { force: true });
+      changed = true;
+    }
+  }
+  removeEmptyDirs(dstDir, dstDir);
+
+  if (!existed) return "added";
+  return changed ? "updated" : "unchanged";
+}
+
+// Reconciles ONLY Evo-managed paths under ~/.copilot/instructions/evo-shared/ and manifest-tracked ~/.copilot/skills/<dir>/.
+export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, repo = "" }) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const managedInstrDir = getManagedInstructionsDir(resolvedCopilotHome);
+  const skillsRoot = getManagedSkillsRoot(resolvedCopilotHome);
+  const prevManifest = readSharedManifest(resolvedEvoHome);
+  const prevManagedSkills = new Set(prevManifest.managedSkills || []);
+
+  const stats = {
+    instructionsAdded: 0,
+    instructionsUpdated: 0,
+    instructionsRemoved: 0,
+    skillsAdded: 0,
+    skillsUpdated: 0,
+    skillsRemoved: 0,
+  };
+  const conflicts = [];
+
+  // 1. Reconcile instructions -> ~/.copilot/instructions/evo-shared/
+  const srcInstructionsRoot = path.join(repoPath, "instructions");
+  const remoteInstructions = listInstructionRelPaths(srcInstructionsRoot);
+  const remoteInstrSet = new Set(remoteInstructions);
+
+  if (remoteInstructions.length > 0) {
+    fs.mkdirSync(managedInstrDir, { recursive: true });
+  }
+  for (const rel of remoteInstructions) {
+    const srcFile = safeResolveInside(srcInstructionsRoot, rel);
+    const dstFile = safeResolveInside(managedInstrDir, rel);
+    if (!srcFile || !dstFile) continue;
+    const res = syncFileIfChanged(srcFile, dstFile);
+    if (res === "added") stats.instructionsAdded++;
+    else if (res === "updated") stats.instructionsUpdated++;
+  }
+  if (fs.existsSync(managedInstrDir)) {
+    for (const existingRel of listAllRegularFiles(managedInstrDir)) {
+      if (remoteInstrSet.has(existingRel)) continue;
+      const stale = safeResolveInside(managedInstrDir, existingRel);
+      if (stale && fs.existsSync(stale)) {
+        fs.rmSync(stale, { force: true });
+        stats.instructionsRemoved++;
+      }
+    }
+    removeEmptyDirs(managedInstrDir, managedInstrDir);
+  }
+
+  // 2. Reconcile skills -> ~/.copilot/skills/<dir>/ (never overwrite unmanaged user-authored skills)
+  const srcSkillsRoot = path.join(repoPath, "skills");
+  const remoteSkills = listSkillDirNames(srcSkillsRoot);
+  const remoteSkillSet = new Set(remoteSkills);
+  const nextManagedSkills = [];
+
+  for (const dirName of remoteSkills) {
+    const srcSkillDir = safeResolveInside(srcSkillsRoot, dirName);
+    const dstSkillDir = safeResolveInside(skillsRoot, dirName);
+    if (!srcSkillDir || !dstSkillDir) continue;
+
+    if (fs.existsSync(dstSkillDir) && !prevManagedSkills.has(dirName)) {
+      conflicts.push({
+        kind: "skill",
+        dirName,
+        relativePath: `skills/${dirName}/SKILL.md`,
+        localPath: dstSkillDir,
+        reason: "Skipped because a user-authored skill already exists at this path.",
+      });
+      continue;
+    }
+
+    const res = mirrorSkillDirectory(srcSkillDir, dstSkillDir);
+    if (res === "added") stats.skillsAdded++;
+    else if (res === "updated") stats.skillsUpdated++;
+    nextManagedSkills.push(dirName);
+  }
+
+  for (const oldDirName of prevManagedSkills) {
+    if (remoteSkillSet.has(oldDirName)) continue;
+    if (!SKILL_DIR_RE.test(oldDirName)) continue;
+    const staleDir = safeResolveInside(skillsRoot, oldDirName);
+    if (staleDir && fs.existsSync(staleDir) && !isSymlinkSafe(staleDir)) {
+      fs.rmSync(staleDir, { recursive: true, force: true });
+      stats.skillsRemoved++;
+    }
+  }
+
+  const manifest = saveSharedManifest(resolvedEvoHome, {
+    repo,
+    managedInstructions: remoteInstructions,
+    managedSkills: nextManagedSkills,
+    conflicts,
+  });
+
+  return { stats, conflicts, manifest };
+}
+
+export function validateSharedRelativePath(relativePath) {
+  const normalized = String(relativePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!normalized || normalized.split("/").some((s) => !s || s === "." || s === "..")) {
+    return { valid: false, error: "Invalid shared guidance path." };
+  }
+  if (normalized.startsWith("instructions/")) {
+    if (!normalized.toLowerCase().endsWith(".instructions.md")) {
+      return { valid: false, error: "Instruction files must live under instructions/ and end with .instructions.md." };
+    }
+    const sub = normalized.slice("instructions/".length);
+    if (!sub || sub.startsWith(".") || sub.includes("/.")) {
+      return { valid: false, error: "Invalid instruction file name." };
+    }
+    return { valid: true, kind: "instruction", normalized };
+  }
+  if (normalized.startsWith("skills/")) {
+    const parts = normalized.split("/");
+    const dirName = parts[1];
+    if (!dirName || !SKILL_DIR_RE.test(dirName)) {
+      return { valid: false, error: "Skill directory name must use letters, digits, hyphens, underscores, or dots." };
+    }
+    if (parts.length === 3 && parts[2] === "SKILL.md") {
+      return { valid: true, kind: "skill", skillDir: dirName, normalized };
+    }
+    if (parts.length === 4 && parts[2] === "references" && parts[3].toLowerCase().endsWith(".md") && !parts[3].startsWith(".")) {
+      return { valid: true, kind: "skill-reference", skillDir: dirName, normalized };
+    }
+    return {
+      valid: false,
+      error: "Skill files must be skills/<name>/SKILL.md or skills/<name>/references/<topic>.md.",
+    };
+  }
+  return {
+    valid: false,
+    error: "Shared guidance paths must be under instructions/*.instructions.md or skills/<name>/SKILL.md.",
+  };
+}
+
+function inferTargetRepoFromSkill(frontmatter, body) {
+  const explicit = normalizeRepoSlug(frontmatter.repository || frontmatter.repo || "");
+  if (explicit) return explicit;
+  const searchArea = `${frontmatter.description || ""}\n${String(body || "").slice(0, 600)}`;
+  REPO_SLUG_IN_TEXT_RE.lastIndex = 0;
+  let match;
+  while ((match = REPO_SLUG_IN_TEXT_RE.exec(searchArea)) !== null) {
+    const candidate = match[1];
+    if (/^(?:instructions|skills|references|github|copilot|docs|src|test)\//i.test(candidate)) continue;
+    const slug = normalizeRepoSlug(candidate);
+    if (slug) return slug;
+  }
+  return "";
+}
+
+function extractFirstHeading(body) {
+  const m = String(body || "").match(/^#\s+(.+)$/m);
+  return m ? m[1].trim() : "";
+}
+
+function humanizeSlug(name) {
+  return String(name || "")
+    .replace(/\.instructions\.md$/i, "")
+    .replace(/\.md$/i, "")
+    .replace(/[-_]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}
+
+export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactType = "all" } = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const config = readSharedConfig(resolvedEvoHome);
+  const manifest = readSharedManifest(resolvedEvoHome);
+  const managedInstrDir = getManagedInstructionsDir(resolvedCopilotHome);
+  const skillsRoot = getManagedSkillsRoot(resolvedCopilotHome);
+
+  if (!config.repo || !config.repoPath || !fs.existsSync(config.repoPath)) {
+    return {
+      connected: false,
+      config,
+      manifest,
+      items: [],
+      conflicts: manifest.conflicts || [],
+    };
+  }
+
+  const conflictByRel = new Map((manifest.conflicts || []).map((c) => [c.relativePath, c]));
+  const items = [];
+
+  // 1. Instructions
+  const instrRoot = path.join(config.repoPath, "instructions");
+  for (const rel of listInstructionRelPaths(instrRoot)) {
+    const fullPath = safeResolveInside(instrRoot, rel);
+    if (!fullPath) continue;
+    let content = "";
+    let mtimeIso = "";
+    try {
+      content = fs.readFileSync(fullPath, "utf8");
+      mtimeIso = fs.statSync(fullPath).mtime.toISOString();
+    } catch {
+      continue;
+    }
+    const { frontmatter, body } = parseFrontmatter(content);
+    const applyTo = String(frontmatter.applyTo || "").trim();
+    const isAlwaysOn = !applyTo || applyTo === "**" || applyTo === "**/*";
+    const relativePath = `instructions/${rel}`;
+    const localPath = path.join(managedInstrDir, ...rel.split("/"));
+    items.push({
+      id: relativePath,
+      kind: "instruction",
+      artifactType: isAlwaysOn ? "always-on-instruction" : "path-scoped-instruction",
+      title: frontmatter.name || extractFirstHeading(body) || humanizeSlug(path.basename(rel)),
+      description: frontmatter.description || "",
+      applyTo: applyTo || "**",
+      targetRepo: "",
+      relativePath,
+      localPath,
+      synced: fs.existsSync(localPath),
+      conflict: "",
+      references: [],
+      content,
+      body: body.trim(),
+      updatedAt: mtimeIso,
+    });
+  }
+
+  // 2. Skills (cross-repo and repo-targeted)
+  const srcSkillsRoot = path.join(config.repoPath, "skills");
+  for (const dirName of listSkillDirNames(srcSkillsRoot)) {
+    const skillDir = safeResolveInside(srcSkillsRoot, dirName);
+    if (!skillDir) continue;
+    const skillFile = path.join(skillDir, "SKILL.md");
+    let content = "";
+    let mtimeIso = "";
+    try {
+      content = fs.readFileSync(skillFile, "utf8");
+      mtimeIso = fs.statSync(skillFile).mtime.toISOString();
+    } catch {
+      continue;
+    }
+    const { frontmatter, body } = parseFrontmatter(content);
+    const targetRepo = inferTargetRepoFromSkill(frontmatter, body);
+    const references = [];
+    const refsDir = path.join(skillDir, "references");
+    if (fs.existsSync(refsDir) && !isSymlinkSafe(refsDir)) {
+      for (const refName of listAllRegularFiles(refsDir)) {
+        if (!refName.toLowerCase().endsWith(".md")) continue;
+        const refPath = safeResolveInside(refsDir, refName);
+        if (!refPath) continue;
+        try {
+          references.push({
+            name: refName,
+            relativePath: `skills/${dirName}/references/${refName}`,
+            content: fs.readFileSync(refPath, "utf8"),
+          });
+        } catch {
+          // ignore unreadable ref
+        }
+      }
+    }
+
+    const relativePath = `skills/${dirName}/SKILL.md`;
+    const localDir = path.join(skillsRoot, dirName);
+    const conflict = conflictByRel.get(relativePath)?.reason || "";
+    items.push({
+      id: relativePath,
+      kind: "skill",
+      skillDir: dirName,
+      artifactType: targetRepo ? "repo-targeted-skill" : "cross-repo-skill",
+      title: frontmatter.name || extractFirstHeading(body) || humanizeSlug(dirName),
+      description: frontmatter.description || "",
+      applyTo: "",
+      targetRepo,
+      relativePath,
+      localPath: path.join(localDir, "SKILL.md"),
+      synced: !conflict && fs.existsSync(path.join(localDir, "SKILL.md")),
+      conflict,
+      references,
+      content,
+      body: body.trim(),
+      updatedAt: mtimeIso,
+    });
+  }
+
+  let filtered = items;
+  if (artifactType && artifactType !== "all") {
+    filtered = filtered.filter((item) => item.artifactType === artifactType);
+  }
+  const needle = String(query || "").trim().toLowerCase();
+  if (needle) {
+    filtered = filtered.filter((item) => {
+      const refText = (item.references || []).map((r) => `${r.name} ${r.content}`).join(" ");
+      const hay = `${item.title} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.relativePath} ${item.body} ${refText}`.toLowerCase();
+      return hay.includes(needle);
+    });
+  }
+
+  filtered.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+
+  return {
+    connected: true,
+    config,
+    manifest,
+    items: filtered,
+    totalCount: items.length,
+    conflicts: manifest.conflicts || [],
+  };
+}
+
+export function getSharedGuidanceItem({ evoHome, copilotHome, relativePath }) {
+  const { items } = listSharedGuidance({ evoHome, copilotHome });
+  const normalized = String(relativePath || "").trim().replace(/\\/g, "/");
+  return items.find((item) => item.relativePath === normalized || item.id === normalized) || null;
+}
+
+export async function connectSharedRepo({
+  evoHome,
+  copilotHome,
+  repo,
+  createPrivate = false,
+  repoPath = "",
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const parsed = parseSharedRepoTarget(repo);
+  if (!parsed) {
+    return {
+      ok: false,
+      error: "Invalid repository. Provide owner/repo (e.g. my-org/team-guidance) or a Git clone URL.",
+    };
+  }
+
+  try {
+    if (parsed.isSlug) {
+      let existingMeta = null;
+      let viewErr = null;
+      try {
+        const rawMeta = await runExecFile("gh", ["repo", "view", parsed.slug, "--json", "name,isPrivate"]);
+        existingMeta = JSON.parse(rawMeta);
+      } catch (err) {
+        viewErr = err;
+      }
+
+      if (existingMeta) {
+        if (createPrivate) {
+          return {
+            ok: false,
+            error: `Repository ${parsed.slug} already exists. Connect to the existing repository instead.`,
+          };
+        }
+        if (existingMeta.isPrivate === false) {
+          return {
+            ok: false,
+            error: `Repository ${parsed.slug} is public. Use a private Git repository for shared team guidance.`,
+          };
+        }
+      } else if (createPrivate) {
+        await runExecFile("gh", [
+          "repo",
+          "create",
+          parsed.slug,
+          "--private",
+          "--description",
+          "Private shared guidance repository synced by Copilot Evo",
+        ]);
+      } else if (viewErr && /not found|could not resolve to a repository/i.test(viewErr.message)) {
+        return {
+          ok: false,
+          error: `Repository ${parsed.slug} was not found or you lack access.`,
+        };
+      }
+    }
+
+    const cloneDir = repoPath || path.join(resolvedEvoHome, "shared-repos", slugToDirName(parsed.target));
+    if (!fs.existsSync(path.join(cloneDir, ".git"))) {
+      fs.mkdirSync(path.dirname(cloneDir), { recursive: true });
+      if (parsed.isSlug) {
+        try {
+          await runExecFile("gh", ["repo", "clone", parsed.target, cloneDir]);
+        } catch {
+          await runExecFile("git", ["clone", parsed.cloneUrl, cloneDir]);
+        }
+      } else {
+        await runExecFile("git", ["clone", parsed.cloneUrl, cloneDir]);
+      }
+    }
+
+    // Initialize an empty repository with the standard shared guidance layout.
+    if (!(await hasGitHead(cloneDir))) {
+      fs.mkdirSync(path.join(cloneDir, "instructions"), { recursive: true });
+      fs.mkdirSync(path.join(cloneDir, "skills"), { recursive: true });
+      const readmePath = path.join(cloneDir, "README.md");
+      if (!fs.existsSync(readmePath)) {
+        fs.writeFileSync(
+          readmePath,
+          [
+            `# ${parsed.slug || "Shared Copilot Guidance"}`,
+            "",
+            "Private shared guidance synced by [Copilot Evo](https://github.com/JiaqiZhang-Dev/copilot-evo) into managed `~/.copilot/` paths.",
+            "",
+            "## Structure",
+            "",
+            "- `instructions/*.instructions.md`: Cross-repository path-scoped (or minimal always-on) instructions synced to `~/.copilot/instructions/evo-shared/`.",
+            "- `skills/<skill-name>/SKILL.md`: Cross-repository skills and private repo-targeted skills (`references/*.md`) synced to managed `~/.copilot/skills/<skill-name>/` directories.",
+            "",
+          ].join("\n"),
+          "utf8"
+        );
+      }
+      fs.writeFileSync(path.join(cloneDir, "instructions", ".gitkeep"), "", "utf8");
+      fs.writeFileSync(path.join(cloneDir, "skills", ".gitkeep"), "", "utf8");
+      await runGit(cloneDir, ["add", "."]);
+      await runGit(cloneDir, ["commit", "-m", "chore(evo): initialize shared guidance repository"]);
+      if (await hasOriginRemote(cloneDir)) {
+        await runGit(cloneDir, ["push", "-u", "origin", "HEAD"]);
+      }
+    }
+
+    saveSharedConfig(resolvedEvoHome, {
+      repo: parsed.target,
+      repoPath: cloneDir,
+      connectedAt: new Date().toISOString(),
+      lastSyncError: "",
+    });
+
+    const syncRes = await syncSharedGuidance({
+      evoHome: resolvedEvoHome,
+      copilotHome: resolvedCopilotHome,
+      force: true,
+    });
+
+    return {
+      ok: syncRes.ok,
+      connected: true,
+      repo: parsed.target,
+      repoPath: cloneDir,
+      created: Boolean(createPrivate),
+      ...syncRes,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err?.message || "Failed to connect shared guidance repository.",
+    };
+  }
+}
+
+export function disconnectSharedRepo({ evoHome, copilotHome, removeManagedFiles = true } = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const manifest = readSharedManifest(resolvedEvoHome);
+  const managedInstrDir = getManagedInstructionsDir(resolvedCopilotHome);
+  const skillsRoot = getManagedSkillsRoot(resolvedCopilotHome);
+
+  let removedInstructions = 0;
+  let removedSkills = 0;
+
+  if (removeManagedFiles) {
+    if (fs.existsSync(managedInstrDir) && !isSymlinkSafe(managedInstrDir)) {
+      removedInstructions = listAllRegularFiles(managedInstrDir).length;
+      fs.rmSync(managedInstrDir, { recursive: true, force: true });
+    }
+    for (const dirName of manifest.managedSkills || []) {
+      if (!SKILL_DIR_RE.test(dirName)) continue;
+      const target = safeResolveInside(skillsRoot, dirName);
+      if (target && fs.existsSync(target) && !isSymlinkSafe(target)) {
+        fs.rmSync(target, { recursive: true, force: true });
+        removedSkills++;
+      }
+    }
+  }
+
+  saveSharedConfig(resolvedEvoHome, {
+    repo: "",
+    repoPath: "",
+    connectedAt: "",
+    lastSyncAt: "",
+    lastSyncCommit: "",
+    lastSyncError: "",
+  });
+  saveSharedManifest(resolvedEvoHome, {
+    repo: "",
+    managedInstructions: [],
+    managedSkills: [],
+    conflicts: [],
+  });
+
+  return {
+    ok: true,
+    disconnected: true,
+    removedInstructions,
+    removedSkills,
+  };
+}
+
+export async function syncSharedGuidance({
+  evoHome,
+  copilotHome,
+  force = false,
+  throttleMs = 0,
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const config = readSharedConfig(resolvedEvoHome);
+
+  if (!config.repo || !config.repoPath || !fs.existsSync(path.join(config.repoPath, ".git"))) {
+    return {
+      ok: true,
+      connected: false,
+      skipped: true,
+      reason: "No shared guidance repository connected.",
+    };
+  }
+
+  if (!force && throttleMs > 0 && config.lastSyncAt) {
+    const elapsed = Date.now() - Date.parse(config.lastSyncAt);
+    if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed < throttleMs) {
+      return {
+        ok: true,
+        connected: true,
+        throttled: true,
+        repo: config.repo,
+        lastSyncAt: config.lastSyncAt,
+      };
+    }
+  }
+
+  try {
+    if ((await hasGitHead(config.repoPath)) && (await hasOriginRemote(config.repoPath))) {
+      await runGit(config.repoPath, ["pull", "--ff-only"]);
+    }
+    const { stats, conflicts } = reconcileManagedLocalPaths({
+      evoHome: resolvedEvoHome,
+      copilotHome: resolvedCopilotHome,
+      repoPath: config.repoPath,
+      repo: config.repo,
+    });
+    const commit = await getGitHeadSha(config.repoPath);
+    const now = new Date().toISOString();
+    saveSharedConfig(resolvedEvoHome, {
+      lastSyncAt: now,
+      lastSyncCommit: commit,
+      lastSyncError: "",
+    });
+    const listing = listSharedGuidance({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome });
+    return {
+      ok: true,
+      connected: true,
+      repo: config.repo,
+      commit,
+      syncedAt: now,
+      synced: stats,
+      conflicts,
+      itemsCount: listing.items.length,
+    };
+  } catch (err) {
+    const message = err?.message || "Failed to sync shared guidance repository.";
+    saveSharedConfig(resolvedEvoHome, { lastSyncError: message });
+    return {
+      ok: false,
+      connected: true,
+      repo: config.repo,
+      error: message,
+    };
+  }
+}
+
+function inferApplyToFromCitations(citations) {
+  const extCounts = new Map();
+  for (const raw of citations || []) {
+    const text = String(raw || "");
+    const matches = text.match(/\.[a-z0-9]{1,8}(?=[:\s,)\]]|$)/gi) || [];
+    for (const m of matches) {
+      const ext = m.toLowerCase();
+      if ([".com", ".org", ".io", ".net", ".dev"].includes(ext)) continue;
+      extCounts.set(ext, (extCounts.get(ext) || 0) + 1);
+    }
+  }
+  if (!extCounts.size) return "";
+  const sorted = [...extCounts.entries()].sort((a, b) => b[1] - a[1]);
+  return `**/*${sorted[0][0]}`;
+}
+
+export function recommendShareArtifactType(memory) {
+  if (!memory) return "path-scoped-instruction";
+  if (memory.scope === "repository" && memory.repository) {
+    return "repo-targeted-skill";
+  }
+  const inferredGlob = inferApplyToFromCitations(memory.citations);
+  if (inferredGlob) return "path-scoped-instruction";
+  return "cross-repo-skill";
+}
+
+function sanitizeCitationsForShare(citations) {
+  const clean = [];
+  for (const raw of citations || []) {
+    const str = String(raw || "").trim();
+    if (!str) continue;
+    if (/^https?:\/\//i.test(str)) {
+      const normalized = normalizeEvidenceLink(str);
+      if (normalized) clean.push(`[${normalized.label}](${normalized.url})`);
+      continue;
+    }
+    const sanitized = redactString(str);
+    if (sanitized && !sanitized.includes("[REDACTED]")) {
+      clean.push(sanitized);
+    }
+  }
+  return clean;
+}
+
+function yamlQuote(value) {
+  return JSON.stringify(String(value || "").replace(/\r?\n/g, " ").trim());
+}
+
+// Builds a non-destructive sanitized copy draft for user review before publishing.
+export function buildShareDraft({
+  evoHome,
+  copilotHome,
+  memory = null,
+  artifactType = "",
+  title = "",
+  fact = "",
+  reason = "",
+  citations = null,
+  slug = "",
+  applyTo = "",
+  targetRepo = "",
+  description = "",
+  content = "",
+} = {}) {
+  const resolvedArtifactType = ARTIFACT_TYPES.includes(artifactType)
+    ? artifactType
+    : recommendShareArtifactType(memory);
+
+  const rawTitle = String(title || memory?.subject || "Shared guidance").trim();
+  const rawFact = String(fact || memory?.fact || "").trim();
+  const rawReason = String(reason || memory?.reason || "").trim();
+  const rawCitations = Array.isArray(citations) ? citations : memory?.citations || [];
+
+  const cleanTitle = redactString(rawTitle) || "Shared guidance";
+  const cleanFact = redactString(rawFact);
+  const cleanReason = redactString(rawReason);
+  const cleanCitations = sanitizeCitationsForShare(rawCitations);
+  const cleanRepo = normalizeRepoSlug(targetRepo || memory?.repository || "");
+
+  const warnings = [];
+  if (resolvedArtifactType === "always-on-instruction") {
+    warnings.push(
+      "Always-on instructions (applyTo: \"**\") load in every session. Keep them concise, or prefer a path-scoped instruction or lazy-loaded skill."
+    );
+  }
+  if (resolvedArtifactType === "repo-targeted-skill" && !cleanRepo) {
+    warnings.push("Specify targetRepo (owner/repo) so Copilot knows which repository this private skill applies to.");
+  }
+
+  let relativePath = "";
+  let draftContent = "";
+  let extraFiles = [];
+  let effectiveApplyTo = "";
+  let effectiveDescription = redactString(String(description || "").trim());
+
+  if (resolvedArtifactType === "path-scoped-instruction" || resolvedArtifactType === "always-on-instruction") {
+    const fileSlug = slugify(slug || cleanTitle, 48);
+    relativePath = `instructions/${fileSlug}.instructions.md`;
+    effectiveApplyTo =
+      resolvedArtifactType === "always-on-instruction"
+        ? "**"
+        : String(applyTo || "").trim() || inferApplyToFromCitations(rawCitations) || "**/*";
+    effectiveDescription = effectiveDescription || cleanTitle;
+
+    if (content) {
+      draftContent = redactString(content);
+    } else {
+      const lines = [
+        "---",
+        `description: ${yamlQuote(effectiveDescription)}`,
+        `applyTo: ${yamlQuote(effectiveApplyTo)}`,
+        "---",
+        "",
+        `# ${cleanTitle}`,
+        "",
+        cleanFact || "Describe the shared rule or convention here.",
+      ];
+      if (cleanReason) {
+        lines.push("", "## Why", "", cleanReason);
+      }
+      if (cleanCitations.length > 0) {
+        lines.push("", "## References", "", ...cleanCitations.map((c) => `- ${c}`));
+      }
+      lines.push("");
+      draftContent = lines.join("\n");
+    }
+  } else if (resolvedArtifactType === "cross-repo-skill") {
+    const skillSlug = slugify(slug || cleanTitle, 48);
+    relativePath = `skills/${skillSlug}/SKILL.md`;
+    effectiveDescription =
+      effectiveDescription ||
+      `Use when working on ${cleanTitle.toLowerCase()} across repositories.`;
+
+    if (content) {
+      draftContent = redactString(content);
+    } else {
+      const lines = [
+        "---",
+        `name: ${skillSlug}`,
+        `description: ${yamlQuote(effectiveDescription)}`,
+        "---",
+        "",
+        `# ${cleanTitle}`,
+        "",
+        cleanFact || "Describe the reusable workflow or practice here.",
+      ];
+      if (cleanReason) {
+        lines.push("", "## Context", "", cleanReason);
+      }
+      if (cleanCitations.length > 0) {
+        lines.push("", "## References", "", ...cleanCitations.map((c) => `- ${c}`));
+      }
+      lines.push("");
+      draftContent = lines.join("\n");
+    }
+  } else {
+    // repo-targeted-skill: SKILL.md + references/<topic>.md
+    const existingShared =
+      evoHome || copilotHome ? listSharedGuidance({ evoHome, copilotHome }) : { items: [] };
+    const existingRepoSkill = cleanRepo
+      ? existingShared.items.find(
+          (item) => item.artifactType === "repo-targeted-skill" && item.targetRepo.toLowerCase() === cleanRepo.toLowerCase()
+        )
+      : null;
+
+    const repoNamePart = cleanRepo ? cleanRepo.split("/")[1] : cleanTitle;
+    const skillSlug = existingRepoSkill?.skillDir || slugify(slug || `${repoNamePart}-team-notes`, 48);
+    const topicSlug = slugify(cleanTitle, 40);
+    relativePath = `skills/${skillSlug}/SKILL.md`;
+    const refRelPath = `skills/${skillSlug}/references/${topicSlug}.md`;
+    const repoLabel = cleanRepo || "<owner/repo>";
+
+    effectiveDescription =
+      effectiveDescription ||
+      `Private internal team guidance and troubleshooting notes for ${repoLabel}. Load when working in ${repoLabel}.`;
+
+    const refLines = [`# ${cleanTitle}`, "", cleanFact || "Document the repository-specific practice or fix here."];
+    if (cleanReason) {
+      refLines.push("", "## Why", "", cleanReason);
+    }
+    if (cleanCitations.length > 0) {
+      refLines.push("", "## Evidence", "", ...cleanCitations.map((c) => `- ${c}`));
+    }
+    refLines.push("");
+    extraFiles = [{ relativePath: refRelPath, content: refLines.join("\n") }];
+
+    if (content) {
+      draftContent = redactString(content);
+    } else if (existingRepoSkill) {
+      const bullet = `- [${cleanTitle}](references/${topicSlug}.md)`;
+      draftContent = existingRepoSkill.content.includes(`references/${topicSlug}.md`)
+        ? existingRepoSkill.content
+        : `${existingRepoSkill.content.trimEnd()}\n${bullet}\n`;
+    } else {
+      draftContent = [
+        "---",
+        `name: ${skillSlug}`,
+        `description: ${yamlQuote(effectiveDescription)}`,
+        ...(cleanRepo ? [`repository: ${yamlQuote(cleanRepo)}`] : []),
+        "---",
+        "",
+        `# ${repoLabel} team guidance`,
+        "",
+        `Private team practices and troubleshooting notes for \`${repoLabel}\`. Read the relevant reference file below when working in this repository:`,
+        "",
+        `- [${cleanTitle}](references/${topicSlug}.md)`,
+        "",
+      ].join("\n");
+    }
+  }
+
+  const leakResult = fullLeakCheck([draftContent, ...extraFiles.map((f) => f.content)].join("\n"));
+
+  return {
+    artifactType: resolvedArtifactType,
+    relativePath,
+    extraFiles,
+    title: cleanTitle,
+    description: effectiveDescription,
+    applyTo: effectiveApplyTo,
+    targetRepo: cleanRepo,
+    content: draftContent,
+    sanitized:
+      cleanTitle !== rawTitle ||
+      cleanFact !== rawFact ||
+      cleanReason !== rawReason ||
+      cleanCitations.length !== rawCitations.length,
+    hasLeaks: leakResult.found,
+    leaks: leakResult.leaks,
+    warnings,
+    sourceMemoryId: memory?.id || "",
+  };
+}
+
+async function commitPushAndReconcile({ evoHome, copilotHome, repoPath, repo, commitMessage, mutateFn }) {
+  const hasCommits = await hasGitHead(repoPath);
+  const hasOrigin = await hasOriginRemote(repoPath);
+
+  if (hasCommits && hasOrigin) {
+    await runGit(repoPath, ["pull", "--rebase", "--autostash"]);
+  }
+
+  const beforeSha = hasCommits ? await runGit(repoPath, ["rev-parse", "HEAD"], 5000) : "";
+
+  mutateFn();
+
+  const status = await runGit(repoPath, ["status", "--porcelain"]);
+  if (!status) {
+    const reconciled = reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, repo });
+    return { ok: true, changed: false, pushed: false, synced: reconciled.stats, conflicts: reconciled.conflicts };
+  }
+
+  await runGit(repoPath, ["add", "-A"]);
+  await runGit(repoPath, ["commit", "-m", commitMessage]);
+
+  let pushed = false;
+  if (hasOrigin) {
+    try {
+      await runGit(repoPath, ["push", "-u", "origin", "HEAD"]);
+      pushed = true;
+    } catch (pushErr) {
+      // Roll back the unpushed local commit so future inbound syncs stay clean.
+      if (beforeSha) {
+        try {
+          await runGit(repoPath, ["reset", "--hard", beforeSha]);
+        } catch {
+          // ignore reset error
+        }
+      }
+      throw new Error(`Push to shared repository failed (local clone restored): ${pushErr.message}`);
+    }
+  }
+
+  const reconciled = reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, repo });
+  const commit = await getGitHeadSha(repoPath);
+  saveSharedConfig(evoHome, {
+    lastSyncAt: new Date().toISOString(),
+    lastSyncCommit: commit,
+    lastSyncError: "",
+  });
+
+  return {
+    ok: true,
+    changed: true,
+    pushed,
+    commit,
+    synced: reconciled.stats,
+    conflicts: reconciled.conflicts,
+  };
+}
+
+export async function publishSharedGuidance({
+  evoHome,
+  copilotHome,
+  relativePath,
+  content,
+  extraFiles = [],
+  commitMessage = "",
+  confirm = false,
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+
+  const mainCheck = validateSharedRelativePath(relativePath);
+  if (!mainCheck.valid) return { ok: false, error: mainCheck.error };
+
+  const filesToWrite = [{ relativePath: mainCheck.normalized, content: String(content ?? "") }];
+  for (const extra of extraFiles || []) {
+    const check = validateSharedRelativePath(extra?.relativePath);
+    if (!check.valid) return { ok: false, error: check.error };
+    filesToWrite.push({ relativePath: check.normalized, content: String(extra?.content ?? "") });
+  }
+
+  const leakCheck = fullLeakCheck(filesToWrite.map((f) => f.content).join("\n"));
+  if (leakCheck.found) {
+    return {
+      ok: false,
+      error: "Publish blocked: sensitive data, local path, or internal host detected. Sanitize before publishing.",
+      leaks: leakCheck.leaks,
+    };
+  }
+
+  if (!confirm) {
+    return {
+      ok: false,
+      requiresConfirmation: true,
+      error: "Explicit user approval (confirm: true) is required before publishing to shared guidance.",
+      files: filesToWrite.map((f) => f.relativePath),
+    };
+  }
+
+  const config = readSharedConfig(resolvedEvoHome);
+  if (!config.repo || !config.repoPath || !fs.existsSync(path.join(config.repoPath, ".git"))) {
+    return {
+      ok: false,
+      error: "No shared guidance repository connected. Connect or create a private repository first.",
+    };
+  }
+
+  const msg = commitMessage || `feat(shared): publish ${mainCheck.normalized}`;
+  try {
+    const res = await commitPushAndReconcile({
+      evoHome: resolvedEvoHome,
+      copilotHome: resolvedCopilotHome,
+      repoPath: config.repoPath,
+      repo: config.repo,
+      commitMessage: msg,
+      mutateFn: () => {
+        for (const file of filesToWrite) {
+          const abs = safeResolveInside(config.repoPath, file.relativePath);
+          if (!abs) throw new Error(`Unsafe file path: ${file.relativePath}`);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          const text = file.content.endsWith("\n") ? file.content : `${file.content}\n`;
+          fs.writeFileSync(abs, text, "utf8");
+        }
+      },
+    });
+    return {
+      ...res,
+      relativePath: mainCheck.normalized,
+      files: filesToWrite.map((f) => f.relativePath),
+    };
+  } catch (err) {
+    return { ok: false, error: err?.message || "Failed to publish shared guidance." };
+  }
+}
+
+export async function updateSharedGuidanceItem({
+  evoHome,
+  copilotHome,
+  relativePath,
+  content,
+  extraFiles = [],
+  commitMessage = "",
+  confirm = false,
+} = {}) {
+  const check = validateSharedRelativePath(relativePath);
+  if (!check.valid) return { ok: false, error: check.error };
+  return publishSharedGuidance({
+    evoHome,
+    copilotHome,
+    relativePath: check.normalized,
+    content,
+    extraFiles,
+    commitMessage: commitMessage || `chore(shared): update ${check.normalized}`,
+    confirm,
+  });
+}
+
+export async function removeSharedGuidanceItem({
+  evoHome,
+  copilotHome,
+  relativePath,
+  commitMessage = "",
+  confirm = false,
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+
+  const check = validateSharedRelativePath(relativePath);
+  if (!check.valid) return { ok: false, error: check.error };
+
+  if (!confirm) {
+    return {
+      ok: false,
+      requiresConfirmation: true,
+      error: "Explicit user approval (confirm: true) is required before removing shared guidance.",
+      relativePath: check.normalized,
+    };
+  }
+
+  const config = readSharedConfig(resolvedEvoHome);
+  if (!config.repo || !config.repoPath || !fs.existsSync(path.join(config.repoPath, ".git"))) {
+    return {
+      ok: false,
+      error: "No shared guidance repository connected.",
+    };
+  }
+
+  const targetRel = check.kind === "skill" ? `skills/${check.skillDir}` : check.normalized;
+  const targetAbs = safeResolveInside(config.repoPath, targetRel);
+  if (!targetAbs || !fs.existsSync(targetAbs)) {
+    return { ok: false, error: `Shared guidance item not found: ${check.normalized}` };
+  }
+
+  const msg = commitMessage || `chore(shared): remove ${check.normalized}`;
+  try {
+    const res = await commitPushAndReconcile({
+      evoHome: resolvedEvoHome,
+      copilotHome: resolvedCopilotHome,
+      repoPath: config.repoPath,
+      repo: config.repo,
+      commitMessage: msg,
+      mutateFn: () => {
+        fs.rmSync(targetAbs, { recursive: true, force: true });
+      },
+    });
+    return { ...res, removed: check.normalized };
+  } catch (err) {
+    return { ok: false, error: err?.message || "Failed to remove shared guidance item." };
+  }
+}

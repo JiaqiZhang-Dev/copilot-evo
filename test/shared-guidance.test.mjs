@@ -1,0 +1,403 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+import {
+  buildShareDraft,
+  connectSharedRepo,
+  disconnectSharedRepo,
+  getManagedInstructionsDir,
+  getManagedSkillsRoot,
+  listSharedGuidance,
+  publishSharedGuidance,
+  recommendShareArtifactType,
+  removeSharedGuidanceItem,
+  syncSharedGuidance,
+  updateSharedGuidanceItem,
+  validateSharedRelativePath,
+} from "../com.github.copilot/extensions/copilot-evo/shared-guidance.mjs";
+
+function makeTempDir(prefix) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function initBareRepo(bareDir) {
+  fs.mkdirSync(bareDir, { recursive: true });
+  execFileSync("git", ["init", "--bare", bareDir], { stdio: "ignore" });
+}
+
+function configureGitUser(repoDir) {
+  execFileSync("git", ["-C", repoDir, "config", "user.name", "Test User"], { stdio: "ignore" });
+  execFileSync("git", ["-C", repoDir, "config", "user.email", "test@users.noreply.github.com"], {
+    stdio: "ignore",
+  });
+}
+
+test("shared guidance syncs across two users, protects user-authored files, and handles all 4 artifact types", async () => {
+  const root = makeTempDir("copilot-evo-shared-");
+  try {
+    const bareDir = path.join(root, "remote-shared.git");
+    initBareRepo(bareDir);
+
+    // User A isolated homes with pre-existing user-authored files
+    const userACopilot = path.join(root, "user-a", ".copilot");
+    const userAEvo = path.join(userACopilot, "evo");
+    const userARootInstr = path.join(userACopilot, "copilot-instructions.md");
+    const userAPersonalInstr = path.join(userACopilot, "instructions", "personal.instructions.md");
+    const userAPersonalSkill = path.join(userACopilot, "skills", "my-personal-skill", "SKILL.md");
+    fs.mkdirSync(path.dirname(userAPersonalInstr), { recursive: true });
+    fs.mkdirSync(path.dirname(userAPersonalSkill), { recursive: true });
+    fs.writeFileSync(userARootInstr, "# My root instructions\n", "utf8");
+    fs.writeFileSync(userAPersonalInstr, "---\napplyTo: \"**\"\n---\nKeep me untouched.\n", "utf8");
+    fs.writeFileSync(userAPersonalSkill, "---\nname: my-personal-skill\ndescription: Personal\n---\nPersonal skill.\n", "utf8");
+
+    // Pre-clone & configure git identity on User A's clone so commit succeeds even without global git user
+    const userAClone = path.join(userAEvo, "shared-repos", "team-shared");
+    execFileSync("git", ["clone", bareDir, userAClone], { stdio: "ignore" });
+    configureGitUser(userAClone);
+
+    const connA = await connectSharedRepo({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      repo: bareDir,
+      repoPath: userAClone,
+    });
+    assert.equal(connA.ok, true, connA.error);
+    assert.equal(connA.connected, true);
+    assert.equal(fs.existsSync(path.join(userAClone, "README.md")), true);
+
+    // 1. Copy-and-sanitize draft for path-scoped instruction (does NOT mutate source memory)
+    const originalMemory = {
+      id: "mem-user-1234",
+      scope: "user",
+      subject: "markdown formatting",
+      fact: "Never hard-wrap lines in Markdown docs; avoid secrets like ghp_123456789012345678901234567890123456 and host 10.20.30.40.",
+      reason: "Keeps diffs clean on C:\\Users\\alice\\repo\\README.md",
+      citations: [
+        "docs/design.md:10",
+        "https://github.com/org/repo/pull/42?token=supersecret",
+      ],
+    };
+    const originalSnapshot = JSON.stringify(originalMemory);
+
+    assert.equal(recommendShareArtifactType(originalMemory), "path-scoped-instruction");
+    const draft1 = buildShareDraft({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      memory: originalMemory,
+    });
+    assert.equal(JSON.stringify(originalMemory), originalSnapshot, "original memory must never be mutated");
+    assert.equal(draft1.artifactType, "path-scoped-instruction");
+    assert.equal(draft1.relativePath, "instructions/markdown-formatting.instructions.md");
+    assert.equal(draft1.applyTo, "**/*.md");
+    assert.equal(draft1.sanitized, true);
+    assert.equal(draft1.content.includes("ghp_1234567890"), false);
+    assert.equal(draft1.content.includes("supersecret"), false);
+    assert.equal(draft1.content.includes("https://github.com/org/repo/pull/42"), true);
+    assert.equal(draft1.hasLeaks, true, "internal IP must still be caught by leak check");
+
+    // Publish blocked when leaks remain
+    const blockedLeak = await publishSharedGuidance({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      relativePath: draft1.relativePath,
+      content: draft1.content,
+      confirm: true,
+    });
+    assert.equal(blockedLeak.ok, false);
+    assert.ok(blockedLeak.leaks.some((l) => l.type === "internal_ip"));
+
+    // Clean the internal IP, verify confirm gate works
+    const cleanedContent1 = draft1.content.replace("10.20.30.40", "<internal-host>");
+    const unconfirmed = await publishSharedGuidance({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      relativePath: draft1.relativePath,
+      content: cleanedContent1,
+      confirm: false,
+    });
+    assert.equal(unconfirmed.ok, false);
+    assert.equal(unconfirmed.requiresConfirmation, true);
+
+    const pub1 = await publishSharedGuidance({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      relativePath: draft1.relativePath,
+      content: cleanedContent1,
+      confirm: true,
+    });
+    assert.equal(pub1.ok, true, pub1.error);
+    assert.equal(pub1.pushed, true);
+
+    // 2. Always-on rule (emits warning)
+    const draft2 = buildShareDraft({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      artifactType: "always-on-instruction",
+      title: "Concise comments",
+      fact: "Keep code comments short and focused on non-obvious invariants.",
+    });
+    assert.equal(draft2.artifactType, "always-on-instruction");
+    assert.equal(draft2.applyTo, "**");
+    assert.ok(draft2.warnings.length > 0);
+    const pub2 = await publishSharedGuidance({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      relativePath: draft2.relativePath,
+      content: draft2.content,
+      confirm: true,
+    });
+    assert.equal(pub2.ok, true, pub2.error);
+
+    // 3. Cross-repo skill
+    const draft3 = buildShareDraft({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      artifactType: "cross-repo-skill",
+      title: "Npm 401 fallback",
+      fact: "Retry public Azure SDK registry with local auth disabled on npm E401.",
+    });
+    assert.equal(draft3.relativePath, "skills/npm-401-fallback/SKILL.md");
+    const pub3 = await publishSharedGuidance({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      relativePath: draft3.relativePath,
+      content: draft3.content,
+      confirm: true,
+    });
+    assert.equal(pub3.ok, true, pub3.error);
+
+    // 4. Repo-targeted skill (SKILL.md + references/*.md) + second note grouped into same skill
+    const repoMem1 = {
+      id: "mem-repo-1",
+      scope: "repository",
+      repository: "Azure/typespec-azure",
+      subject: "TCGC minimal diff",
+      fact: "Reuse built-in TCGCContext caches instead of adding module-level maps.",
+      citations: ["packages/typespec-client-generator-core/src/context.ts:42"],
+    };
+    assert.equal(recommendShareArtifactType(repoMem1), "repo-targeted-skill");
+    const draft4a = buildShareDraft({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      memory: repoMem1,
+    });
+    assert.equal(draft4a.artifactType, "repo-targeted-skill");
+    assert.equal(draft4a.relativePath, "skills/typespec-azure-team-notes/SKILL.md");
+    assert.equal(draft4a.extraFiles.length, 1);
+    assert.equal(draft4a.extraFiles[0].relativePath, "skills/typespec-azure-team-notes/references/tcgc-minimal-diff.md");
+
+    const pub4a = await publishSharedGuidance({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      relativePath: draft4a.relativePath,
+      content: draft4a.content,
+      extraFiles: draft4a.extraFiles,
+      confirm: true,
+    });
+    assert.equal(pub4a.ok, true, pub4a.error);
+
+    const repoMem2 = {
+      id: "mem-repo-2",
+      scope: "repository",
+      repository: "Azure/typespec-azure",
+      subject: "Dist build before vitest",
+      fact: "Run dist build before invoking Vitest tester suites.",
+    };
+    const draft4b = buildShareDraft({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      memory: repoMem2,
+    });
+    assert.equal(draft4b.relativePath, "skills/typespec-azure-team-notes/SKILL.md");
+    assert.equal(draft4b.extraFiles[0].relativePath, "skills/typespec-azure-team-notes/references/dist-build-before-vitest.md");
+    assert.ok(draft4b.content.includes("references/tcgc-minimal-diff.md"));
+    assert.ok(draft4b.content.includes("references/dist-build-before-vitest.md"));
+
+    const pub4b = await publishSharedGuidance({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      relativePath: draft4b.relativePath,
+      content: draft4b.content,
+      extraFiles: draft4b.extraFiles,
+      confirm: true,
+    });
+    assert.equal(pub4b.ok, true, pub4b.error);
+
+    // Verify User A managed paths synced and personal files untouched
+    const instrDirA = getManagedInstructionsDir(userACopilot);
+    const skillsRootA = getManagedSkillsRoot(userACopilot);
+    assert.equal(fs.existsSync(path.join(instrDirA, "markdown-formatting.instructions.md")), true);
+    assert.equal(fs.existsSync(path.join(instrDirA, "concise-comments.instructions.md")), true);
+    assert.equal(fs.existsSync(path.join(skillsRootA, "npm-401-fallback", "SKILL.md")), true);
+    assert.equal(
+      fs.existsSync(path.join(skillsRootA, "typespec-azure-team-notes", "references", "dist-build-before-vitest.md")),
+      true
+    );
+    assert.equal(fs.readFileSync(userARootInstr, "utf8"), "# My root instructions\n");
+    assert.equal(fs.readFileSync(userAPersonalInstr, "utf8"), "---\napplyTo: \"**\"\n---\nKeep me untouched.\n");
+    assert.equal(fs.readFileSync(userAPersonalSkill, "utf8").includes("Personal skill."), true);
+
+    // Verify listing classifies all 4 artifact types accurately
+    const listA = listSharedGuidance({ evoHome: userAEvo, copilotHome: userACopilot });
+    assert.equal(listA.connected, true);
+    assert.equal(listA.items.length, 4);
+    const byType = new Map(listA.items.map((i) => [i.artifactType, i]));
+    assert.ok(byType.has("path-scoped-instruction"));
+    assert.ok(byType.has("always-on-instruction"));
+    assert.ok(byType.has("cross-repo-skill"));
+    assert.ok(byType.has("repo-targeted-skill"));
+    assert.equal(byType.get("repo-targeted-skill").targetRepo, "Azure/typespec-azure");
+    assert.equal(byType.get("repo-targeted-skill").references.length, 2);
+
+    // User B has a colliding user-authored skill named `npm-401-fallback` — must NEVER be overwritten!
+    const userBCopilot = path.join(root, "user-b", ".copilot");
+    const userBEvo = path.join(userBCopilot, "evo");
+    const userBCollidingSkill = path.join(userBCopilot, "skills", "npm-401-fallback", "SKILL.md");
+    const userBPersonalInstr = path.join(userBCopilot, "instructions", "my-own.instructions.md");
+    fs.mkdirSync(path.dirname(userBCollidingSkill), { recursive: true });
+    fs.mkdirSync(path.dirname(userBPersonalInstr), { recursive: true });
+    fs.writeFileSync(userBCollidingSkill, "USER B PRIVATE SKILL DO NOT OVERWRITE\n", "utf8");
+    fs.writeFileSync(userBPersonalInstr, "USER B PERSONAL RULE\n", "utf8");
+
+    const connB = await connectSharedRepo({
+      evoHome: userBEvo,
+      copilotHome: userBCopilot,
+      repo: bareDir,
+    });
+    assert.equal(connB.ok, true, connB.error);
+    assert.equal(connB.conflicts.length, 1);
+    assert.equal(connB.conflicts[0].dirName, "npm-401-fallback");
+    assert.equal(
+      fs.readFileSync(userBCollidingSkill, "utf8"),
+      "USER B PRIVATE SKILL DO NOT OVERWRITE\n",
+      "user-authored colliding skill must never be overwritten"
+    );
+    assert.equal(
+      fs.existsSync(path.join(getManagedInstructionsDir(userBCopilot), "markdown-formatting.instructions.md")),
+      true
+    );
+    assert.equal(
+      fs.existsSync(path.join(getManagedSkillsRoot(userBCopilot), "typespec-azure-team-notes", "SKILL.md")),
+      true
+    );
+
+    // Throttling skips rapid repeat sync unless forced
+    const throttled = await syncSharedGuidance({
+      evoHome: userBEvo,
+      copilotHome: userBCopilot,
+      throttleMs: 60000,
+    });
+    assert.equal(throttled.ok, true);
+    assert.equal(throttled.throttled, true);
+
+    // User A updates an instruction and deletes the repo-targeted skill -> User B syncs cleanly
+    const updA = await updateSharedGuidanceItem({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      relativePath: "instructions/concise-comments.instructions.md",
+      content: "---\ndescription: \"Concise comments\"\napplyTo: \"**\"\n---\n\n# Concise comments\n\nUpdated guidance.\n",
+      confirm: true,
+    });
+    assert.equal(updA.ok, true, updA.error);
+
+    const remA = await removeSharedGuidanceItem({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      relativePath: "skills/typespec-azure-team-notes/SKILL.md",
+      confirm: true,
+    });
+    assert.equal(remA.ok, true, remA.error);
+    assert.equal(
+      fs.existsSync(path.join(skillsRootA, "typespec-azure-team-notes")),
+      false,
+      "deleted skill removed from User A managed skills"
+    );
+
+    const syncB = await syncSharedGuidance({
+      evoHome: userBEvo,
+      copilotHome: userBCopilot,
+      force: true,
+    });
+    assert.equal(syncB.ok, true, syncB.error);
+    assert.equal(syncB.synced.instructionsUpdated, 1);
+    assert.equal(syncB.synced.skillsRemoved, 1);
+    assert.ok(
+      fs
+        .readFileSync(path.join(getManagedInstructionsDir(userBCopilot), "concise-comments.instructions.md"), "utf8")
+        .includes("Updated guidance.")
+    );
+    assert.equal(
+      fs.existsSync(path.join(getManagedSkillsRoot(userBCopilot), "typespec-azure-team-notes")),
+      false
+    );
+    // Colliding skill is STILL preserved!
+    assert.equal(fs.readFileSync(userBCollidingSkill, "utf8"), "USER B PRIVATE SKILL DO NOT OVERWRITE\n");
+
+    // User B disconnects -> removes ONLY Evo-managed files, keeps user-authored files!
+    const discB = disconnectSharedRepo({ evoHome: userBEvo, copilotHome: userBCopilot });
+    assert.equal(discB.ok, true);
+    assert.equal(fs.existsSync(getManagedInstructionsDir(userBCopilot)), false);
+    assert.equal(fs.readFileSync(userBPersonalInstr, "utf8"), "USER B PERSONAL RULE\n");
+    assert.equal(fs.readFileSync(userBCollidingSkill, "utf8"), "USER B PRIVATE SKILL DO NOT OVERWRITE\n");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("validateSharedRelativePath enforces strict instructions/ and skills/ paths", () => {
+  assert.equal(validateSharedRelativePath("instructions/ts-rules.instructions.md").valid, true);
+  assert.equal(validateSharedRelativePath("instructions/sub/react.instructions.md").valid, true);
+  assert.equal(validateSharedRelativePath("skills/my-skill/SKILL.md").valid, true);
+  assert.equal(validateSharedRelativePath("skills/my-skill/references/auth.md").valid, true);
+
+  assert.equal(validateSharedRelativePath("../escape.instructions.md").valid, false);
+  assert.equal(validateSharedRelativePath("README.md").valid, false);
+  assert.equal(validateSharedRelativePath("instructions/not-valid.md").valid, false);
+  assert.equal(validateSharedRelativePath("skills/../evil/SKILL.md").valid, false);
+  assert.equal(validateSharedRelativePath("skills/my-skill/script.sh").valid, false);
+});
+
+test("publishSharedGuidance rolls back local clone cleanly when remote push fails", async () => {
+  const root = makeTempDir("copilot-evo-shared-rollback-");
+  try {
+    const bareDir = path.join(root, "remote.git");
+    initBareRepo(bareDir);
+
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+    const cloneDir = path.join(evoHome, "shared-repos", "team");
+    execFileSync("git", ["clone", bareDir, cloneDir], { stdio: "ignore" });
+    configureGitUser(cloneDir);
+
+    const conn = await connectSharedRepo({ evoHome, copilotHome, repo: bareDir, repoPath: cloneDir });
+    assert.equal(conn.ok, true, conn.error);
+
+    // Point push URL to an invalid remote so pull succeeds, commit runs, and push fails -> tests rollback
+    execFileSync(
+      "git",
+      ["-C", cloneDir, "remote", "set-url", "--push", "origin", path.join(root, "missing-push-remote.git")],
+      { stdio: "ignore" }
+    );
+
+    const res = await publishSharedGuidance({
+      evoHome,
+      copilotHome,
+      relativePath: "instructions/should-rollback.instructions.md",
+      content: "---\ndescription: \"Test\"\napplyTo: \"**/*.js\"\n---\nTest rule.\n",
+      confirm: true,
+    });
+    assert.equal(res.ok, false);
+    assert.match(res.error, /Push to shared repository failed/i);
+    assert.equal(
+      fs.existsSync(path.join(cloneDir, "instructions", "should-rollback.instructions.md")),
+      false,
+      "unpushed file should be rolled back from clone"
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
