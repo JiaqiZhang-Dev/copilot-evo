@@ -523,20 +523,13 @@
       return;
     }
 
-    const showUserBadge = state.scope === "all";
-    const showRepoBadge = state.scope === "all" || (state.scope === "repository" && state.repo === "all");
-
     const rows = items
-      .map((m) => {
+      .map((m, idx) => {
         const selected = m.id === state.selectedId ? " selected" : "";
         const isRepo = m.scope === "repository";
-        let originBadge = "";
-        if (!isRepo && showUserBadge) {
-          originBadge = `<span class="row-kind is-user" title="User memory — applies across all repositories">User</span>`;
-        } else if (isRepo && showRepoBadge) {
-          const label = m.repository ? shortRepoName(m.repository) : "Repo";
-          originBadge = `<span class="row-kind is-repo" title="Repository memory · ${escapeHtml(m.repository || "unknown")}">${escapeHtml(label)}</span>`;
-        }
+        const originBadge = isRepo
+          ? `<span class="row-kind is-repo" title="Repository memory · ${escapeHtml(m.repository || "unknown")}">Repo</span>`
+          : `<span class="row-kind is-user" title="User memory — applies across all repositories">User</span>`;
 
         const grads = getGraduationsForMemory(m.id);
         const proposal = isGraduationProposal(m);
@@ -561,7 +554,7 @@
 
         const recordedTs = m.firstSeenAt || m.lastSeenAt;
         const relTime = formatRelativeTime(recordedTs);
-        const originLabel = isRepo ? (m.repository || "Repository") : "User memory";
+        const originLabel = isRepo ? (m.repository || "Repository") : "Cross-repo";
         const footParts = [
           `<span class="exp-origin">${escapeHtml(originLabel)}</span>`,
           relTime ? `<span class="exp-time" title="Recorded ${escapeHtml(formatLocalTime(recordedTs))}">${escapeHtml(relTime)}</span>` : "",
@@ -572,19 +565,22 @@
 
         return `
           <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(m.id)}">
-            <div class="mem-row-top">
-              <div class="mem-row-title-group">
-                ${originBadge}
-                <span class="exp-title">${escapeHtml(m.subject)}</span>
-                ${gradPill}
+            <span class="exp-rank">${idx + 1}</span>
+            <div class="mem-row-body">
+              <div class="mem-row-top">
+                <div class="mem-row-title-group">
+                  ${originBadge}
+                  <span class="exp-title">${escapeHtml(m.subject)}</span>
+                  ${gradPill}
+                </div>
+                <div class="mem-row-meta">
+                  ${voteHtml}
+                  ${sessText ? `<span class="seen-label" title="${escapeHtml(rightTooltip)}">${escapeHtml(sessText)}</span>` : ""}
+                </div>
               </div>
-              <div class="mem-row-meta">
-                ${voteHtml}
-                ${sessText ? `<span class="seen-label" title="${escapeHtml(rightTooltip)}">${escapeHtml(sessText)}</span>` : ""}
-              </div>
+              <div class="exp-summary">${escapeHtml(m.fact)}</div>
+              ${footHtml}
             </div>
-            <div class="exp-summary">${escapeHtml(m.fact)}</div>
-            ${footHtml}
           </div>
         `;
       })

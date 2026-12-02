@@ -707,14 +707,36 @@ code {
 }
 
 .mem-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
   padding: 10px 10px;
   border-radius: 7px;
   cursor: pointer;
   border-bottom: 1px solid var(--border-subtle);
   transition: background 0.12s ease;
+}
+
+.exp-rank {
+  width: 24px;
+  padding-top: 1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.mem-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .mem-row:last-child {
@@ -779,12 +801,7 @@ code {
   background: transparent;
   color: var(--accent-deep);
   border-color: rgba(9, 105, 218, 0.28);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10.5px;
-  font-weight: 500;
-  max-width: 155px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-weight: 600;
 }
 
 .row-kind.is-path,
