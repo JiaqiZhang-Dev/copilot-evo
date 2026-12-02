@@ -500,8 +500,8 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 8px;
+  flex-wrap: nowrap;
+  gap: 8px;
   min-height: 24px;
   min-width: 0;
 }
@@ -511,7 +511,7 @@ code {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -525,7 +525,6 @@ code {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  margin-left: auto;
 }
 
 .subbar-hint {
@@ -536,7 +535,7 @@ code {
 
 .compact-select {
   height: 28px;
-  max-width: 155px;
+  max-width: 135px;
   padding: 0 7px;
   border-radius: 6px;
   border: 1px solid var(--border);
