@@ -19,8 +19,8 @@
     tab: "memories",
     scope: "all",
     repo: "all",
-    signal: "all", // all | voted | downvoted | graduated
-    sort: "votes", // votes | recent | newest | subject
+    signal: "all", // all | graduate | voted | downvoted | graduated
+    sort: "votes", // votes | graduation | newest | subject
     sharedKind: "all",
     artifactType: "all",
     search: "",
@@ -52,21 +52,21 @@
     return parts.length > 1 ? parts[parts.length - 1] : slug;
   }
 
-  function formatLabeledDate(iso, verb = "Seen") {
+  function formatCalendarDate(iso) {
     if (!iso) return "";
     const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return `${verb} ${iso}`;
+    if (Number.isNaN(date.getTime())) return String(iso);
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const dateStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
     const diffDays = Math.round((todayStart - dateStart) / 86400000);
-    if (diffDays === 0) return `${verb} today`;
-    if (diffDays === 1) return `${verb} yesterday`;
+    if (diffDays === 0) return "Today";
+    if (diffDays === 1) return "Yesterday";
     const opts =
       date.getFullYear() === now.getFullYear()
         ? { month: "short", day: "numeric" }
         : { month: "short", day: "numeric", year: "numeric" };
-    return `${verb} ${date.toLocaleDateString(undefined, opts)}`;
+    return date.toLocaleDateString(undefined, opts);
   }
 
   function formatShortDate(iso) {
@@ -88,14 +88,11 @@
     const up = memory.observedUpvotes || 0;
     const down = memory.observedDownvotes || 0;
     if (up === 0 && down === 0) return "";
-    const title = `${up} upvote${up === 1 ? "" : "s"}, ${down} downvote${down === 1 ? "" : "s"} observed in local sessions (excludes cloud/teammate votes)`;
-    if (up > 0 && down > 0) {
-      return `<span class="vote-badge is-mixed" title="${escapeHtml(title)}"><span class="vote-part vote-up">${THUMB_UP_SVG}${up}</span><span class="vote-part vote-down">${THUMB_DOWN_SVG}${down}</span></span>`;
-    }
-    if (up > 0) {
-      return `<span class="vote-badge is-up" title="${escapeHtml(title)}"><span class="vote-part">${THUMB_UP_SVG}${up}</span></span>`;
-    }
-    return `<span class="vote-badge is-down" title="${escapeHtml(title)}"><span class="vote-part">${THUMB_DOWN_SVG}${down}</span></span>`;
+    const title = `${up} upvote${up === 1 ? "" : "s"}, ${down} downvote${down === 1 ? "" : "s"} observed locally`;
+    const parts = [];
+    if (up > 0) parts.push(`<span class="vote-part vote-up">${THUMB_UP_SVG}${up}</span>`);
+    if (down > 0) parts.push(`<span class="vote-part vote-down">${THUMB_DOWN_SVG}${down}</span>`);
+    return `<span class="vote-stat" title="${escapeHtml(title)}">${parts.join("")}</span>`;
   }
 
   async function copyText(text, label = "Copied to clipboard.") {
@@ -199,16 +196,33 @@
     return String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base" });
   }
 
+  function isMemoryGraduatedOrPending(memory) {
+    return getGraduationsForMemory(memory.id).some(
+      (g) => g.status === "applied" || g.status === "merged" || g.status === "pending"
+    );
+  }
+
+  function isGraduationProposal(memory) {
+    return (memory.observedUpvotes || 0) >= 3 && (memory.observedDownvotes || 0) === 0 && !isMemoryGraduatedOrPending(memory);
+  }
+
+  function getSessionCount(memory) {
+    return Array.isArray(memory.sessionIds) ? memory.sessionIds.length : 0;
+  }
+
+  function formatSessionCount(count) {
+    if (!count) return "";
+    return count >= 10 ? "10+ sessions" : `${count} session${count === 1 ? "" : "s"}`;
+  }
+
   function getFilteredMemories() {
     const base = getScopedMemoriesBase();
     const q = state.search.trim().toLowerCase();
     const filtered = base.filter((m) => {
+      if (state.signal === "graduate" && !isGraduationProposal(m)) return false;
       if (state.signal === "voted" && !((m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0)) return false;
       if (state.signal === "downvoted" && !(m.observedDownvotes > 0)) return false;
-      if (state.signal === "graduated") {
-        const grads = getGraduationsForMemory(m.id);
-        if (!grads.some((g) => g.status === "applied" || g.status === "merged" || g.status === "pending")) return false;
-      }
+      if (state.signal === "graduated" && !isMemoryGraduatedOrPending(m)) return false;
       if (!q) return true;
       const citeText = Array.isArray(m.citations) ? m.citations.join(" ") : String(m.citations || "");
       const hay = `${m.subject} ${m.fact} ${m.reason} ${m.repository || ""} ${citeText}`.toLowerCase();
@@ -217,36 +231,31 @@
 
     const sorted = [...filtered];
     if (state.sort === "votes") {
-      // Strictly descending thumbs-up count, then fewer thumbs-down, then most recently seen, then A-Z.
       sorted.sort((a, b) => {
         const upDiff = (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
         if (upDiff !== 0) return upDiff;
         const downDiff = (a.observedDownvotes || 0) - (b.observedDownvotes || 0);
         if (downDiff !== 0) return downDiff;
-        const seenDiff = tsMs(b.lastSeenAt) - tsMs(a.lastSeenAt);
-        if (seenDiff !== 0) return seenDiff;
+        const sessDiff = getSessionCount(b) - getSessionCount(a);
+        if (sessDiff !== 0) return sessDiff;
         return cmpText(a.subject, b.subject);
       });
-    } else if (state.sort === "recent") {
-      // Most recently seen in local sessions first; ties broken by upvotes, then newest, then A-Z.
+    } else if (state.sort === "graduation") {
       sorted.sort((a, b) => {
-        const seenDiff = tsMs(b.lastSeenAt) - tsMs(a.lastSeenAt);
-        if (seenDiff !== 0) return seenDiff;
+        const gradDiff = Number(isGraduationProposal(b)) - Number(isGraduationProposal(a));
+        if (gradDiff !== 0) return gradDiff;
         const upDiff = (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
         if (upDiff !== 0) return upDiff;
-        const firstDiff = tsMs(b.firstSeenAt) - tsMs(a.firstSeenAt);
-        if (firstDiff !== 0) return firstDiff;
+        const sessDiff = getSessionCount(b) - getSessionCount(a);
+        if (sessDiff !== 0) return sessDiff;
         return cmpText(a.subject, b.subject);
       });
     } else if (state.sort === "newest") {
-      // Most recently added (first seen) first; ties broken by upvotes, then last seen, then A-Z.
       sorted.sort((a, b) => {
         const firstDiff = tsMs(b.firstSeenAt) - tsMs(a.firstSeenAt);
         if (firstDiff !== 0) return firstDiff;
         const upDiff = (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
         if (upDiff !== 0) return upDiff;
-        const seenDiff = tsMs(b.lastSeenAt) - tsMs(a.lastSeenAt);
-        if (seenDiff !== 0) return seenDiff;
         return cmpText(a.subject, b.subject);
       });
     } else if (state.sort === "subject") {
@@ -297,13 +306,13 @@
     repoSelect.classList.toggle("is-filtered", state.repo !== "all");
 
     const base = getScopedMemoriesBase();
+    const gradProposalCount = base.filter((m) => isGraduationProposal(m)).length;
     const votedCount = base.filter((m) => (m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0).length;
     const downvotedCount = base.filter((m) => (m.observedDownvotes || 0) > 0).length;
-    const gradCount = base.filter((m) =>
-      getGraduationsForMemory(m.id).some((g) => g.status === "applied" || g.status === "merged" || g.status === "pending")
-    ).length;
+    const gradCount = base.filter((m) => isMemoryGraduatedOrPending(m)).length;
 
     // Reset stale signal filter if no items exist for it.
+    if (state.signal === "graduate" && gradProposalCount === 0) state.signal = "all";
     if (state.signal === "downvoted" && downvotedCount === 0) state.signal = "all";
     if (state.signal === "graduated" && gradCount === 0) state.signal = "all";
 
@@ -314,14 +323,19 @@
           `<button class="chip${state.signal === "all" ? " active" : ""}" type="button" data-signal="all">All</button>`
         );
       }
+      if (gradProposalCount > 0) {
+        chips.push(
+          `<button class="chip${state.signal === "graduate" ? " active" : ""}" type="button" data-signal="graduate" title="Verified 3+ times locally with zero downvotes — ready to graduate">Graduate ready <span class="chip-count">${gradProposalCount}</span></button>`
+        );
+      }
       if (votedCount > 0 || state.signal === "voted") {
         chips.push(
-          `<button class="chip${state.signal === "voted" ? " active" : ""}" type="button" data-signal="voted" title="Show memories with locally observed upvotes or downvotes">${THUMB_UP_SVG} Voted <span class="chip-count">${votedCount}</span></button>`
+          `<button class="chip${state.signal === "voted" ? " active" : ""}" type="button" data-signal="voted" title="Show memories with locally verified upvotes or downvotes">${THUMB_UP_SVG} Voted <span class="chip-count">${votedCount}</span></button>`
         );
       }
       if (downvotedCount > 0) {
         chips.push(
-          `<button class="chip${state.signal === "downvoted" ? " active" : ""}" type="button" data-signal="downvoted" title="Show memories downvoted locally (candidates to review or delete on GitHub)">${THUMB_DOWN_SVG} Downvoted <span class="chip-count">${downvotedCount}</span></button>`
+          `<button class="chip${state.signal === "downvoted" ? " active" : ""}" type="button" data-signal="downvoted" title="Show memories downvoted locally">${THUMB_DOWN_SVG} Downvoted <span class="chip-count">${downvotedCount}</span></button>`
         );
       }
       if (gradCount > 0) {
@@ -415,7 +429,7 @@
     const settingsLink = $("github-settings-link");
     settingsLink.href = settingsUrl;
     settingsLink.classList.toggle("hidden", state.tab !== "memories");
-    $("sessions-scanned-label").textContent = `${snapshot.observedMemories?.sessionsScanned || 0} local sessions`;
+    $("sessions-scanned-label").textContent = `${snapshot.observedMemories?.sessionsScanned || 0} sessions`;
 
     $("tab-memories").classList.toggle("active", state.tab === "memories");
     $("tab-memories").setAttribute("aria-selected", String(state.tab === "memories"));
@@ -487,8 +501,7 @@
 
     const showUserBadge = state.scope === "all";
     const showRepoBadge = state.scope === "all" || (state.scope === "repository" && state.repo === "all");
-    const dateField = state.sort === "newest" ? "firstSeenAt" : "lastSeenAt";
-    const dateVerb = state.sort === "newest" ? "Added" : "Seen";
+    const showRecordedDate = state.sort === "newest";
 
     const rows = items
       .map((m) => {
@@ -503,20 +516,25 @@
         }
 
         const grads = getGraduationsForMemory(m.id);
+        const proposal = isGraduationProposal(m);
         const gradPill = grads.some((g) => g.status === "merged" || g.status === "applied")
-          ? `<span class="pill pill-green">Graduated</span>`
+          ? `<span class="status-tag"><span class="status-dot is-ok"></span>Graduated</span>`
           : grads.some((g) => g.status === "pending")
-            ? `<span class="pill pill-warn">PR pending</span>`
-            : "";
+            ? `<span class="status-tag"><span class="status-dot is-warn"></span>PR pending</span>`
+            : proposal
+              ? `<span class="status-tag is-proposal" title="Verified ${m.observedUpvotes}× locally — ready to graduate to ${isRepo ? ".github/ PR" : "~/.copilot/"}">Graduate</span>`
+              : "";
 
         const voteHtml = renderVoteBadge(m);
-        const primaryDate = m[dateField] || m.lastSeenAt || m.firstSeenAt;
-        const dateText = formatLabeledDate(primaryDate, dateVerb);
-        const sessionsCount = Array.isArray(m.sessionIds) ? m.sessionIds.length : 0;
-        const dateTooltip = [
-          m.firstSeenAt ? `First seen ${formatShortDate(m.firstSeenAt)}` : "",
-          m.lastSeenAt ? `Last seen ${formatShortDate(m.lastSeenAt)}` : "",
-          sessionsCount ? `Observed in ${sessionsCount >= 10 ? "10+" : sessionsCount} local session${sessionsCount === 1 ? "" : "s"}` : "",
+        const sessCount = getSessionCount(m);
+        const rightMetaText = showRecordedDate
+          ? formatCalendarDate(m.firstSeenAt || m.lastSeenAt)
+          : formatSessionCount(sessCount);
+        const rightTooltip = [
+          m.observedUpvotes ? `Verified ${m.observedUpvotes}× locally` : "",
+          m.observedDownvotes ? `Downvoted ${m.observedDownvotes}× locally` : "",
+          sessCount ? `Recalled in ${formatSessionCount(sessCount)}` : "",
+          m.firstSeenAt ? `Recorded ${formatCalendarDate(m.firstSeenAt)}` : "",
         ]
           .filter(Boolean)
           .join(" · ");
@@ -531,7 +549,7 @@
               </div>
               <div class="mem-row-meta">
                 ${voteHtml}
-                ${dateText ? `<span class="seen-label" title="${escapeHtml(dateTooltip)}">${escapeHtml(dateText)}</span>` : ""}
+                ${rightMetaText ? `<span class="seen-label" title="${escapeHtml(rightTooltip)}">${escapeHtml(rightMetaText)}</span>` : ""}
               </div>
             </div>
             <div class="exp-summary">${escapeHtml(m.fact)}</div>
@@ -555,9 +573,9 @@
     const up = memory.observedUpvotes || 0;
     const down = memory.observedDownvotes || 0;
     const grads = getGraduationsForMemory(memory.id);
-    const isGraduated = grads.some((g) => g.status === "applied" || g.status === "merged" || g.status === "pending");
+    const isGraduated = isMemoryGraduatedOrPending(memory);
     const sharedConnected = Boolean(snapshot.shared?.connected);
-    const sessionsCount = Array.isArray(memory.sessionIds) ? memory.sessionIds.length : 0;
+    const sessionsCount = getSessionCount(memory);
     const citationItems = Array.isArray(memory.citations)
       ? memory.citations.filter(Boolean)
       : String(memory.citations || "")
@@ -565,37 +583,45 @@
           .map((s) => s.trim())
           .filter(Boolean);
 
-    const voteBadge = renderVoteBadge(memory) || `<span class="pill" title="No local vote_memory calls observed yet">No local votes yet</span>`;
+    const voteBadge = renderVoteBadge(memory);
+    const metaParts = [
+      isRepo ? `Repository · ${escapeHtml(memory.repository || "unknown")}` : "User · all repos",
+      voteBadge || "",
+      sessionsCount ? escapeHtml(formatSessionCount(sessionsCount)) : "",
+      memory.firstSeenAt ? `Recorded ${escapeHtml(formatCalendarDate(memory.firstSeenAt))}` : "",
+    ].filter(Boolean);
 
     let calloutHtml = "";
     if (down > 0) {
       calloutHtml = `
         <div class="insight-callout is-warn">
-          <span>Downvoted locally (${THUMB_DOWN_SVG} ${down}). If this memory is outdated or noisy, review or delete it in GitHub Memory Settings.</span>
+          <span>Downvoted locally (${THUMB_DOWN_SVG} ${down}). Review or delete this memory in GitHub Settings if it is outdated.</span>
         </div>
       `;
-    } else if (up >= 3 && !isGraduated) {
-      calloutHtml = isRepo
-        ? `<div class="insight-callout is-proven">
-             <span>Verified ${up}× locally — strong candidate to graduate into <strong>${escapeHtml(memory.repository || "this repository")}</strong> via a <code>.github/</code> PR so every contributor and cloud agent applies it deterministically.</span>
-           </div>`
-        : `<div class="insight-callout is-proven">
-             <span>Verified ${up}× locally — strong candidate to graduate to <code>~/.copilot/</code> so Copilot always follows it across repositories.</span>
-           </div>`;
+    } else if (!isGraduated && (up >= 3 || up > 0)) {
+      const proposal = isGraduationProposal(memory);
+      const targetHint = isRepo ? ".github/copilot-instructions.md" : "~/.copilot/copilot-instructions.md";
+      const checkItem = (ok, label) =>
+        `<span class="grad-check${ok ? " is-ok" : ""}">${ok ? "✓" : "○"} ${escapeHtml(label)}</span>`;
+      if (proposal) {
+        calloutHtml = `
+          <div class="grad-proposal-box is-ready">
+            <div class="grad-proposal-title">Graduation proposal · ${escapeHtml(targetHint)}</div>
+            <div class="grad-checks">
+              ${checkItem(true, `Verified ${up}× locally (≥3)`)}
+              ${checkItem(true, "Zero downvotes")}
+              ${checkItem(true, isRepo ? `Repo PR (${memory.repository || "current repo"})` : "Direct write to ~/.copilot/")}
+            </div>
+          </div>
+        `;
+      }
     }
 
     pane.innerHTML = `
       <div class="detail-top">
-        <div>
+        <div class="detail-head-main">
           <h2>${escapeHtml(memory.subject)}</h2>
-          <div class="detail-badges">
-            <span class="pill ${isRepo ? "pill-purple" : "pill-blue"}">${isRepo ? "Repository memory" : "User memory · all repos"}</span>
-            ${memory.repository ? `<span class="pill">${escapeHtml(memory.repository)}</span>` : ""}
-            ${voteBadge}
-            ${memory.firstSeenAt ? `<span class="pill" title="First observed in local session logs">First seen ${escapeHtml(formatShortDate(memory.firstSeenAt))}</span>` : ""}
-            ${memory.lastSeenAt ? `<span class="pill" title="Most recently observed in local session logs">Last seen ${escapeHtml(formatShortDate(memory.lastSeenAt))}</span>` : ""}
-            ${sessionsCount ? `<span class="pill">${sessionsCount >= 10 ? "10+" : sessionsCount} session${sessionsCount === 1 ? "" : "s"}</span>` : ""}
-          </div>
+          <div class="detail-meta-line">${metaParts.join(`<span class="meta-dot" aria-hidden="true">·</span>`)}</div>
         </div>
         <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
       </div>
@@ -613,7 +639,7 @@
         </button>
         <button id="btn-detail-copy" class="btn btn-quiet" type="button" title="Copy fact to clipboard">Copy</button>
         <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">
-          Manage / Delete on GitHub ↗
+          Manage on GitHub ↗
         </a>
       </div>
 
@@ -725,7 +751,7 @@
         const selected = item.relativePath === state.selectedId ? " selected" : "";
         const badge = ARTIFACT_SHORT[item.artifactType] || { label: "Item", cls: "is-path" };
         const target = item.targetRepo || item.applyTo || "Global";
-        const conflictPill = item.conflict ? `<span class="pill pill-warn">Conflict</span>` : "";
+        const conflictPill = item.conflict ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>` : "";
         return `
           <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.relativePath)}">
             <div class="mem-row-top">
@@ -761,13 +787,17 @@
 
     pane.innerHTML = `
       <div class="detail-top">
-        <div>
+        <div class="detail-head-main">
           <h2>${escapeHtml(item.title || item.relativePath)}</h2>
-          <div class="detail-badges">
-            <span class="pill pill-blue">${escapeHtml(typeLabel)}</span>
-            ${item.applyTo ? `<span class="pill">applyTo: ${escapeHtml(item.applyTo)}</span>` : ""}
-            ${item.targetRepo ? `<span class="pill">targetRepo: ${escapeHtml(item.targetRepo)}</span>` : ""}
-            <span class="pill">${escapeHtml(item.relativePath)}</span>
+          <div class="detail-meta-line">
+            ${[
+              escapeHtml(typeLabel),
+              item.applyTo ? `applyTo: <code>${escapeHtml(item.applyTo)}</code>` : "",
+              item.targetRepo ? escapeHtml(item.targetRepo) : "",
+              `<code>${escapeHtml(item.relativePath)}</code>`,
+            ]
+              .filter(Boolean)
+              .join(`<span class="meta-dot" aria-hidden="true">·</span>`)}
           </div>
         </div>
         <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>

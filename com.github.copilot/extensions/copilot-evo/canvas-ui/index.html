@@ -11,21 +11,11 @@
       <header class="topbar">
         <div class="brand">
           <div class="brand-badge" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <defs>
-                <linearGradient id="helixBack" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#54aeff" />
-                  <stop offset="100%" stop-color="#0969da" />
-                </linearGradient>
-                <linearGradient id="helixFront" x1="20" y1="4" x2="4" y2="20" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#0550ae" />
-                  <stop offset="100%" stop-color="#218bff" />
-                </linearGradient>
-              </defs>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
               <g transform="rotate(35 12 12)">
-                <path d="M8.5 3.5C8.5 8.5 15.5 9.5 15.5 12C15.5 14.5 8.5 15.5 8.5 20.5" stroke="url(#helixBack)" stroke-width="2.5" stroke-linecap="round" />
-                <path d="M15.5 3.5C15.5 8.5 8.5 9.5 8.5 12C8.5 14.5 15.5 15.5 15.5 20.5" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" />
-                <path d="M15.5 3.5C15.5 8.5 8.5 9.5 8.5 12C8.5 14.5 15.5 15.5 15.5 20.5" stroke="url(#helixFront)" stroke-width="2.5" stroke-linecap="round" />
+                <path d="M8.5 3.5C8.5 8.5 15.5 9.5 15.5 12C15.5 14.5 8.5 15.5 8.5 20.5" stroke="currentColor" stroke-opacity="0.34" stroke-width="2.2" stroke-linecap="round" />
+                <path d="M15.5 3.5C15.5 8.5 8.5 9.5 8.5 12C8.5 14.5 15.5 15.5 15.5 20.5" stroke="var(--bg-subtle)" stroke-width="4.2" stroke-linecap="round" />
+                <path d="M15.5 3.5C15.5 8.5 8.5 9.5 8.5 12C8.5 14.5 15.5 15.5 15.5 20.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
               </g>
             </svg>
           </div>
@@ -85,8 +75,8 @@
             <span id="conflict-dot" class="conflict-dot hidden" title="Local managed-path conflict detected"></span>
           </button>
         </div>
-        <a id="github-settings-link" class="tabs-meta-link" href="https://github.com/settings/copilot/memory" target="_blank" rel="noopener noreferrer" title="Read-only view reconstructed from local Copilot session logs. Not an authoritative inventory of GitHub's cloud memory store.">
-          <span id="sessions-scanned-label">Local logs</span> · GitHub Settings ↗
+        <a id="github-settings-link" class="tabs-meta-link" href="https://github.com/settings/copilot/memory" target="_blank" rel="noopener noreferrer" title="Read-only view observed from local Copilot session logs. Manage or delete memories in GitHub Settings.">
+          <span id="sessions-scanned-label">Local logs</span> · Settings ↗
         </a>
       </nav>
 
@@ -105,11 +95,11 @@
             <button class="seg" type="button" data-shared-kind="skill">Skills <span id="shared-count-skill" class="seg-count">0</span></button>
           </div>
           <input id="search-input" class="search" type="search" placeholder="Search subject, fact, or repo…" aria-label="Filter items" />
-          <select id="memories-sort" class="compact-select" aria-label="Sort observed memories" title="Choose how memories are ordered">
-            <option value="votes">Sort: Most upvoted</option>
-            <option value="recent">Sort: Last seen</option>
-            <option value="newest">Sort: Newest</option>
-            <option value="subject">Sort: Subject A–Z</option>
+          <select id="memories-sort" class="compact-select" aria-label="Sort observed memories" title="Order memories">
+            <option value="votes">Most upvoted</option>
+            <option value="graduation">Graduate ready</option>
+            <option value="newest">Newest</option>
+            <option value="subject">Subject A–Z</option>
           </select>
         </div>
 
