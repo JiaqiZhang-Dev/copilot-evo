@@ -760,7 +760,7 @@
     }
 
     pane.innerHTML = `
-      <div class="detail-top">
+      <div class="detail-top has-action-bar">
         <div class="detail-title-row">
           ${renderScoreRing(score.total, score.tooltip)}
           <div class="detail-head-main">
@@ -772,19 +772,21 @@
             <div class="detail-meta-line">${metaParts.join("")}</div>
           </div>
         </div>
-        <div class="detail-actions">
+        <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
+      </div>
+
+      <div class="detail-action-bar">
+        <div class="detail-action-group">
           ${
             isRepo
-              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated session to open a .github/ PR in this repository">Graduate</button>`
-              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to choose the right ~/.copilot/ file and merge cleanly">Graduate</button>`
+              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated session to open a .github/ PR in this repository">Graduate to instructions / skills</button>`
+              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to choose the right ~/.copilot/ file and merge cleanly">Graduate to instructions / skills</button>`
           }
           <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Create a sanitized copy in your team's private shared repo" : "Connect a private shared repo first to publish"}">
-            Share
+            Share with team
           </button>
-          <button id="btn-detail-copy" class="btn btn-quiet" type="button" title="Copy fact to clipboard">Copy</button>
-          <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer" title="Manage or delete this memory in GitHub Copilot Memory settings">Manage on GitHub ↗</a>
-          <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
         </div>
+        <a class="btn-danger-ghost" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer" title="Delete or manage this memory in GitHub Copilot Memory settings">Delete on GitHub ↗</a>
       </div>
 
       ${calloutHtml}
@@ -889,10 +891,6 @@
     $("btn-detail-share")?.addEventListener("click", () => openShareModal(memory));
     $("btn-detail-grad-user")?.addEventListener("click", () => launchUserGraduation(memory));
     $("btn-detail-grad-repo")?.addEventListener("click", () => launchRepoGraduation("repository-memory", memory));
-    $("btn-detail-copy")?.addEventListener("click", () => {
-      const payload = isRepo && citationItems.length ? `${memory.fact}\n\nCitations:\n${citationItems.join("\n")}` : memory.fact;
-      copyText(payload, "Copied memory to clipboard.");
-    });
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
       btn.addEventListener("click", () => refreshPrStatus(btn.dataset.refreshPr));
     });

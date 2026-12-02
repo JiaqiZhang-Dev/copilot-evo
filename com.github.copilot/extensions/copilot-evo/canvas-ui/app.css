@@ -1191,6 +1191,54 @@ code {
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.detail-top.has-action-bar {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.detail-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.detail-action-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-danger-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.btn-danger-ghost:hover {
+  color: var(--danger);
+  background: var(--danger-muted);
+  border-color: rgba(207, 34, 46, 0.22);
+  text-decoration: none;
+}
+
 .detail-head-main {
   min-width: 0;
   flex: 1;
