@@ -1217,8 +1217,10 @@ code {
 .btn-danger-ghost {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 5px 10px;
+  height: 27px;
+  padding: 0 10px;
   border-radius: 6px;
   border: 1px solid rgba(207, 34, 46, 0.35);
   background: var(--danger-muted);

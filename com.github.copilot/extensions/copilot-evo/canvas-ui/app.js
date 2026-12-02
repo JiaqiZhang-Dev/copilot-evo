@@ -779,14 +779,14 @@
         <div class="detail-action-group">
           ${
             isRepo
-              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated session to open a .github/ PR in this repository">Graduate to instructions / skills</button>`
-              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to choose the right ~/.copilot/ file and merge cleanly">Graduate to instructions / skills</button>`
+              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into a .github/ instruction or skill PR"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Graduate with Copilot</button>`
+              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into ~/.copilot/ instructions or skills"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Graduate with Copilot</button>`
           }
           <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Create a sanitized copy in your team's private shared repo" : "Connect a private shared repo first to publish"}">
             Share with team
           </button>
         </div>
-        <a class="btn-danger-ghost" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer" title="Delete or manage this memory in GitHub Copilot Memory settings"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 1 1 1.492-.15ZM6.5 1.75V3h3V1.75a.25.25 0 0 0-.25-.25h-2.5a.25.25 0 0 0-.25.25Z"></path></svg>Delete on GitHub ↗</a>
+        <a class="btn-danger-ghost" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer" title="Delete or manage this memory in GitHub Copilot Memory settings"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 1 1 1.492-.15ZM6.5 1.75V3h3V1.75a.25.25 0 0 0-.25-.25h-2.5a.25.25 0 0 0-.25.25Z"></path></svg>Delete on GitHub</a>
       </div>
 
       ${calloutHtml}
