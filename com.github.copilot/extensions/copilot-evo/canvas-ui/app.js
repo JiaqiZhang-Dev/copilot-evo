@@ -790,42 +790,43 @@
       }
 
       ${
-        memory.lastSeenAt || memory.firstSeenAt || (memory.sessionIds && memory.sessionIds.length)
+        memory.lastSeenAt || memory.firstSeenAt || sessionsCount || up > 0 || down > 0
           ? `<div class="section-label">Recall & activity</div>
-             <div class="detail-box">
-               <div class="timeline">
+             <div class="detail-box is-structured">
+               <div class="usage-list">
                  ${
                    memory.lastSeenAt
-                     ? `<div class="timeline-item">
-                          <span class="timeline-label">Last recalled${sessionsCount ? ` (${escapeHtml(formatSessionCount(sessionsCount))})` : ""}</span>
-                          <span class="timeline-time" title="${escapeHtml(memory.lastSeenAt)}">${escapeHtml(formatLocalTime(memory.lastSeenAt))} · ${escapeHtml(formatRelativeTime(memory.lastSeenAt))}</span>
-                        </div>`
-                     : ""
-                 }
-                 ${
-                   up > 0 || down > 0
-                     ? `<div class="timeline-item">
-                          <span class="timeline-label">Local votes</span>
-                          <span class="timeline-time">${up ? `${up} upvoted` : ""}${up && down ? " · " : ""}${down ? `${down} downvoted` : ""}</span>
+                     ? `<div class="usage-item">
+                          <span class="usage-label">Last recalled</span>
+                          <span class="usage-value" title="${escapeHtml(memory.lastSeenAt)}">${escapeHtml(formatLocalTime(memory.lastSeenAt))} · ${escapeHtml(formatRelativeTime(memory.lastSeenAt))}</span>
                         </div>`
                      : ""
                  }
                  ${
                    memory.firstSeenAt
-                     ? `<div class="timeline-item is-muted">
-                          <span class="timeline-label">First recorded</span>
-                          <span class="timeline-time" title="${escapeHtml(memory.firstSeenAt)}">${escapeHtml(formatLocalTime(memory.firstSeenAt))}</span>
+                     ? `<div class="usage-item">
+                          <span class="usage-label">First recorded</span>
+                          <span class="usage-value" title="${escapeHtml(memory.firstSeenAt)}">${escapeHtml(formatLocalTime(memory.firstSeenAt))}</span>
+                        </div>`
+                     : ""
+                 }
+                 ${
+                   sessionsCount
+                     ? `<div class="usage-item">
+                          <span class="usage-label">Sessions</span>
+                          <span class="usage-value" title="${escapeHtml((memory.sessionIds || []).join(", "))}">${escapeHtml(formatSessionCount(sessionsCount))}</span>
+                        </div>`
+                     : ""
+                 }
+                 ${
+                   up > 0 || down > 0
+                     ? `<div class="usage-item">
+                          <span class="usage-label">Votes</span>
+                          <span class="usage-value">${up ? `${up} voted` : ""}${up && down ? " · " : ""}${down ? `${down} downvoted` : ""}</span>
                         </div>`
                      : ""
                  }
                </div>
-               ${
-                 Array.isArray(memory.sessionIds) && memory.sessionIds.length
-                   ? `<div class="session-pills">${memory.sessionIds
-                       .map((sid) => `<span class="session-pill" title="Session ${escapeHtml(sid)}">${escapeHtml(sid.slice(0, 8))}</span>`)
-                       .join("")}</div>`
-                   : ""
-               }
              </div>`
           : ""
       }

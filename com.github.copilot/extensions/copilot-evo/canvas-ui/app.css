@@ -1224,6 +1224,38 @@ code {
   word-break: break-word;
 }
 
+.detail-box.is-structured {
+  white-space: normal;
+  padding: 10px 13px;
+}
+
+.usage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.usage-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.usage-label {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.usage-value {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .code-block {
   margin: 0;
   padding: 10px 12px;
