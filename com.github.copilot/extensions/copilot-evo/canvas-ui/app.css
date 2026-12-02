@@ -771,13 +771,25 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 0 6px;
-  height: 18px;
+  padding: 0 7px;
+  height: 19px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.vote-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.thumb-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -1px;
 }
 
 .vote-badge.is-up {
