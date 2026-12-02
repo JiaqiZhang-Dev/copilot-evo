@@ -1,25 +1,29 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { watch } from "node:fs";
+import fs, { watch } from "node:fs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getCopilotHome, getEvoHome, getSessionStateDir } from "./common.mjs";
+import { findObservedMemoryById, observeCopilotMemories } from "./memory-observer.mjs";
 import {
-  computeGdiBreakdown,
-  configureSyncRepo,
-  countEvents,
-  getAssetRelationships,
-  getGraduationStatus,
-  graduateAsset,
-  loadStore,
-  manageAsset,
-  readRecentEvents,
-  resolveSyncRepoPath,
-  runAssetValidation,
-  syncRepoPull,
-  syncRepoPush,
-} from "./store.mjs";
-import { observeCopilotMemories } from "./memory-observer.mjs";
+  buildShareDraft,
+  connectSharedRepo,
+  disconnectSharedRepo,
+  getSharedGuidanceItem,
+  listSharedGuidance,
+  publishSharedGuidance,
+  removeSharedGuidanceItem,
+  syncSharedGuidance,
+  updateSharedGuidanceItem,
+} from "./shared-guidance.mjs";
+import { DREAMING_NOTE, loadMineState } from "./mining.mjs";
+import {
+  applyUserGraduation,
+  loadGraduations,
+  planUserGraduation,
+  refreshRepoGraduationPrStatus,
+} from "./graduation.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const UI_ROOT = join(__dirname, "canvas-ui");
@@ -59,7 +63,8 @@ async function readJsonBody(req) {
 }
 
 function safeUiFilePath(pathname) {
-  const clean = decodeURIComponent(pathname) === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
+  const clean =
+    decodeURIComponent(pathname) === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
   const candidate = resolve(UI_ROOT, clean);
   const rel = relative(UI_ROOT, candidate);
   if (rel === ".." || rel.startsWith(`..${sep}`) || resolve(candidate) === resolve(UI_ROOT)) {
@@ -70,19 +75,23 @@ function safeUiFilePath(pathname) {
 
 export function createEvoCanvasServer({
   evoHome,
+  copilotHome,
   sessionStateDir,
   getCurrentRepo = () => "",
   getWorkingDirectory = () => process.cwd(),
   getSessionInfo = () => ({}),
-  onRefineRequest = null,
-  onGraduateRequest = null,
-  onMineHistoryRequest = null,
+  onRepoGraduateRequest = null,
+  onMineRequest = null,
   idleCloseDelayMs = 15_000,
-}) {
+} = {}) {
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const resolvedEvoHome = getEvoHome(evoHome, resolvedCopilotHome);
+  const resolvedSessionStateDir = getSessionStateDir(sessionStateDir, resolvedCopilotHome);
+
   const canvasToken = randomBytes(32).toString("hex");
   const sseClients = new Set();
   const activeInstances = new Set();
-  let viewState = { tab: "memories", filter: "all", assetId: "" };
+  let viewState = { tab: "memories", scope: "all", repo: "all", selectedId: "" };
   let serverInfo = null;
   let serverPromise = null;
   let fsWatcher = null;
@@ -90,58 +99,44 @@ export function createEvoCanvasServer({
   let idleCloseTimer = null;
 
   function buildSnapshot() {
-    const store = loadStore(evoHome);
-    const events = readRecentEvents(evoHome, 250);
-    const observedMemories = observeCopilotMemories({ sessionStateDir, maxSessions: 150 });
-    const allAssets = [...store.rules, ...store.fixes, ...store.knowledge];
-    const currentRepo = getCurrentRepo();
-    const nowMs = Date.now();
-    const enrich = (item) => {
-      const gdi = computeGdiBreakdown(item, allAssets, nowMs);
-      const graduationStatus = getGraduationStatus(item, { currentRepo, allAssets, nowMs });
-      return {
-        ...item,
-        repoScope: item.repoScope || "*",
-        gdiScore: gdi.score,
-        gdiBreakdown: gdi,
-        relationships: getAssetRelationships(item, allAssets),
-        graduationCandidate: graduationStatus.eligible,
-        graduationStatus,
-      };
-    };
-    const rules = store.rules.map(enrich).sort((a, b) => b.gdiScore - a.gdiScore);
-    const fixes = store.fixes.map(enrich).sort((a, b) => b.gdiScore - a.gdiScore);
-    const knowledge = store.knowledge.map(enrich).sort((a, b) => b.gdiScore - a.gdiScore);
+    const observedMemories = observeCopilotMemories({
+      sessionStateDir: resolvedSessionStateDir,
+      maxSessions: 150,
+    });
+    const shared = listSharedGuidance({
+      evoHome: resolvedEvoHome,
+      copilotHome: resolvedCopilotHome,
+    });
+    const graduations = loadGraduations(resolvedEvoHome).records;
+    const mineState = loadMineState(resolvedEvoHome);
+    const pendingRepoPrs = graduations.filter((g) => g.path === "repository-pr" && g.status === "pending").length;
 
     return {
-      evoHome,
-      currentRepo,
+      evoHome: resolvedEvoHome,
+      copilotHome: resolvedCopilotHome,
+      currentRepo: getCurrentRepo(),
       currentSession: getSessionInfo(),
-      syncRepoPath: resolveSyncRepoPath(evoHome),
-      config: store.config,
       observedMemories,
-      rules,
-      fixes,
-      knowledge,
-      events,
+      shared,
+      graduations,
+      mining: {
+        minedSessions: Object.keys(mineState.sessions || {}).length,
+        importedMemories: Object.keys(mineState.importedExternalIds || {}).length,
+        dreamingNote: DREAMING_NOTE,
+      },
       counts: {
         memories: observedMemories.counts.total,
         userMemories: observedMemories.counts.user,
         repositoryMemories: observedMemories.counts.repository,
-        knowledge: store.knowledge.length,
-        rules: store.rules.length,
-        fixes: store.fixes.length,
-        teamAssets:
-          store.knowledge.filter((k) => k.scope === "team").length +
-          store.rules.filter((r) => r.scope === "team").length +
-          store.fixes.filter((f) => f.scope === "team").length,
-        events: countEvents(evoHome),
+        shared: shared.items.length,
+        conflicts: (shared.conflicts || []).length,
+        pendingRepoPrs,
       },
       viewState,
     };
   }
 
-  function broadcastUpdate(reason = "store-updated") {
+  function broadcastUpdate(reason = "updated") {
     const payload = `event: update\ndata: ${JSON.stringify({ reason, viewState })}\n\n`;
     for (const res of sseClients) {
       try {
@@ -179,7 +174,7 @@ export function createEvoCanvasServer({
       return;
     }
 
-    if (reqUrl.pathname === "/api/config") {
+    if (reqUrl.pathname === "/api/config" && req.method === "GET") {
       sendJson(res, 200, { canvasToken });
       return;
     }
@@ -206,98 +201,171 @@ export function createEvoCanvasServer({
         sendJson(res, 403, { ok: false, error: "Invalid canvas token." });
         return;
       }
+
       const body = await readJsonBody(req);
       let result;
-      if (reqUrl.pathname === "/api/assets/promote-team") {
-        result = manageAsset("promote_team", body.id, { evoHome });
-        if (result?.ok && body.push !== false && resolveSyncRepoPath(evoHome)) {
-          try {
-            const pushRes = await syncRepoPush(evoHome);
-            result = {
-              ...result,
-              pushed: Boolean(pushRes?.pushed),
-              syncError: pushRes?.ok ? "" : pushRes?.error || "Sync failed",
-            };
-          } catch (err) {
-            result = { ...result, pushed: false, syncError: err.message };
+
+      if (reqUrl.pathname === "/api/shared/connect") {
+        result = await connectSharedRepo({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          repo: body.repo || "",
+          createPrivate: Boolean(body.createPrivate),
+        });
+      } else if (reqUrl.pathname === "/api/shared/disconnect") {
+        result = disconnectSharedRepo({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          removeManagedFiles: body.removeManagedFiles !== false,
+        });
+      } else if (reqUrl.pathname === "/api/shared/sync") {
+        result = await syncSharedGuidance({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          force: true,
+        });
+      } else if (reqUrl.pathname === "/api/shared/draft") {
+        const memory = body.memoryId
+          ? findObservedMemoryById(body.memoryId, { sessionStateDir: resolvedSessionStateDir })
+          : body.memory || null;
+        const draft = buildShareDraft({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          memory,
+          artifactType: body.artifactType || "",
+          title: body.title || "",
+          fact: body.fact || "",
+          reason: body.reason || "",
+          citations: body.citations || null,
+          slug: body.slug || "",
+          applyTo: body.applyTo || "",
+          targetRepo: body.targetRepo || "",
+          description: body.description || "",
+          content: body.content || "",
+        });
+        result = { ok: true, draft };
+      } else if (reqUrl.pathname === "/api/shared/publish") {
+        result = await publishSharedGuidance({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          relativePath: body.relativePath || "",
+          content: body.content ?? "",
+          extraFiles: Array.isArray(body.extraFiles) ? body.extraFiles : [],
+          commitMessage: body.commitMessage || "",
+          confirm: Boolean(body.confirm),
+        });
+      } else if (reqUrl.pathname === "/api/shared/update") {
+        result = await updateSharedGuidanceItem({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          relativePath: body.relativePath || "",
+          content: body.content ?? "",
+          extraFiles: Array.isArray(body.extraFiles) ? body.extraFiles : [],
+          commitMessage: body.commitMessage || "",
+          confirm: Boolean(body.confirm),
+        });
+      } else if (reqUrl.pathname === "/api/shared/remove") {
+        result = await removeSharedGuidanceItem({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          relativePath: body.relativePath || "",
+          commitMessage: body.commitMessage || "",
+          confirm: Boolean(body.confirm),
+        });
+      } else if (reqUrl.pathname === "/api/graduate/user-plan") {
+        const memory = body.memoryId
+          ? findObservedMemoryById(body.memoryId, { sessionStateDir: resolvedSessionStateDir })
+          : body.memory || null;
+        if (!memory) {
+          result = { ok: false, error: "Observed user memory not found." };
+        } else {
+          result = planUserGraduation({
+            copilotHome: resolvedCopilotHome,
+            evoHome: resolvedEvoHome,
+            memory,
+            targetType: body.targetType || "",
+            slug: body.slug || "",
+            applyTo: body.applyTo || "",
+            description: body.description || "",
+            content: body.content || "",
+          });
+        }
+      } else if (reqUrl.pathname === "/api/graduate/user-apply") {
+        const memory = body.memoryId
+          ? findObservedMemoryById(body.memoryId, { sessionStateDir: resolvedSessionStateDir })
+          : body.memory || null;
+        if (!memory) {
+          result = { ok: false, error: "Observed user memory not found." };
+        } else {
+          result = applyUserGraduation({
+            copilotHome: resolvedCopilotHome,
+            evoHome: resolvedEvoHome,
+            memory,
+            targetType: body.targetType || "",
+            slug: body.slug || "",
+            applyTo: body.applyTo || "",
+            description: body.description || "",
+            content: body.content || "",
+            confirm: Boolean(body.confirm),
+          });
+        }
+      } else if (reqUrl.pathname === "/api/graduate/repo-launch") {
+        if (typeof onRepoGraduateRequest !== "function") {
+          result = { ok: false, error: "Copilot session bridge is unavailable." };
+        } else {
+          const sourceType = body.sourceType === "shared" ? "shared" : "repository-memory";
+          const item =
+            sourceType === "shared"
+              ? getSharedGuidanceItem({
+                  evoHome: resolvedEvoHome,
+                  copilotHome: resolvedCopilotHome,
+                  relativePath: body.id || body.relativePath || "",
+                })
+              : findObservedMemoryById(body.id || "", { sessionStateDir: resolvedSessionStateDir });
+          if (!item) {
+            result = { ok: false, error: "Selected item could not be found." };
+          } else {
+            await onRepoGraduateRequest({
+              sourceType,
+              item,
+              repository: String(body.repository || item.repository || item.targetRepo || getCurrentRepo() || ""),
+              targetType: String(body.targetType || ""),
+            });
+            result = { ok: true, launched: true };
           }
         }
-      } else if (reqUrl.pathname === "/api/assets/feedback") {
-        const action = ["pin", "unpin", "upvote", "downvote", "keep_dynamic", "allow_graduation"].includes(body.action)
-          ? body.action
-          : "";
-        result = action ? manageAsset(action, body.id, { evoHome }) : { ok: false, error: "Invalid feedback action." };
-      } else if (reqUrl.pathname === "/api/assets/refine") {
-        const feedback = String(body.feedback || "").trim();
-        const store = loadStore(evoHome);
-        const asset = [...store.rules, ...store.fixes, ...store.knowledge].find((a) => a.id === body.id);
-        if (!asset) {
-          result = { ok: false, error: `Experience not found: ${body.id}` };
-        } else if (!feedback) {
-          result = { ok: false, error: "Please enter refinement instructions." };
-        } else if (typeof onRefineRequest !== "function") {
+      } else if (reqUrl.pathname === "/api/graduate/refresh-pr") {
+        result = await refreshRepoGraduationPrStatus({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          id: body.id || "",
+        });
+      } else if (reqUrl.pathname === "/api/mine/launch") {
+        if (typeof onMineRequest !== "function") {
           result = { ok: false, error: "Copilot session bridge is unavailable." };
         } else {
-          await onRefineRequest({ asset, feedback });
-          result = { ok: true, id: asset.id };
-        }
-      } else if (reqUrl.pathname === "/api/arena/validate") {
-        result = await runAssetValidation(evoHome, body.id, getWorkingDirectory());
-      } else if (reqUrl.pathname === "/api/assets/graduate-request") {
-        const store = loadStore(evoHome);
-        const asset = [...store.rules, ...store.fixes, ...store.knowledge].find((a) => a.id === body.id);
-        if (!asset) {
-          result = { ok: false, error: `Experience not found: ${body.id}` };
-        } else if (typeof onGraduateRequest !== "function") {
-          result = { ok: false, error: "Copilot session bridge is unavailable." };
-        } else {
-          await onGraduateRequest({ asset });
-          result = { ok: true, id: asset.id };
-        }
-      } else if (reqUrl.pathname === "/api/mine/request") {
-        if (typeof onMineHistoryRequest !== "function") {
-          result = { ok: false, error: "Copilot session bridge is unavailable." };
-        } else {
-          await onMineHistoryRequest({
+          await onMineRequest({
             mode: body.mode === "schedule" ? "schedule" : "now",
             days: Number(body.days) || 7,
             repo: String(body.repo || ""),
           });
-          result = { ok: true };
+          result = { ok: true, launched: true };
         }
-      } else if (reqUrl.pathname === "/api/assets/graduate-preview") {
-        result = graduateAsset(evoHome, body.id, {
-          workingDirectory: getWorkingDirectory(),
-          targetType: body.targetType || "",
-          targetPath: body.targetPath || "",
-          section: body.section || "",
-          write: false,
-        });
-      } else if (reqUrl.pathname === "/api/assets/graduate-apply") {
-        result = graduateAsset(evoHome, body.id, {
-          workingDirectory: getWorkingDirectory(),
-          targetType: body.targetType || "",
-          targetPath: body.targetPath || "",
-          section: body.section || "",
-          write: true,
-        });
-      } else if (reqUrl.pathname === "/api/assets/delete") {
-        result = manageAsset("delete", body.id, { evoHome });
-      } else if (reqUrl.pathname === "/api/sync/configure") {
-        result = await configureSyncRepo(evoHome, {
-          repo: body.repo ?? "",
-          createPrivate: Boolean(body.createPrivate),
-        });
-      } else if (reqUrl.pathname === "/api/sync/pull") {
-        result = await syncRepoPull(evoHome);
-      } else if (reqUrl.pathname === "/api/sync/push") {
-        result = await syncRepoPush(evoHome, { commitMessage: body.commitMessage });
       } else {
         sendJson(res, 404, { ok: false, error: "Unknown endpoint." });
         return;
       }
-      if (result?.ok) broadcastUpdate("mutation");
-      sendJson(res, result?.ok ? 200 : 400, result);
+
+      if (result?.ok && reqUrl.pathname !== "/api/shared/draft" && reqUrl.pathname !== "/api/graduate/user-plan") {
+        broadcastUpdate("mutation");
+      }
+      const status =
+        reqUrl.pathname === "/api/graduate/user-plan" && result?.conflicts?.length
+          ? 200
+          : result?.ok
+            ? 200
+            : 400;
+      sendJson(res, status, result);
       return;
     }
 
@@ -310,7 +378,10 @@ export function createEvoCanvasServer({
       const filePath = safeUiFilePath(reqUrl.pathname);
       const body = await readFile(filePath);
       res.statusCode = 200;
-      res.setHeader("Content-Type", CONTENT_TYPES.get(extname(filePath).toLowerCase()) || "application/octet-stream");
+      res.setHeader(
+        "Content-Type",
+        CONTENT_TYPES.get(extname(filePath).toLowerCase()) || "application/octet-stream"
+      );
       res.setHeader("Content-Length", body.length);
       res.setHeader(
         "Content-Security-Policy",
@@ -349,10 +420,10 @@ export function createEvoCanvasServer({
         });
         const { port } = server.address();
         serverInfo = { server, url: `http://127.0.0.1:${port}/` };
-        // Watch evoHome so writes from other parallel Copilot sessions live-refresh the canvas.
         try {
-          fsWatcher = watch(evoHome, { persistent: false }, (_eventType, filename) => {
-            if (filename && !/\.(?:json|jsonl)$/i.test(String(filename))) return;
+          fs.mkdirSync(resolvedEvoHome, { recursive: true });
+          fsWatcher = watch(resolvedEvoHome, { persistent: false }, (_eventType, filename) => {
+            if (filename && !/\.json$/i.test(String(filename))) return;
             if (watchTimer) clearTimeout(watchTimer);
             watchTimer = setTimeout(() => broadcastUpdate("external_change"), 200);
           });
@@ -395,18 +466,20 @@ export function createEvoCanvasServer({
     }
     activeInstances.add(ctx.instanceId);
     if (ctx.input && typeof ctx.input === "object") {
+      const nextTab = ctx.input.tab === "shared" ? "shared" : ctx.input.tab === "memories" ? "memories" : viewState.tab;
       viewState = {
-        tab: ctx.input.tab || viewState.tab,
-        filter: ctx.input.filter || viewState.filter,
-        assetId: ctx.input.assetId ?? viewState.assetId,
+        tab: nextTab,
+        scope: ctx.input.scope || viewState.scope,
+        repo: ctx.input.repo || viewState.repo,
+        selectedId: ctx.input.selectedId ?? viewState.selectedId,
       };
     }
     const entry = await ensureStarted();
     broadcastUpdate("open");
-    const s = loadStore(evoHome);
+    const snap = buildSnapshot();
     return {
       title: "Copilot Evo",
-      status: `${s.knowledge.length} Knowledge · ${s.rules.length} Rules · ${s.fixes.length} Fixes`,
+      status: `${snap.counts.memories} Memories · ${snap.counts.shared} Shared`,
       url: `${entry.url}?open=${randomBytes(6).toString("hex")}`,
     };
   }
@@ -419,7 +492,6 @@ export function createEvoCanvasServer({
       return;
     }
     if (idleCloseTimer) clearTimeout(idleCloseTimer);
-    // Keep server briefly alive across rapid panel close/reopen or session switch.
     idleCloseTimer = setTimeout(() => {
       idleCloseTimer = null;
       if (activeInstances.size === 0) {
