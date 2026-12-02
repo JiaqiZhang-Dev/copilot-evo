@@ -79,6 +79,12 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   }
 
+  function formatTimePhrase(verb, ts) {
+    const rel = formatRelativeTime(ts);
+    if (!rel) return "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(rel) ? `${verb} at ${rel}` : `${verb} ${rel}`;
+  }
+
   function formatCalendarDate(iso) {
     if (!iso) return "";
     const date = new Date(iso);
@@ -639,20 +645,26 @@
         const sessText = formatSessionCount(sessCount);
 
         const recordedTs = m.firstSeenAt || m.lastSeenAt;
-        const relTime = formatRelativeTime(recordedTs);
+        const recordedLabel = formatTimePhrase("Recorded", recordedTs);
         const originLabel = isRepo ? (m.repository || "Repository") : "Cross-repo";
         const footParts = [
           `<span class="exp-origin">${escapeHtml(originLabel)}</span>`,
-          relTime ? `<span class="exp-time" title="First recorded ${escapeHtml(formatLocalTime(recordedTs))}">Recorded ${escapeHtml(relTime)}</span>` : "",
+          recordedLabel ? `<span class="exp-time" title="First recorded at ${escapeHtml(formatLocalTime(recordedTs))}">${escapeHtml(recordedLabel)}</span>` : "",
           sessText ? `<span class="exp-time" title="Recalled in ${escapeHtml(sessText)}">${escapeHtml(sessText)}</span>` : "",
         ].filter(Boolean);
         const footHtml = footParts.length
           ? `<div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>`
           : "";
 
+        const trophySvg = `<svg class="trophy-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-label="Rank #1"><path d="M5 2.5h6v3.2a3 3 0 0 1-6 0V2.5Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.3"/><path d="M5 3.5H3.2a.7.7 0 0 0-.7.7v.8A2 2 0 0 0 4.5 7H5M11 3.5h1.8a.7.7 0 0 1 .7.7v.8a2 2 0 0 1-2 2H11" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M8 8.7v2.8M5.8 13.5h4.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+        const rankCell =
+          idx === 0
+            ? `<span class="exp-rank is-top" title="Rank #1">${trophySvg}</span>`
+            : `<span class="exp-rank" title="Rank #${idx + 1}">${idx + 1}</span>`;
+
         return `
           <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(m.id)}">
-            <span class="exp-rank">${idx + 1}</span>
+            ${rankCell}
             <div class="mem-row-body">
               <div class="mem-row-top">
                 <div class="mem-row-title-group">
@@ -717,7 +729,7 @@
       sessionsCount ? escapeHtml(formatSessionCount(sessionsCount)) : "",
       isRepo ? escapeHtml(memory.repository || "unknown") : "Cross-repo",
       lastRecallRel ? `Last recalled ${escapeHtml(lastRecallRel)}` : "",
-      memory.firstSeenAt ? `Recorded ${escapeHtml(formatCalendarDate(memory.firstSeenAt))}` : "",
+      memory.firstSeenAt ? escapeHtml(formatTimePhrase("Recorded", memory.firstSeenAt)) : "",
     ].filter(Boolean);
 
     let calloutHtml = "";
@@ -936,11 +948,11 @@
         const scopeTag = item.scope === "repo" ? `<span class="row-kind is-repo">Repo</span>` : `<span class="row-kind is-user">User</span>`;
         const kindTag = `<span class="row-kind ${item.kind === "skill" ? "is-skill" : "is-instruction"}">${item.kind === "skill" ? "Skill" : "Instruction"}</span>`;
         const syncedTag = item.managedByShared ? `<span class="status-tag">Synced</span>` : "";
-        const relTime = formatRelativeTime(item.updatedAt);
+        const updatedLabel = formatTimePhrase("Updated", item.updatedAt);
         const footParts = [
           `<span class="exp-origin">${escapeHtml(item.relativePath)}</span>`,
           item.applyTo ? `<span class="exp-time">${escapeHtml(item.applyTo)}</span>` : "",
-          relTime ? `<span class="exp-time" title="Updated ${escapeHtml(formatLocalTime(item.updatedAt))}">Updated ${escapeHtml(relTime)}</span>` : "",
+          updatedLabel ? `<span class="exp-time" title="Updated at ${escapeHtml(formatLocalTime(item.updatedAt))}">${escapeHtml(updatedLabel)}</span>` : "",
         ].filter(Boolean);
 
         return `
@@ -981,7 +993,7 @@
               item.kind === "skill" ? "Skill" : "Instruction",
               item.applyTo ? `applyTo: <code>${escapeHtml(item.applyTo)}</code>` : "",
               item.managedByShared ? "Managed by Shared repo" : "Local file",
-              item.updatedAt ? `Updated ${escapeHtml(formatShortDate(item.updatedAt))}` : "",
+              item.updatedAt ? `Updated at ${escapeHtml(formatShortDate(item.updatedAt))}` : "",
             ]
               .filter(Boolean)
               .join(" · ")}
