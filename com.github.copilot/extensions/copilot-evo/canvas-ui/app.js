@@ -925,10 +925,40 @@
     $("local-shown-count").textContent = items.length === total ? `${items.length}` : `${items.length} of ${total}`;
 
     if (!items.length) {
+      const hasQuery = Boolean(state.search.trim()) || state.localKind !== "all";
+      const allAssets = snapshot?.localAssets || [];
+      const scopeHasItems =
+        state.localScope === "all"
+          ? allAssets.length > 0
+          : allAssets.some((item) => item.scope === state.localScope);
+
+      let title = "No local instructions or skills";
+      let body =
+        "Graduate a memory or author files in <code>~/.copilot/</code> (or <code>.github/</code> inside a repository session) to see them here.";
+
+      if (hasQuery && scopeHasItems) {
+        title = "No matching local assets";
+        body = "Try clearing your search or switching the type filter.";
+      } else if (state.localScope === "repo") {
+        if (!snapshot?.currentRepo) {
+          title = "No repository workspace open";
+          body =
+            "Open Copilot Evo from a repository session to view <code>.github/skills/</code>, <code>.github/instructions/</code>, <code>.github/copilot-instructions.md</code>, and <code>AGENTS.md</code>.";
+        } else {
+          title = `No repository assets in ${escapeHtml(snapshot.currentRepo)}`;
+          body =
+            "Graduate a repository memory or add files in <code>.github/skills/</code>, <code>.github/instructions/</code>, <code>.github/copilot-instructions.md</code>, or <code>AGENTS.md</code>.";
+        }
+      } else if (state.localScope === "user") {
+        title = "No user instructions or skills";
+        body =
+          "Graduate a user memory or add files in <code>~/.copilot/</code> (<code>copilot-instructions.md</code>, <code>instructions/</code>, or <code>skills/</code>).";
+      }
+
       container.innerHTML = `
         <div class="empty-state">
-          <h3>No local instructions or skills</h3>
-          <p>Graduate a memory or author files in <code>~/.copilot/</code> or <code>.github/</code> to see them here.</p>
+          <h3>${title}</h3>
+          <p>${body}</p>
         </div>
       `;
       return;
