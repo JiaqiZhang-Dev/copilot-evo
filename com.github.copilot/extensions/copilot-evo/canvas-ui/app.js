@@ -275,6 +275,46 @@
     return { total, text: total.toFixed(1), tooltip };
   }
 
+  function computeSharedScore(item) {
+    const up = Number(item.upvotes) || 0;
+    const down = Number(item.downvotes) || 0;
+    const reliability =
+      up + down === 0
+        ? 40
+        : Math.max(
+            0,
+            Math.min(100, Math.round(((up + 0.5) / (up + down + 1)) * 75 + Math.min(25, up * 2.5) - down * 12)),
+          );
+
+    const recalls = Number(item.recallCount) || 0;
+    const recall = recalls > 0 ? Math.min(100, Math.round(Math.log2(recalls + 1) * 28)) : 10;
+
+    const bodyLen = String(item.body || item.description || "").trim().length;
+    const hasTitle = String(item.title || "").trim().length >= 3;
+    const hasScope = Boolean(item.targetRepo || item.applyTo);
+    const clarity = Math.min(100, (bodyLen >= 25 ? 50 : 25) + (hasTitle ? 20 : 0) + (hasScope ? 30 : 0));
+
+    const ts = item.lastUsedAt || item.updatedAt;
+    let freshness = 50;
+    if (ts) {
+      const ageDays = Math.max(0, (Date.now() - new Date(ts).getTime()) / 86400000);
+      if (Number.isFinite(ageDays)) {
+        freshness = ageDays <= 3 ? 100 : ageDays <= 7 ? 85 : ageDays <= 14 ? 70 : ageDays <= 30 ? 55 : 40;
+      }
+    }
+
+    const total = Number((reliability * 0.45 + recall * 0.25 + clarity * 0.15 + freshness * 0.15).toFixed(1));
+    const tooltip = [
+      `Score ${total.toFixed(1)}`,
+      `• Verification ${reliability} × 45% (${(reliability * 0.45).toFixed(1)})`,
+      `• Recall ${recall} × 25% (${(recall * 0.25).toFixed(1)})`,
+      `• Clarity ${clarity} × 15% (${(clarity * 0.15).toFixed(1)})`,
+      `• Freshness ${freshness} × 15% (${(freshness * 0.15).toFixed(1)})`,
+    ].join("\n");
+
+    return { total, text: total.toFixed(1), tooltip };
+  }
+
   function renderScoreRing(score, titleText = "") {
     const val = Math.max(0, Math.min(100, Number(score || 0)));
     const r = 17;
@@ -369,13 +409,18 @@
   function getFilteredShared() {
     const list = snapshot?.shared?.items || [];
     const q = state.search.trim().toLowerCase();
-    return list.filter((item) => {
+    const filtered = list.filter((item) => {
       if (state.sharedKind === "instruction" && item.kind !== "instruction") return false;
       if (state.sharedKind === "skill" && item.kind !== "skill") return false;
       if (state.artifactType !== "all" && item.artifactType !== state.artifactType) return false;
       if (!q) return true;
-      const hay = `${item.title} ${item.slug || ""} ${item.relativePath} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.content}`.toLowerCase();
+      const hay = `${item.id || ""} ${item.title} ${item.slug || ""} ${item.relativePath} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.content}`.toLowerCase();
       return hay.includes(q);
+    });
+    return filtered.sort((a, b) => {
+      const diff = computeSharedScore(b).total - computeSharedScore(a).total;
+      if (diff !== 0) return diff;
+      return (a.title || a.relativePath).localeCompare(b.title || b.relativePath);
     });
   }
 
@@ -1192,45 +1237,70 @@
       return;
     }
 
+    const trophySvg = `<svg class="trophy-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-label="Rank #1"><path d="M5 2.5h6v3.2a3 3 0 0 1-6 0V2.5Z" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.3"/><path d="M5 3.5H3.2a.7.7 0 0 0-.7.7v.8A2 2 0 0 0 4.5 7H5M11 3.5h1.8a.7.7 0 0 1 .7.7v.8a2 2 0 0 1-2 2H11" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M8 8.7v2.8M5.8 13.5h4.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+
     const rows = items
-      .map((item) => {
+      .map((item, idx) => {
         const key = item.id || item.relativePath;
         const selected = key === state.selectedId ? " selected" : "";
         const badge = ARTIFACT_SHORT[item.artifactType] || { label: "Item", cls: "is-path" };
-        const target = item.targetRepo || item.applyTo || "Global";
-        const conflictPill = item.conflict ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>` : "";
-        const votesHtml =
-          (item.upvotes || 0) > 0 || (item.downvotes || 0) > 0
-            ? `<span class="vote-chip is-up">${ICON_THUMB_UP}${item.upvotes || 0}</span>${
-                (item.downvotes || 0) > 0 ? `<span class="vote-chip is-down">${ICON_THUMB_DOWN}${item.downvotes}</span>` : ""
-              }`
-            : "";
-        const recallHtml =
-          (item.recallCount || 0) > 0
-            ? `<span class="exp-repo" title="Recalls">${item.recallCount} recalls</span>`
-            : "";
+        const originLabel = item.targetRepo || (item.applyTo && item.applyTo !== "**" ? item.applyTo : "Cross-repo");
+        const conflictPill = item.conflict
+          ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
+          : "";
+        const score = computeSharedScore(item);
+        const voteHtml = renderVoteBadge({
+          observedUpvotes: Number(item.upvotes) || 0,
+          observedDownvotes: Number(item.downvotes) || 0,
+        });
+        const recalls = Number(item.recallCount) || 0;
+        const updatedLabel = item.updatedAt ? formatTimePhrase("Updated", item.updatedAt) : "";
+        const footParts = [
+          `<span class="exp-origin">${escapeHtml(originLabel)}</span>`,
+          updatedLabel ? `<span class="exp-time" title="Updated at ${escapeHtml(formatLocalTime(item.updatedAt))}">${escapeHtml(updatedLabel)}</span>` : "",
+          recalls > 0 ? `<span class="exp-time" title="Recalled ${recalls} time${recalls === 1 ? "" : "s"}">${recalls} ${recalls === 1 ? "recall" : "recalls"}</span>` : "",
+        ].filter(Boolean);
+        const footHtml = footParts.length
+          ? `<div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>`
+          : "";
+        const rankCell =
+          idx === 0
+            ? `<span class="exp-rank is-top" title="Rank #1">${trophySvg}</span>`
+            : `<span class="exp-rank" title="Rank #${idx + 1}">${idx + 1}</span>`;
+
         return `
           <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
-            <div class="mem-row-top">
-              <div class="mem-row-title-group">
-                <span class="row-kind ${badge.cls}">${escapeHtml(badge.label)}</span>
-                <span class="exp-title">${escapeHtml(item.title || item.relativePath)}</span>
-                <span class="exp-repo" title="${escapeHtml(item.id || item.relativePath)}">${escapeHtml(item.sourceFormat === "v1-json" ? item.id : item.relativePath)}</span>
-                ${conflictPill}
+            ${rankCell}
+            <div class="mem-row-body">
+              <div class="mem-row-top">
+                <div class="mem-row-title-group">
+                  <span class="row-kind ${badge.cls}">${escapeHtml(badge.label)}</span>
+                  <span class="exp-title">${escapeHtml(item.title || item.relativePath)}</span>
+                  ${conflictPill}
+                </div>
               </div>
-              <div class="mem-row-meta">
-                ${votesHtml}
-                ${recallHtml}
-                <span class="exp-target" title="${escapeHtml(target)}">${escapeHtml(target)}</span>
-              </div>
+              <div class="exp-summary">${escapeHtml(item.description || item.body || item.relativePath)}</div>
+              ${footHtml}
             </div>
-            <div class="exp-summary">${escapeHtml(item.description || item.body || item.relativePath)}</div>
+            <div class="mem-row-metrics">
+              <span class="exp-score" title="${escapeHtml(score.tooltip)}">${escapeHtml(score.text)}</span>
+              ${voteHtml || `<span class="seen-label" title="No votes yet">—</span>`}
+            </div>
           </div>
         `;
       })
       .join("");
 
-    container.innerHTML = rows;
+    const headHtml = `
+      <div class="list-head list-head-memories" aria-hidden="true">
+        <span class="list-head-rank">#</span>
+        <span class="list-head-main">Shared guidance</span>
+        <span class="list-head-num">Score</span>
+        <span class="list-head-votes">Voted / Downvoted</span>
+      </div>
+    `;
+
+    container.innerHTML = `${headHtml}${rows}`;
   }
 
   function renderSharedDetail(item) {
@@ -1240,47 +1310,77 @@
       return;
     }
 
-    const typeLabel = ARTIFACT_LABELS[item.artifactType] || item.artifactType;
+    const badge = ARTIFACT_SHORT[item.artifactType] || { label: "Item", cls: "is-path" };
     const grads = getGraduationsForShared(item.id || item.relativePath);
     const refs = item.references || [];
     const isReadOnly = Boolean(item.readOnly);
+    const score = computeSharedScore(item);
+    const up = Number(item.upvotes) || 0;
+    const down = Number(item.downvotes) || 0;
+    const recalls = Number(item.recallCount) || 0;
+    const originLabel = item.targetRepo || (item.applyTo && item.applyTo !== "**" ? `applyTo: ${item.applyTo}` : "Cross-repo");
+    const lastUsedRel = item.lastUsedAt ? formatRelativeTime(item.lastUsedAt) : "";
+    const metaParts = [
+      up ? `<span>${up} voted</span>` : "",
+      down ? `<span>${down} downvoted</span>` : "",
+      recalls ? `<span>${recalls} ${recalls === 1 ? "recall" : "recalls"}</span>` : "",
+      `<span>${escapeHtml(originLabel)}</span>`,
+      lastUsedRel ? `<span>Last used ${escapeHtml(lastUsedRel)}</span>` : "",
+      item.updatedAt ? `<span>${escapeHtml(formatTimePhrase("Updated", item.updatedAt))}</span>` : "",
+    ].filter(Boolean);
+    const displayId = item.id && item.id !== item.relativePath ? item.id : item.relativePath;
+    const activity = Array.isArray(item.recentActivity) ? item.recentActivity : [];
+    const activityLabelMap = {
+      recalled: { text: "Recalled", cls: "is-recalled" },
+      voted: { text: "Voted", cls: "is-voted" },
+      downvoted: { text: "Downvoted", cls: "is-downvoted" },
+    };
+    const activitySectionHtml = activity.length
+      ? `<div class="section-label">Recall &amp; activity (${activity.length})</div>
+         <div class="detail-box is-structured"><div class="usage-list">${activity
+           .map((ev) => {
+             const meta = activityLabelMap[ev.type] || { text: "Observed", cls: "" };
+             const sessionDisplay = ev.sessionName || (ev.sessionId ? `Session ${ev.sessionId.slice(0, 8)}` : "Session");
+             const repoBadge = ev.repository ? `<span class="usage-repo">${escapeHtml(ev.repository)}</span>` : "";
+             const reasonHtml = ev.reason ? `<div class="usage-reason">${escapeHtml(ev.reason)}</div>` : "";
+             return `<div class="usage-item">
+               <div class="usage-item-row">
+                 <div class="usage-main">
+                   <span class="usage-action ${meta.cls}">${meta.text}</span>
+                   <span class="usage-where" title="${escapeHtml(ev.sessionId || "")}">${escapeHtml(sessionDisplay)}</span>
+                   ${repoBadge}
+                 </div>
+                 <span class="usage-value" title="${escapeHtml(ev.ts || "")}">${escapeHtml(formatLocalTime(ev.ts))}</span>
+               </div>
+               ${reasonHtml}
+             </div>`;
+           })
+           .join("")}</div></div>`
+      : `<div class="section-label">Recall &amp; activity</div>
+         <p class="empty-note">${recalls || up || down ? `Historical totals: ${recalls} recalls, ${up} voted, ${down} downvoted. New local recalls and silent votes will appear here.` : "No recall or vote events recorded yet."}</p>`;
 
     pane.innerHTML = `
-      <div class="detail-top">
-        <div class="detail-head-main">
-          <h2>${escapeHtml(item.title || item.relativePath)}</h2>
-          <div class="detail-meta-line">
-            ${[
-              escapeHtml(typeLabel),
-              item.applyTo ? `applyTo: <code>${escapeHtml(item.applyTo)}</code>` : "",
-              item.targetRepo ? escapeHtml(item.targetRepo) : "",
-              item.id && item.id !== item.relativePath ? `<code>${escapeHtml(item.id)}</code>` : "",
-              `<code>${escapeHtml(item.relativePath)}</code>`,
-            ]
-              .filter(Boolean)
-              .join(`<span class="meta-dot" aria-hidden="true">·</span>`)}
+      <div class="detail-top has-action-bar">
+        <div class="detail-title-row">
+          ${renderScoreRing(score.total, score.tooltip)}
+          <div class="detail-head-main">
+            <div class="detail-title-heading">
+              <span class="row-kind ${badge.cls}">${escapeHtml(badge.label)}</span>
+              <h2>${escapeHtml(item.title || item.relativePath)}</h2>
+              <span class="detail-id-sub" title="${escapeHtml(displayId)}">${escapeHtml(displayId)}</span>
+            </div>
+            <div class="detail-meta-line">${metaParts.join("")}</div>
           </div>
         </div>
         <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
       </div>
 
       <div class="detail-action-bar">
-        <div class="detail-action-left">
+        <div class="detail-action-group">
           ${!isReadOnly ? `<button id="btn-shared-edit" class="btn btn-primary" type="button">Edit</button>` : ""}
-          <button id="btn-shared-grad-repo" class="btn ${isReadOnly ? "btn-primary" : ""}" type="button" title="Launch Copilot to graduate into a repository PR">${ICON_SPARKLE} Graduate</button>
+          <button id="btn-shared-grad-repo" class="btn ${isReadOnly ? "btn-primary" : ""}" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate</button>
         </div>
-        <div class="detail-action-right">
-          ${!isReadOnly ? `<button id="btn-shared-remove" class="btn btn-danger-ghost" type="button">${ICON_TRASH} Remove</button>` : ""}
-        </div>
-      </div>
-
-      <div class="section-label">Recall &amp; activity</div>
-      <div class="detail-box detail-activity-row">
-        <span><strong>${Number(item.recallCount) || 0}</strong> recalls</span>
-        <span class="meta-dot" aria-hidden="true">·</span>
-        <span class="vote-chip is-up">${ICON_THUMB_UP}${Number(item.upvotes) || 0}</span>
-        <span class="vote-chip is-down">${ICON_THUMB_DOWN}${Number(item.downvotes) || 0}</span>
-        ${item.lastUsedAt ? `<span class="meta-dot" aria-hidden="true">·</span><span>Last used ${escapeHtml(formatLocalTime(item.lastUsedAt))}</span>` : ""}
+        ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost" type="button">${ICON_TRASH}Remove</button>` : ""}
       </div>
 
       <div class="section-label">Managed local path</div>
@@ -1288,6 +1388,8 @@
 
       <div class="section-label">Content</div>
       <pre class="code-block">${escapeHtml(item.content || "")}</pre>
+
+      ${activitySectionHtml}
 
       ${
         refs.length
