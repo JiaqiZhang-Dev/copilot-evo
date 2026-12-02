@@ -18,6 +18,7 @@ import {
   updateSharedGuidanceItem,
 } from "./shared-guidance.mjs";
 import { DREAMING_NOTE, loadMineState } from "./mining.mjs";
+import { collectRecentEvents, listLocalAssets } from "./local-assets.mjs";
 import {
   applyUserGraduation,
   loadGraduations,
@@ -110,6 +111,17 @@ export function createEvoCanvasServer({
     const graduations = loadGraduations(resolvedEvoHome).records;
     const mineState = loadMineState(resolvedEvoHome);
     const pendingRepoPrs = graduations.filter((g) => g.path === "repository-pr" && g.status === "pending").length;
+    const localAssets = listLocalAssets({
+      copilotHome: resolvedCopilotHome,
+      workingDirectory: getWorkingDirectory(),
+      sharedItems: shared.items,
+    });
+    const events = collectRecentEvents({
+      observedMemories,
+      graduations,
+      mineState,
+      shared,
+    });
 
     return {
       evoHome: resolvedEvoHome,
@@ -118,6 +130,8 @@ export function createEvoCanvasServer({
       currentSession: getSessionInfo(),
       observedMemories,
       shared,
+      localAssets,
+      events,
       graduations,
       mining: {
         minedSessions: Object.keys(mineState.sessions || {}).length,
@@ -129,6 +143,8 @@ export function createEvoCanvasServer({
         userMemories: observedMemories.counts.user,
         repositoryMemories: observedMemories.counts.repository,
         shared: shared.items.length,
+        localAssets: localAssets.length,
+        events: events.length,
         conflicts: (shared.conflicts || []).length,
         pendingRepoPrs,
       },

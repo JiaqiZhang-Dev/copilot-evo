@@ -23,6 +23,9 @@
     sort: "score", // votes | graduation | newest | subject
     sharedKind: "all",
     artifactType: "all",
+    localScope: "all",
+    localKind: "all",
+    eventKind: "all",
     search: "",
     selectedId: "",
   };
@@ -482,13 +485,20 @@
     telemetry.title = telemetry.textContent;
 
     $("count-memories").textContent = String(counts.memories);
+    $("count-local").textContent = String(counts.localAssets || 0);
     $("count-shared").textContent = String(counts.shared);
+    $("count-events").textContent = String(counts.events || 0);
     $("conflict-dot").classList.toggle("hidden", !(counts.conflicts > 0));
 
     // Scope & shared kind counts on the left segmented switches.
     $("scope-count-all").textContent = String(counts.memories || 0);
     $("scope-count-user").textContent = String(counts.userMemories || 0);
     $("scope-count-repo").textContent = String(counts.repositoryMemories || 0);
+
+    const localItems = snapshot.localAssets || [];
+    $("local-count-all").textContent = String(localItems.length);
+    $("local-count-user").textContent = String(localItems.filter((i) => i.scope === "user").length);
+    $("local-count-repo").textContent = String(localItems.filter((i) => i.scope === "repo").length);
 
     const sharedItems = snapshot.shared?.items || [];
     $("shared-count-all").textContent = String(sharedItems.length);
@@ -506,27 +516,49 @@
 
     $("tab-memories").classList.toggle("active", state.tab === "memories");
     $("tab-memories").setAttribute("aria-selected", String(state.tab === "memories"));
+    $("tab-local").classList.toggle("active", state.tab === "local");
+    $("tab-local").setAttribute("aria-selected", String(state.tab === "local"));
     $("tab-shared").classList.toggle("active", state.tab === "shared");
     $("tab-shared").setAttribute("aria-selected", String(state.tab === "shared"));
+    $("tab-events").classList.toggle("active", state.tab === "events");
+    $("tab-events").setAttribute("aria-selected", String(state.tab === "events"));
 
     $("memories-scope-switch").classList.toggle("hidden", state.tab !== "memories");
     $("memories-sort").classList.toggle("hidden", state.tab !== "memories");
     $("memories-subbar").classList.toggle("hidden", state.tab !== "memories");
+    $("local-scope-switch").classList.toggle("hidden", state.tab !== "local");
+    $("local-filters").classList.toggle("hidden", state.tab !== "local");
     $("shared-kind-switch").classList.toggle("hidden", state.tab !== "shared");
     $("shared-filters").classList.toggle("hidden", state.tab !== "shared");
+    $("events-filters").classList.toggle("hidden", state.tab !== "events");
     $("search-input").placeholder =
-      state.tab === "memories" ? "Search subject, fact, or repo…" : "Search shared instructions and skills…";
+      state.tab === "memories"
+        ? "Search subject, fact, or repo…"
+        : state.tab === "local"
+          ? "Search local instructions, skills, or paths…"
+          : state.tab === "events"
+            ? "Search events by subject, action, or repo…"
+            : "Search shared instructions and skills…";
 
     $("memories-sort").value = state.sort;
 
     document.querySelectorAll("#memories-scope-switch .seg").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.scope === state.scope);
     });
+    document.querySelectorAll("#local-scope-switch .seg").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.localScope === state.localScope);
+    });
+    document.querySelectorAll("#local-filters .chip").forEach((chip) => {
+      chip.classList.toggle("active", chip.dataset.localKind === state.localKind);
+    });
     document.querySelectorAll("#shared-kind-switch .seg").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.sharedKind === state.sharedKind);
     });
     document.querySelectorAll("#shared-filters .chip").forEach((chip) => {
       chip.classList.toggle("active", chip.dataset.artifact === state.artifactType);
+    });
+    document.querySelectorAll("#events-filters .chip").forEach((chip) => {
+      chip.classList.toggle("active", chip.dataset.eventKind === state.eventKind);
     });
 
     if (state.tab === "memories") {
@@ -785,6 +817,208 @@
     });
   }
 
+  function getFilteredLocalAssets() {
+    const list = snapshot?.localAssets || [];
+    const q = state.search.trim().toLowerCase();
+    return list.filter((item) => {
+      if (state.localScope !== "all" && item.scope !== state.localScope) return false;
+      if (state.localKind !== "all" && item.kind !== state.localKind) return false;
+      if (!q) return true;
+      const hay = `${item.title} ${item.description} ${item.relativePath} ${item.applyTo} ${item.content}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function getFilteredEvents() {
+    const list = snapshot?.events || [];
+    const q = state.search.trim().toLowerCase();
+    return list.filter((ev) => {
+      if (state.eventKind !== "all" && ev.kind !== state.eventKind) return false;
+      if (!q) return true;
+      const hay = `${ev.title} ${ev.summary} ${ev.meta} ${ev.kind}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  function renderLocalList(items) {
+    const container = $("item-list");
+    const total = (snapshot?.localAssets || []).length;
+    $("local-shown-count").textContent = items.length === total ? `${items.length}` : `${items.length} of ${total}`;
+
+    if (!items.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <h3>No local instructions or skills</h3>
+          <p>Graduate a memory or author files in <code>~/.copilot/</code> or <code>.github/</code> to see them here.</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = items
+      .map((item, idx) => {
+        const selected = item.id === state.selectedId ? " selected" : "";
+        const scopeTag = item.scope === "repo" ? `<span class="row-kind is-repo">Repo</span>` : `<span class="row-kind is-user">User</span>`;
+        const kindTag = `<span class="row-kind ${item.kind === "skill" ? "is-skill" : "is-instruction"}">${item.kind === "skill" ? "Skill" : "Instruction"}</span>`;
+        const syncedTag = item.managedByShared ? `<span class="status-tag">Synced</span>` : "";
+        const relTime = formatRelativeTime(item.updatedAt);
+        const footParts = [
+          `<span class="exp-origin">${escapeHtml(item.relativePath)}</span>`,
+          item.applyTo ? `<span class="exp-time">${escapeHtml(item.applyTo)}</span>` : "",
+          relTime ? `<span class="exp-time" title="${escapeHtml(formatLocalTime(item.updatedAt))}">${escapeHtml(relTime)}</span>` : "",
+        ].filter(Boolean);
+
+        return `
+          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.id)}">
+            <span class="exp-rank">${idx + 1}</span>
+            <div class="mem-row-body">
+              <div class="mem-row-top">
+                <div class="mem-row-title-group">
+                  ${scopeTag}
+                  ${kindTag}
+                  <span class="exp-title">${escapeHtml(item.title)}</span>
+                  ${syncedTag}
+                </div>
+              </div>
+              ${item.description ? `<div class="exp-summary">${escapeHtml(item.description)}</div>` : ""}
+              <div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function renderLocalDetail(item) {
+    const pane = $("detail-content");
+    if (!item) {
+      pane.innerHTML = "";
+      return;
+    }
+    const scopeLabel = item.scope === "repo" ? "Repository (.github/)" : "Personal (~/.copilot/)";
+    pane.innerHTML = `
+      <div class="detail-top">
+        <div class="detail-head-main">
+          <h2>${escapeHtml(item.title)}</h2>
+          <div class="detail-meta-line">
+            ${[
+              escapeHtml(scopeLabel),
+              item.kind === "skill" ? "Skill" : "Instruction",
+              item.applyTo ? `applyTo: <code>${escapeHtml(item.applyTo)}</code>` : "",
+              item.managedByShared ? "Managed by Shared repo" : "Local file",
+              item.updatedAt ? `Updated ${escapeHtml(formatShortDate(item.updatedAt))}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+        </div>
+        <div class="detail-actions">
+          <button id="btn-close-detail" class="btn btn-xs btn-quiet" type="button">Close</button>
+        </div>
+      </div>
+      <div class="detail-box"><code>${escapeHtml(item.filePath)}</code></div>
+      <div class="section-label">Content</div>
+      <pre class="code-block">${escapeHtml(item.content || "")}</pre>
+    `;
+    $("btn-close-detail")?.addEventListener("click", () => {
+      state.selectedId = "";
+      render();
+    });
+  }
+
+  function renderEventsList(items) {
+    const container = $("item-list");
+    const total = (snapshot?.events || []).length;
+    $("events-shown-count").textContent = items.length === total ? `${items.length}` : `${items.length} of ${total}`;
+
+    if (!items.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <h3>No matching events</h3>
+          <p>Events appear as Copilot saves/votes memories, mines sessions, or graduates guidance.</p>
+        </div>
+      `;
+      return;
+    }
+
+    const kindLabels = {
+      saved: { text: "Saved", cls: "is-ev-saved" },
+      upvoted: { text: "Upvoted", cls: "is-ev-upvoted" },
+      downvoted: { text: "Downvoted", cls: "is-ev-downvoted" },
+      graduated: { text: "Graduated", cls: "is-ev-graduated" },
+      mined: { text: "Mined", cls: "is-ev-mined" },
+      synced: { text: "Synced", cls: "is-ev-synced" },
+    };
+
+    container.innerHTML = items
+      .map((ev, idx) => {
+        const selected = ev.id === state.selectedId ? " selected" : "";
+        const badge = kindLabels[ev.kind] || { text: ev.kind, cls: "is-ev-mined" };
+        const relTime = formatRelativeTime(ev.timestamp);
+        const footParts = [
+          ev.meta ? `<span class="exp-origin">${escapeHtml(ev.meta)}</span>` : "",
+          relTime ? `<span class="exp-time" title="${escapeHtml(formatLocalTime(ev.timestamp))}">${escapeHtml(relTime)}</span>` : "",
+        ].filter(Boolean);
+
+        return `
+          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(ev.id)}">
+            <span class="exp-rank">${idx + 1}</span>
+            <div class="mem-row-body">
+              <div class="mem-row-top">
+                <div class="mem-row-title-group">
+                  <span class="row-kind ${badge.cls}">${escapeHtml(badge.text)}</span>
+                  <span class="exp-title">${escapeHtml(ev.title)}</span>
+                </div>
+              </div>
+              ${ev.summary ? `<div class="exp-summary">${escapeHtml(ev.summary)}</div>` : ""}
+              ${footParts.length ? `<div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>` : ""}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function renderEventDetail(ev) {
+    const pane = $("detail-content");
+    if (!ev) {
+      pane.innerHTML = "";
+      return;
+    }
+    pane.innerHTML = `
+      <div class="detail-top">
+        <div class="detail-head-main">
+          <h2>${escapeHtml(ev.title)}</h2>
+          <div class="detail-meta-line">
+            ${[escapeHtml(ev.kind), escapeHtml(ev.meta || ""), ev.timestamp ? escapeHtml(formatLocalTime(ev.timestamp)) : ""]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+        </div>
+        <div class="detail-actions">
+          ${ev.memoryId ? `<button id="btn-event-open-memory" class="btn btn-xs btn-primary" type="button">View memory</button>` : ""}
+          ${ev.prUrl ? `<a class="btn btn-xs btn-quiet" href="${escapeHtml(ev.prUrl)}" target="_blank" rel="noopener noreferrer">Open PR ↗</a>` : ""}
+          <button id="btn-close-detail" class="btn btn-xs btn-quiet" type="button">Close</button>
+        </div>
+      </div>
+      ${ev.summary ? `<div class="detail-box">${escapeHtml(ev.summary)}</div>` : ""}
+    `;
+    $("btn-close-detail")?.addEventListener("click", () => {
+      state.selectedId = "";
+      render();
+    });
+    $("btn-event-open-memory")?.addEventListener("click", () => {
+      state.tab = "memories";
+      state.scope = "all";
+      state.repo = "all";
+      state.signal = "all";
+      state.search = "";
+      $("search-input").value = "";
+      state.selectedId = ev.memoryId;
+      render();
+    });
+  }
+
   function renderSharedList(items) {
     const container = $("item-list");
     const total = snapshot?.counts?.shared || 0;
@@ -955,6 +1189,18 @@
       if (state.selectedId && !selectedItem) state.selectedId = "";
       renderMemoriesList(currentItems);
       renderMemoryDetail(selectedItem);
+    } else if (state.tab === "local") {
+      currentItems = getFilteredLocalAssets();
+      selectedItem = currentItems.find((i) => i.id === state.selectedId) || null;
+      if (state.selectedId && !selectedItem) state.selectedId = "";
+      renderLocalList(currentItems);
+      renderLocalDetail(selectedItem);
+    } else if (state.tab === "events") {
+      currentItems = getFilteredEvents();
+      selectedItem = currentItems.find((e) => e.id === state.selectedId) || null;
+      if (state.selectedId && !selectedItem) state.selectedId = "";
+      renderEventsList(currentItems);
+      renderEventDetail(selectedItem);
     } else {
       currentItems = getFilteredShared();
       selectedItem = currentItems.find((i) => i.relativePath === state.selectedId) || null;
@@ -1416,10 +1662,42 @@
       state.selectedId = "";
       render();
     });
+    $("tab-local").addEventListener("click", () => {
+      state.tab = "local";
+      state.selectedId = "";
+      render();
+    });
     $("tab-shared").addEventListener("click", () => {
       state.tab = "shared";
       state.selectedId = "";
       render();
+    });
+    $("tab-events").addEventListener("click", () => {
+      state.tab = "events";
+      state.selectedId = "";
+      render();
+    });
+
+    document.querySelectorAll("#local-scope-switch .seg").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.localScope = btn.dataset.localScope;
+        state.selectedId = "";
+        render();
+      });
+    });
+    document.querySelectorAll("#local-filters .chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        state.localKind = chip.dataset.localKind;
+        state.selectedId = "";
+        render();
+      });
+    });
+    document.querySelectorAll("#events-filters .chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        state.eventKind = chip.dataset.eventKind;
+        state.selectedId = "";
+        render();
+      });
     });
 
     $("search-input").addEventListener("input", (e) => {

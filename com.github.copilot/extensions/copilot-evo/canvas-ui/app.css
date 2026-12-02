@@ -327,14 +327,14 @@ code {
   border: none;
   background: transparent;
   color: var(--muted);
-  padding: 8px 1px;
+  padding: 8px 2px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  border-bottom: 1.5px solid transparent;
+  border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   transition: color 0.14s ease, border-color 0.14s ease;
 }
@@ -346,18 +346,18 @@ code {
 .tab.active {
   color: var(--text);
   font-weight: 600;
-  border-bottom-color: var(--accent);
+  border-bottom-color: var(--text);
 }
 
 .tab-pill {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .tab.active .tab-pill {
-  color: var(--accent);
+  color: var(--muted);
 }
 
 .conflict-dot {
@@ -826,10 +826,34 @@ code {
 .row-kind.is-path,
 .row-kind.is-always,
 .row-kind.is-skill,
-.row-kind.is-repo-skill {
+.row-kind.is-repo-skill,
+.row-kind.is-instruction {
   background: var(--accent-muted);
   color: var(--accent-deep);
   border-color: transparent;
+}
+
+.row-kind.is-ev-saved {
+  background: var(--accent-muted);
+  color: var(--accent);
+}
+
+.row-kind.is-ev-upvoted,
+.row-kind.is-ev-graduated {
+  background: var(--ok-muted);
+  color: var(--ok-dot);
+}
+
+.row-kind.is-ev-downvoted {
+  background: var(--danger-muted);
+  color: var(--danger);
+}
+
+.row-kind.is-ev-mined,
+.row-kind.is-ev-synced {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-color: var(--border);
 }
 
 .exp-title {
