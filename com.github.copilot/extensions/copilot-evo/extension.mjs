@@ -32,6 +32,7 @@ import {
   applyRepoGraduation,
   applyUserGraduation,
   buildDedicatedGraduationPrompt,
+  buildDedicatedSharePrompt,
   buildDedicatedUserGraduationPrompt,
   loadGraduations,
   planRepoGraduation,
@@ -90,9 +91,9 @@ const canvasServer = createEvoCanvasServer({
   getCurrentRepo: () => detectRepoSlug(lastWorkingDirectory),
   getWorkingDirectory: () => lastWorkingDirectory,
   getSessionInfo: getActiveSessionMeta,
-  onUserGraduateRequest: async ({ memory, targetType }) => {
+  onUserGraduateRequest: async ({ memory, targetType, userNotes }) => {
     if (!activeSession) throw new Error("Active session unavailable.");
-    const dedicatedPrompt = buildDedicatedUserGraduationPrompt({ memory, targetType });
+    const dedicatedPrompt = buildDedicatedUserGraduationPrompt({ memory, targetType, userNotes });
     const prompt = [
       "[copilot-evo user graduation] Launch a dedicated session to graduate this personal user memory into `~/.copilot/` without disturbing active work:",
       "",
@@ -106,15 +107,31 @@ const canvasServer = createEvoCanvasServer({
     ].join("\n");
     await activeSession.send({ prompt });
   },
-  onRepoGraduateRequest: async ({ sourceType, item, repository, targetType }) => {
+  onRepoGraduateRequest: async ({ sourceType, item, repository, targetType, userNotes }) => {
     if (!activeSession) throw new Error("Active session unavailable.");
-    const dedicatedPrompt = buildDedicatedGraduationPrompt({ item, repository, targetType });
+    const dedicatedPrompt = buildDedicatedGraduationPrompt({ item, repository, targetType, userNotes });
     const prompt = [
       `[copilot-evo repository graduation] Launch a dedicated repository session to graduate this ${sourceType} item into \`${repository || "the target repository"}\` without disturbing active work:`,
       "",
       "1. Check if `create_session` (and `list_repositories` to find the target repository's `project_id`) is available in this host.",
       "2. If available, create a **new dedicated session** in the target repository with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
       "3. If launching a new session is unavailable in this host, do NOT run repository graduation inline in the active conversation; instead, tell the user to open a new session in the target repository and paste this ready-to-run prompt:",
+      "",
+      "```markdown",
+      dedicatedPrompt,
+      "```",
+    ].join("\n");
+    await activeSession.send({ prompt });
+  },
+  onShareLaunchRequest: async ({ memory, sharedRepoUrl, sharedBranch, userNotes }) => {
+    if (!activeSession) throw new Error("Active session unavailable.");
+    const dedicatedPrompt = buildDedicatedSharePrompt({ memory, sharedRepoUrl, sharedBranch, userNotes });
+    const prompt = [
+      `[copilot-evo share with team] Launch a dedicated session to refine and share this memory with the team repo (\`${sharedRepoUrl}\`) without disturbing active work:`,
+      "",
+      "1. Check if `create_session` is available in this host.",
+      "2. If available, create a **new dedicated chat session** (`session_kind: \"chat\"`, `name: \"Share with team\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
+      "3. If launching a new session is unavailable in this host, do NOT publish inline without asking; instead, give the user this ready-to-run prompt for a new session:",
       "",
       "```markdown",
       dedicatedPrompt,

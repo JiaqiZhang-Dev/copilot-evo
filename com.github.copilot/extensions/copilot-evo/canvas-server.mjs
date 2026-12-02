@@ -13,6 +13,7 @@ import {
   getSharedGuidanceItem,
   listSharedGuidance,
   publishSharedGuidance,
+  readSharedConfig,
   removeSharedGuidanceItem,
   syncSharedGuidance,
   updateSharedGuidanceItem,
@@ -83,6 +84,7 @@ export function createEvoCanvasServer({
   getSessionInfo = () => ({}),
   onUserGraduateRequest = null,
   onRepoGraduateRequest = null,
+  onShareLaunchRequest = null,
   onMineRequest = null,
   idleCloseDelayMs = 15_000,
 } = {}) {
@@ -339,6 +341,7 @@ export function createEvoCanvasServer({
             await onUserGraduateRequest({
               memory,
               targetType: String(body.targetType || ""),
+              userNotes: String(body.userNotes || "").trim(),
             });
             result = { ok: true, launched: true };
           }
@@ -364,8 +367,33 @@ export function createEvoCanvasServer({
               item,
               repository: String(body.repository || item.repository || item.targetRepo || getCurrentRepo() || ""),
               targetType: String(body.targetType || ""),
+              userNotes: String(body.userNotes || "").trim(),
             });
             result = { ok: true, launched: true };
+          }
+        }
+      } else if (reqUrl.pathname === "/api/shared/launch") {
+        if (typeof onShareLaunchRequest !== "function") {
+          result = { ok: false, error: "Copilot session bridge is unavailable." };
+        } else {
+          const sharedConfig = readSharedConfig(resolvedEvoHome);
+          if (!sharedConfig?.repo) {
+            result = { ok: false, error: "Connect a private shared guidance repository first." };
+          } else {
+            const memory = findObservedMemoryById(body.id || body.memoryId || "", {
+              sessionStateDir: resolvedSessionStateDir,
+            });
+            if (!memory) {
+              result = { ok: false, error: "Observed memory not found." };
+            } else {
+              await onShareLaunchRequest({
+                memory,
+                sharedRepoUrl: sharedConfig.repo,
+                sharedBranch: sharedConfig.branch || "",
+                userNotes: String(body.userNotes || "").trim(),
+              });
+              result = { ok: true, launched: true };
+            }
           }
         }
       } else if (reqUrl.pathname === "/api/graduate/refresh-pr") {

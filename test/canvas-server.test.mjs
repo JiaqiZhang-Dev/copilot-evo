@@ -90,6 +90,7 @@ test("v2 evo canvas server serves two-view UI, enforces security, and supports s
   const mineLaunches = [];
   const userGradLaunches = [];
   const repoGradLaunches = [];
+  const shareLaunches = [];
   const server = createEvoCanvasServer({
     evoHome,
     copilotHome,
@@ -98,6 +99,7 @@ test("v2 evo canvas server serves two-view UI, enforces security, and supports s
     onMineRequest: async (payload) => mineLaunches.push(payload),
     onUserGraduateRequest: async (payload) => userGradLaunches.push(payload),
     onRepoGraduateRequest: async (payload) => repoGradLaunches.push(payload),
+    onShareLaunchRequest: async (payload) => shareLaunches.push(payload),
     idleCloseDelayMs: 0,
   });
 
@@ -224,18 +226,31 @@ test("v2 evo canvas server serves two-view UI, enforces security, and supports s
 
     const userGradRes = await post("/api/graduate/user-launch", {
       id: userMem.id,
+      userNotes: "Turn into a short bullet in my markdown instructions",
     });
     assert.equal(userGradRes.status, 200);
     assert.equal(userGradLaunches.length, 1);
     assert.equal(userGradLaunches[0].memory.id, userMem.id);
+    assert.equal(userGradLaunches[0].userNotes, "Turn into a short bullet in my markdown instructions");
 
     const repoGradRes = await post("/api/graduate/repo-launch", {
       sourceType: "repository-memory",
       id: repoMem.id,
+      userNotes: "Scope to package.json scripts",
     });
     assert.equal(repoGradRes.status, 200);
     assert.equal(repoGradLaunches.length, 1);
     assert.equal(repoGradLaunches[0].item.id, repoMem.id);
+    assert.equal(repoGradLaunches[0].userNotes, "Scope to package.json scripts");
+
+    const shareLaunchRes = await post("/api/shared/launch", {
+      id: userMem.id,
+      userNotes: "Generalize for all team markdown repos",
+    });
+    assert.equal(shareLaunchRes.status, 200);
+    assert.equal(shareLaunches.length, 1);
+    assert.equal(shareLaunches[0].memory.id, userMem.id);
+    assert.equal(shareLaunches[0].userNotes, "Generalize for all team markdown repos");
   } finally {
     await server.closeInstance({ instanceId: "v2-panel-1" });
     fs.rmSync(tmpRoot, { recursive: true, force: true });

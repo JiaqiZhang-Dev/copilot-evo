@@ -879,11 +879,12 @@ export async function refreshRepoGraduationPrStatus({
   }
 }
 
-export function buildDedicatedGraduationPrompt({ item, repository = "", targetType = "" } = {}) {
+export function buildDedicatedGraduationPrompt({ item, repository = "", targetType = "", userNotes = "" } = {}) {
   const title = item?.title || item?.subject || "Guidance item";
   const body = item?.body || item?.fact || "";
   const repoLabel = normalizeRepoSlug(repository || item?.repository || item?.targetRepo || "") || "<target-repo>";
   const targetHint = targetType ? `Preferred asset type: \`${targetType}\`.` : "";
+  const trimmedNotes = String(userNotes || "").trim();
   return [
     `Graduate the following guidance into \`${repoLabel}\`'s repository Copilot assets in this dedicated session:`,
     "",
@@ -891,6 +892,7 @@ export function buildDedicatedGraduationPrompt({ item, repository = "", targetTy
     `- **Guidance:** ${body}`,
     ...(item?.reason ? [`- **Reason:** ${item.reason}`] : []),
     ...(targetHint ? [`- ${targetHint}`] : []),
+    ...(trimmedNotes ? ["", "**User refinement notes:**", trimmedNotes] : []),
     "",
     "Steps:",
     "1. Verify this guidance is accurate, durable, and useful to all repository contributors (excluding personal preferences or temporary workarounds).",
@@ -900,11 +902,12 @@ export function buildDedicatedGraduationPrompt({ item, repository = "", targetTy
   ].join("\n");
 }
 
-export function buildDedicatedUserGraduationPrompt({ memory, targetType = "" } = {}) {
+export function buildDedicatedUserGraduationPrompt({ memory, targetType = "", userNotes = "" } = {}) {
   const subject = memory?.subject || "User preference";
   const fact = memory?.fact || "";
   const id = memory?.id || "";
   const targetHint = targetType ? `Preferred asset type: \`${targetType}\`.` : "";
+  const trimmedNotes = String(userNotes || "").trim();
   return [
     "Graduate the following personal user memory into `~/.copilot/` in this dedicated session:",
     "",
@@ -914,6 +917,7 @@ export function buildDedicatedUserGraduationPrompt({ memory, targetType = "" } =
     ...(memory?.reason ? [`- **Context:** ${memory.reason}`] : []),
     ...(memory?.citations ? [`- **Citations:** ${memory.citations}`] : []),
     ...(targetHint ? [`- ${targetHint}`] : []),
+    ...(trimmedNotes ? ["", "**User refinement notes:**", trimmedNotes] : []),
     "",
     "Steps:",
     "1. Inspect existing files under `~/.copilot/` (`copilot-instructions.md`, `instructions/*.md`, and `skills/*/SKILL.md`) to check current structure and avoid semantic duplicates or conflicts.",
@@ -924,5 +928,31 @@ export function buildDedicatedUserGraduationPrompt({ memory, targetType = "" } =
     "3. Rewrite the memory into a concise, imperative instruction (do not copy meta-commentary such as 'The user explicitly established...').",
     "4. Show the user the proposed file path and exact diff/content and ask for confirmation before writing.",
     "5. After confirmation, write the file cleanly and record the graduation via `evo_graduate` (`action: \"apply\"`, `path: \"local-user\"`, `memoryId`, `confirm: true`) if appropriate.",
+  ].join("\n");
+}
+
+export function buildDedicatedSharePrompt({ memory, sharedRepoUrl = "", sharedBranch = "", userNotes = "" } = {}) {
+  const subject = memory?.subject || "Team guidance";
+  const fact = memory?.fact || "";
+  const id = memory?.id || "";
+  const scopeLabel = memory?.scope === "repository" ? `repository (${memory.repository || "unknown"})` : "user (cross-repo)";
+  const trimmedNotes = String(userNotes || "").trim();
+  return [
+    `Share the following Copilot memory with the team via the connected shared guidance repository (\`${sharedRepoUrl || "(connected shared repo)"}\`${sharedBranch ? ` on branch \`${sharedBranch}\`` : ""}):`,
+    "",
+    `- **Memory ID:** ${id || "(unknown)"}`,
+    `- **Scope:** ${scopeLabel}`,
+    `- **Subject:** ${subject}`,
+    `- **Fact:** ${fact}`,
+    ...(memory?.reason ? [`- **Context:** ${memory.reason}`] : []),
+    ...(memory?.citations ? [`- **Citations:** ${memory.citations}`] : []),
+    ...(trimmedNotes ? ["", "**User refinement notes:**", trimmedNotes] : []),
+    "",
+    "Steps:",
+    "1. Inspect existing team guidance using `evo_shared_guidance` (`action: \"list\"`) to check for duplicates or an existing instruction/skill this should merge into.",
+    "2. Determine the best artifact format and scope for the whole team (`path-scoped-instruction`, `always-on-instruction`, `cross-repo-skill`, or `repo-targeted-skill`), inferring `applyTo` / target repository or asking one quick clarifying question only if genuinely ambiguous.",
+    "3. Rewrite the memory into clean, team-ready guidance: remove personal phrasing, local paths, or sensitive details, and honor any user refinement notes above.",
+    "4. Show a concise preview of the target path and content and ask for explicit confirmation before publishing.",
+    "5. After confirmation, publish via `evo_shared_guidance` (`action: \"publish\"` or `\"update\"`, `confirm: true`). Never modify or delete the user's original Copilot memory.",
   ].join("\n");
 }

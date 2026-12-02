@@ -1245,6 +1245,21 @@ code {
   flex-shrink: 0;
 }
 
+.launch-notes-input {
+  width: 100%;
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.45;
+  font-family: inherit;
+}
+
+.launch-hint {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
 .detail-head-main {
   min-width: 0;
   flex: 1;

@@ -779,12 +779,10 @@
         <div class="detail-action-group">
           ${
             isRepo
-              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into a .github/ instruction or skill PR"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Graduate with Copilot</button>`
-              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into ~/.copilot/ instructions or skills"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Graduate with Copilot</button>`
+              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into a .github/ instruction or skill PR"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Graduate</button>`
+              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into ~/.copilot/ instructions or skills"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Graduate</button>`
           }
-          <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Create a sanitized copy in your team's private shared repo" : "Connect a private shared repo first to publish"}">
-            Share with team
-          </button>
+          <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Launch a dedicated Copilot session to refine and share this with your team" : "Connect a private shared repo first to share with your team"}"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Share with team</button>
         </div>
         <a class="btn-danger-ghost" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer" title="Delete or manage this memory in GitHub Copilot Memory settings"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 1 1 1.492-.15ZM6.5 1.75V3h3V1.75a.25.25 0 0 0-.25-.25h-2.5a.25.25 0 0 0-.25.25Z"></path></svg>Delete on GitHub</a>
       </div>
@@ -888,9 +886,11 @@
       state.selectedId = "";
       render();
     });
-    $("btn-detail-share")?.addEventListener("click", () => openShareModal(memory));
-    $("btn-detail-grad-user")?.addEventListener("click", () => launchUserGraduation(memory));
-    $("btn-detail-grad-repo")?.addEventListener("click", () => launchRepoGraduation("repository-memory", memory));
+    $("btn-detail-share")?.addEventListener("click", () => openCopilotLaunchModal({ mode: "share", memory }));
+    $("btn-detail-grad-user")?.addEventListener("click", () => openCopilotLaunchModal({ mode: "grad-user", memory }));
+    $("btn-detail-grad-repo")?.addEventListener("click", () =>
+      openCopilotLaunchModal({ mode: "grad-repo", sourceType: "repository-memory", item: memory })
+    );
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
       btn.addEventListener("click", () => refreshPrStatus(btn.dataset.refreshPr));
     });
@@ -1303,7 +1303,9 @@
       render();
     });
     $("btn-shared-edit")?.addEventListener("click", () => openEditSharedModal(item));
-    $("btn-shared-grad-repo")?.addEventListener("click", () => launchRepoGraduation("shared", item));
+    $("btn-shared-grad-repo")?.addEventListener("click", () =>
+      openCopilotLaunchModal({ mode: "grad-repo", sourceType: "shared", item })
+    );
     $("btn-shared-remove")?.addEventListener("click", () => openRemoveSharedModal(item));
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
       btn.addEventListener("click", () => refreshPrStatus(btn.dataset.refreshPr));
@@ -1742,28 +1744,103 @@
     }
   }
 
-  async function launchUserGraduation(memory) {
+  let pendingCopilotLaunch = null;
+  const SPARKLE_SVG = `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>`;
+
+  function openCopilotLaunchModal(config) {
+    if (config.mode === "share" && !snapshot?.shared?.connected) {
+      openRepoModal();
+      showToast("Connect a private shared repository first to share with your team.");
+      return;
+    }
+    pendingCopilotLaunch = config;
+    setModalError("copilot-launch-error", "");
+    const titleEl = $("copilot-launch-title");
+    const descEl = $("copilot-launch-desc");
+    const ctxEl = $("copilot-launch-context");
+    const notesEl = $("copilot-launch-notes");
+    const submitBtn = $("btn-copilot-launch-submit");
+    notesEl.value = "";
+
+    if (config.mode === "share") {
+      const repoLabel = snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
+      titleEl.textContent = "Share with team";
+      descEl.textContent =
+        "Copilot will start a new session to check for duplicates, refine phrasing for teammates, and confirm before publishing.";
+      ctxEl.innerHTML = `<strong>${escapeHtml(config.memory.subject)}</strong> · Team repo: <code>${escapeHtml(repoLabel)}</code>`;
+      notesEl.placeholder = 'e.g. "Apply only to TypeScript repos", "Merge into our PR review skill", or leave blank…';
+      submitBtn.innerHTML = `${SPARKLE_SVG}Share with team`;
+    } else if (config.mode === "grad-user") {
+      titleEl.textContent = "Graduate to instructions / skills";
+      descEl.textContent =
+        "Copilot will start a new session to inspect ~/.copilot/, pick the right instruction or skill file, and confirm before writing.";
+      ctxEl.innerHTML = `<strong>${escapeHtml(config.memory.subject)}</strong> · Target: <code>~/.copilot/</code>`;
+      notesEl.placeholder = 'e.g. "Turn this into a skill", "Merge into my existing rules", or leave blank…';
+      submitBtn.innerHTML = `${SPARKLE_SVG}Graduate`;
+    } else {
+      const repoLabel = config.item.repository || config.item.targetRepo || snapshot?.currentRepo || "target repository";
+      titleEl.textContent = "Graduate to repository PR";
+      descEl.textContent =
+        "Copilot will start a new session in the target repository to inspect .github/, propose the right asset, and confirm before opening a PR.";
+      ctxEl.innerHTML = `<strong>${escapeHtml(config.item.title || config.item.subject || "Item")}</strong> · Target: <code>${escapeHtml(repoLabel)}</code>`;
+      notesEl.placeholder = 'e.g. "Add as a path-scoped instruction for src/api/**", or leave blank…';
+      submitBtn.innerHTML = `${SPARKLE_SVG}Graduate`;
+    }
+
+    openModal("modal-copilot-launch");
+    notesEl.focus();
+  }
+
+  async function handleCopilotLaunchSubmit() {
+    if (!pendingCopilotLaunch) return;
+    setModalError("copilot-launch-error", "");
+    const userNotes = $("copilot-launch-notes").value.trim();
+    const submitBtn = $("btn-copilot-launch-submit");
+    const prevHtml = submitBtn.innerHTML;
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Launching…";
     try {
-      await apiPost("/api/graduate/user-launch", {
-        id: memory.id,
-      });
-      showToast("Requested dedicated Copilot graduation session for ~/.copilot/.");
+      if (pendingCopilotLaunch.mode === "share") {
+        await launchShareWithTeam(pendingCopilotLaunch.memory, userNotes);
+      } else if (pendingCopilotLaunch.mode === "grad-user") {
+        await launchUserGraduation(pendingCopilotLaunch.memory, userNotes);
+      } else {
+        await launchRepoGraduation(pendingCopilotLaunch.sourceType, pendingCopilotLaunch.item, userNotes);
+      }
+      closeModal("modal-copilot-launch");
+      pendingCopilotLaunch = null;
     } catch (err) {
-      showToast(err.message, true);
+      setModalError("copilot-launch-error", err.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = prevHtml;
     }
   }
 
-  async function launchRepoGraduation(sourceType, item) {
-    try {
-      await apiPost("/api/graduate/repo-launch", {
-        sourceType,
-        id: sourceType === "shared" ? item.relativePath : item.id,
-        repository: item.repository || item.targetRepo || snapshot?.currentRepo || "",
-      });
-      showToast("Requested dedicated repository graduation session in Copilot.");
-    } catch (err) {
-      showToast(err.message, true);
-    }
+  async function launchShareWithTeam(memory, userNotes = "") {
+    await apiPost("/api/shared/launch", {
+      id: memory.id,
+      userNotes,
+    });
+    showToast("Requested dedicated Copilot session to share with your team.");
+  }
+
+  async function launchUserGraduation(memory, userNotes = "") {
+    await apiPost("/api/graduate/user-launch", {
+      id: memory.id,
+      userNotes,
+    });
+    showToast("Requested dedicated Copilot graduation session for ~/.copilot/.");
+  }
+
+  async function launchRepoGraduation(sourceType, item, userNotes = "") {
+    await apiPost("/api/graduate/repo-launch", {
+      sourceType,
+      id: sourceType === "shared" ? item.relativePath : item.id,
+      repository: item.repository || item.targetRepo || snapshot?.currentRepo || "",
+      userNotes,
+    });
+    showToast("Requested dedicated repository graduation session in Copilot.");
   }
 
   async function refreshPrStatus(graduationId) {
@@ -1945,6 +2022,13 @@
 
     $("btn-edit-shared-save").addEventListener("click", handleEditSharedSave);
     $("btn-remove-shared-confirm").addEventListener("click", handleRemoveSharedConfirm);
+    $("btn-copilot-launch-submit").addEventListener("click", handleCopilotLaunchSubmit);
+    $("copilot-launch-notes").addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        handleCopilotLaunchSubmit();
+      }
+    });
 
     wireSplitter();
   }
