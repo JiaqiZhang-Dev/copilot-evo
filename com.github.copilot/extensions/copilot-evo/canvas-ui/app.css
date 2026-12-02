@@ -1217,12 +1217,12 @@ code {
 .btn-danger-ghost {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   padding: 5px 10px;
   border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted);
+  border: 1px solid rgba(207, 34, 46, 0.35);
+  background: var(--danger-muted);
+  color: var(--danger);
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
@@ -1233,10 +1233,14 @@ code {
 }
 
 .btn-danger-ghost:hover {
-  color: var(--danger);
-  background: var(--danger-muted);
-  border-color: rgba(207, 34, 46, 0.22);
+  color: #ffffff;
+  background: var(--danger);
+  border-color: var(--danger);
   text-decoration: none;
+}
+
+.btn-danger-ghost svg {
+  flex-shrink: 0;
 }
 
 .detail-head-main {
