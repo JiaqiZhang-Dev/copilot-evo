@@ -780,7 +780,7 @@
             Share
           </button>
           <button id="btn-detail-copy" class="btn btn-quiet" type="button" title="Copy fact to clipboard">Copy</button>
-          <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">Settings ↗</a>
+          <a class="btn-link" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer" title="Manage or delete this memory in GitHub Copilot Memory settings">Manage on GitHub ↗</a>
           <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
         </div>
       </div>
