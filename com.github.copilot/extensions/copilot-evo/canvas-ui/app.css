@@ -500,7 +500,8 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   min-height: 24px;
   min-width: 0;
 }
@@ -510,6 +511,7 @@ code {
   align-items: center;
   gap: 4px;
   min-width: 0;
+  flex: 1 1 auto;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -521,8 +523,9 @@ code {
 .subbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .subbar-hint {

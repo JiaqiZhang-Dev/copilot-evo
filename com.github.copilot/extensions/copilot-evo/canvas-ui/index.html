@@ -95,12 +95,6 @@
             <button class="seg" type="button" data-shared-kind="skill">Skills <span id="shared-count-skill" class="seg-count">0</span></button>
           </div>
           <input id="search-input" class="search" type="search" placeholder="Search subject, fact, or repo…" aria-label="Filter items" />
-          <select id="memories-sort" class="compact-select" aria-label="Sort observed memories" title="Order memories">
-            <option value="votes">Most upvoted</option>
-            <option value="graduation">Ready to graduate</option>
-            <option value="newest">Newest</option>
-            <option value="subject">Subject A–Z</option>
-          </select>
         </div>
 
         <div id="memories-subbar" class="subbar">
@@ -108,6 +102,12 @@
           <div id="memories-subbar-right" class="subbar-right">
             <select id="repo-filter" class="compact-select hidden" aria-label="Filter by repository">
               <option value="all">All repos</option>
+            </select>
+            <select id="memories-sort" class="compact-select" aria-label="Sort observed memories" title="Order memories">
+              <option value="votes">Most upvoted</option>
+              <option value="graduation">Ready to graduate</option>
+              <option value="newest">Newest</option>
+              <option value="subject">Subject A–Z</option>
             </select>
             <span id="memories-shown-count" class="shown-count"></span>
           </div>
