@@ -1,0 +1,291 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import {
+  applyRepoGraduation,
+  applyUserGraduation,
+  buildDedicatedGraduationPrompt,
+  loadGraduations,
+  planRepoGraduation,
+  planUserGraduation,
+  refreshRepoGraduationPrStatus,
+  updateRepoGraduationStatus,
+} from "../com.github.copilot/extensions/copilot-evo/graduation.mjs";
+import { writeJson } from "../com.github.copilot/extensions/copilot-evo/common.mjs";
+
+function makeTempDir(prefix) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+test("Path 4a: graduates user memory to ~/.copilot/ with duplicate/conflict inspection and confirmation gate", () => {
+  const root = makeTempDir("copilot-evo-grad-user-");
+  try {
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+
+    // Seed existing user files + an Evo-managed shared skill manifest
+    fs.mkdirSync(path.join(copilotHome, "instructions", "evo-shared"), { recursive: true });
+    fs.mkdirSync(path.join(copilotHome, "skills", "team-shared-skill"), { recursive: true });
+    fs.writeFileSync(path.join(copilotHome, "copilot-instructions.md"), "# Existing Personal Rules\n\nKeep diffs small.\n", "utf8");
+    fs.writeFileSync(
+      path.join(copilotHome, "instructions", "evo-shared", "markdown.instructions.md"),
+      "---\napplyTo: \"**/*.md\"\n---\nDo not hard-wrap lines in Markdown docs.\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(copilotHome, "skills", "team-shared-skill", "SKILL.md"),
+      "---\nname: team-shared-skill\ndescription: Managed\n---\nTeam skill\n",
+      "utf8"
+    );
+    writeJson(path.join(evoHome, "shared-manifest.json"), {
+      version: 1,
+      repo: "org/shared",
+      managedInstructions: ["markdown.instructions.md"],
+      managedSkills: ["team-shared-skill"],
+      conflicts: [],
+    });
+
+    // Reject repository memory on local user path
+    const wrongScope = planUserGraduation({
+      copilotHome,
+      evoHome,
+      memory: { id: "m-repo", scope: "repository", repository: "acme/app", subject: "build", fact: "Run build first." },
+    });
+    assert.equal(wrongScope.ok, false);
+    assert.match(wrongScope.error, /Only user-scoped memories/i);
+
+    // Detect duplicate against existing evo-shared instruction
+    const dupPlan = planUserGraduation({
+      copilotHome,
+      evoHome,
+      memory: {
+        id: "m-user-md",
+        scope: "user",
+        subject: "markdown formatting",
+        fact: "Do not hard-wrap lines in Markdown docs.",
+        citations: ["docs/readme.md:10"],
+      },
+    });
+    assert.equal(dupPlan.ok, true);
+    assert.equal(dupPlan.targetType, "instructions-file");
+    assert.equal(dupPlan.targetRelativePath, "instructions/markdown-formatting.instructions.md");
+    assert.ok(dupPlan.potentialDuplicates.some((d) => d.managedByShared && d.relativePath.includes("evo-shared")));
+
+    // Block collision with Evo-managed shared skill
+    const skillConflict = planUserGraduation({
+      copilotHome,
+      evoHome,
+      memory: {
+        id: "m-user-skill",
+        scope: "user",
+        subject: "team shared skill",
+        fact: "Multi-step workflow checklist.",
+      },
+      targetType: "skill",
+      slug: "team-shared-skill",
+    });
+    assert.equal(skillConflict.ok, false);
+    assert.ok(skillConflict.conflicts.length > 0);
+
+    // Confirm gate required before writing
+    const unconfirmed = applyUserGraduation({
+      copilotHome,
+      evoHome,
+      memory: {
+        id: "m-user-comments",
+        scope: "user",
+        subject: "Code comments",
+        fact: "Keep code comments clear and short.",
+        reason: "Applies across all repositories.",
+      },
+      targetType: "copilot-instructions",
+      confirm: false,
+    });
+    assert.equal(unconfirmed.ok, false);
+    assert.equal(unconfirmed.requiresConfirmation, true);
+
+    // Apply appends cleanly to ~/.copilot/copilot-instructions.md without clobbering existing text
+    const applied = applyUserGraduation({
+      copilotHome,
+      evoHome,
+      memory: {
+        id: "m-user-comments",
+        scope: "user",
+        subject: "Code comments",
+        fact: "Keep code comments clear and short.",
+        reason: "Applies across all repositories.",
+      },
+      targetType: "copilot-instructions",
+      confirm: true,
+    });
+    assert.equal(applied.ok, true, applied.error);
+    assert.equal(applied.record.status, "applied");
+    const rootText = fs.readFileSync(path.join(copilotHome, "copilot-instructions.md"), "utf8");
+    assert.ok(rootText.includes("Keep diffs small."));
+    assert.ok(rootText.includes("## Code comments"));
+    assert.ok(rootText.includes("Keep code comments clear and short."));
+
+    // Also graduate a path-scoped personal instruction
+    const appliedInstr = applyUserGraduation({
+      copilotHome,
+      evoHome,
+      memory: {
+        id: "m-user-ts",
+        scope: "user",
+        subject: "TypeScript imports",
+        fact: "Prefer explicit node: protocol for built-in Node imports.",
+        citations: ["src/index.ts:1"],
+      },
+      confirm: true,
+    });
+    assert.equal(appliedInstr.ok, true, appliedInstr.error);
+    assert.equal(appliedInstr.targetRelativePath, "instructions/typescript-imports.instructions.md");
+    assert.equal(fs.existsSync(appliedInstr.targetFullPath), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Path 4b: graduates repository memory and shared guidance to .github/ assets and keeps PR pending until merged", async () => {
+  const root = makeTempDir("copilot-evo-grad-repo-");
+  try {
+    const evoHome = path.join(root, "evo");
+    const repoRoot = path.join(root, "my-repo");
+    fs.mkdirSync(path.join(repoRoot, ".github", "instructions"), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, "AGENTS.md"), "# Repository Agents Guide\n\nExisting convention.\n", "utf8");
+
+    // Reject personal user memory on repository PR path
+    const badUser = planRepoGraduation({
+      repoRoot,
+      sourceType: "user-memory",
+      item: { scope: "user", subject: "editor theme", fact: "Use dark mode." },
+    });
+    assert.equal(badUser.ok, false);
+
+    // Reject general repo doc target (deferred follow-up in design.md)
+    const badDoc = planRepoGraduation({
+      repoRoot,
+      sourceType: "repository-memory",
+      item: { scope: "repository", repository: "acme/my-repo", subject: "arch", fact: "Service overview." },
+      targetType: "doc",
+    });
+    assert.equal(badDoc.ok, false);
+
+    // Recommends AGENTS.md when AGENTS.md exists and .github/copilot-instructions.md does not
+    const agentsPlan = planRepoGraduation({
+      repoRoot,
+      sourceType: "repository-memory",
+      item: {
+        id: "mem-repo-1",
+        scope: "repository",
+        repository: "acme/my-repo",
+        subject: "Error handling",
+        fact: "Always return structured { ok, error } objects from public module APIs.",
+      },
+    });
+    assert.equal(agentsPlan.ok, true, agentsPlan.error);
+    assert.equal(agentsPlan.targetType, "agents-md");
+    assert.equal(agentsPlan.targetRelativePath, "AGENTS.md");
+
+    // Shared skill graduating to .github/skills/<name>/SKILL.md
+    const skillApplied = applyRepoGraduation({
+      evoHome,
+      repoRoot,
+      repository: "acme/my-repo",
+      sourceType: "shared",
+      item: {
+        id: "skills/release-check/SKILL.md",
+        artifactType: "cross-repo-skill",
+        title: "Release verification",
+        body: "Run npm test and verify CHANGELOG before tagging.",
+      },
+      prUrl: "https://github.com/acme/my-repo/pull/99",
+      branch: "chore/graduate-release-check",
+      confirm: true,
+    });
+    assert.equal(skillApplied.ok, true, skillApplied.error);
+    assert.equal(skillApplied.targetRelativePath, ".github/skills/release-verification/SKILL.md");
+    assert.equal(fs.existsSync(skillApplied.targetFullPath), true);
+    assert.equal(skillApplied.status, "pending", "open PR must stay pending");
+    assert.equal(skillApplied.record.status, "pending");
+
+    // Draft / open PR refresh keeps status === "pending"
+    const draftRefresh = await refreshRepoGraduationPrStatus({
+      evoHome,
+      id: skillApplied.record.id,
+      execRunner: async () => JSON.stringify({ state: "OPEN", isDraft: true, mergedAt: null }),
+    });
+    assert.equal(draftRefresh.ok, true);
+    assert.equal(draftRefresh.record.status, "pending");
+
+    const openUpdate = updateRepoGraduationStatus({
+      evoHome,
+      id: skillApplied.record.id,
+      prState: "open",
+    });
+    assert.equal(openUpdate.record.status, "pending");
+
+    // Only merged PR marks repository graduation merged!
+    const mergedRefresh = await refreshRepoGraduationPrStatus({
+      evoHome,
+      id: skillApplied.record.id,
+      execRunner: async () => JSON.stringify({ state: "MERGED", isDraft: false, mergedAt: "2026-11-18T10:00:00Z" }),
+    });
+    assert.equal(mergedRefresh.ok, true);
+    assert.equal(mergedRefresh.record.status, "merged");
+    assert.equal(mergedRefresh.record.mergedAt, "2026-11-18T10:00:00Z");
+
+    // Reusable prompt file (.github/prompts/*.prompt.md)
+    const promptApplied = applyRepoGraduation({
+      evoHome,
+      repoRoot,
+      repository: "acme/my-repo",
+      sourceType: "repository-memory",
+      item: {
+        id: "mem-repo-prompt",
+        scope: "repository",
+        repository: "acme/my-repo",
+        subject: "API review checklist",
+        fact: "Review breaking changes, error codes, and pagination invariants.",
+      },
+      targetType: "prompt-file",
+      confirm: true,
+    });
+    assert.equal(promptApplied.ok, true, promptApplied.error);
+    assert.equal(promptApplied.targetRelativePath, ".github/prompts/api-review-checklist.prompt.md");
+    assert.equal(fs.existsSync(promptApplied.targetFullPath), true);
+    assert.equal(loadGraduations(evoHome).records.length, 2);
+
+    // Leak block prevents writing internal IPs into repository files
+    const leakBlocked = applyRepoGraduation({
+      evoHome,
+      repoRoot,
+      repository: "acme/my-repo",
+      sourceType: "repository-memory",
+      item: {
+        scope: "repository",
+        repository: "acme/my-repo",
+        subject: "staging host",
+        fact: "Connect to 192.168.1.50:8080 for staging.",
+      },
+      targetType: "copilot-instructions",
+      confirm: true,
+    });
+    assert.equal(leakBlocked.ok, false);
+    assert.ok(leakBlocked.leaks.some((l) => l.type === "internal_ip"));
+
+    // Dedicated session prompt helper includes repo and steps
+    const promptText = buildDedicatedGraduationPrompt({
+      item: { subject: "TCGC minimal diff", fact: "Reuse TCGCContext caches." },
+      repository: "Azure/typespec-azure",
+      targetType: "instructions-file",
+    });
+    assert.ok(promptText.includes("Azure/typespec-azure"));
+    assert.ok(promptText.includes("pending until the pull request is merged"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

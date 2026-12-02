@@ -1,0 +1,901 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  getCopilotHome,
+  getEvoHome,
+  normalizeRepoSlug,
+  parseFrontmatter,
+  readJsonSafe,
+  runExecFile,
+  safeResolveInside,
+  slugify,
+  writeJson,
+} from "./common.mjs";
+import { fullLeakCheck, redactString } from "./sanitize.mjs";
+import { readSharedManifest } from "./shared-guidance.mjs";
+
+export const USER_GRADUATION_TARGETS = [
+  "copilot-instructions",
+  "instructions-file",
+  "skill",
+];
+
+export const REPO_GRADUATION_TARGETS = [
+  "copilot-instructions",
+  "agents-md",
+  "instructions-file",
+  "prompt-file",
+  "skill",
+];
+
+function graduationsPath(evoHome) {
+  return path.join(evoHome, "graduations.json");
+}
+
+export function loadGraduations(evoHome) {
+  const loaded = readJsonSafe(graduationsPath(evoHome), null);
+  return {
+    version: 1,
+    records: Array.isArray(loaded?.records) ? loaded.records : [],
+  };
+}
+
+function saveGraduations(evoHome, records) {
+  writeJson(graduationsPath(evoHome), {
+    version: 1,
+    records: records.slice(0, 500),
+  });
+}
+
+function tokenizeForSimilarity(text) {
+  const stop = new Set([
+    "the", "and", "for", "with", "that", "this", "from", "when", "into", "your", "must",
+    "should", "always", "never", "use", "using", "all", "are", "not", "can", "have",
+  ]);
+  const tokens = String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_./-]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !stop.has(w));
+  return new Set(tokens);
+}
+
+function jaccardOverlap(setA, setB) {
+  if (!setA.size || !setB.size) return 0;
+  let common = 0;
+  for (const tok of setA) {
+    if (setB.has(tok)) common++;
+  }
+  const union = setA.size + setB.size - common;
+  return union > 0 ? common / union : 0;
+}
+
+function listMarkdownFilesRecursive(rootDir, relPrefix = "", suffix = ".md") {
+  if (!fs.existsSync(rootDir)) return [];
+  const out = [];
+  let entries;
+  try {
+    entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+    const full = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listMarkdownFilesRecursive(full, rel, suffix));
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith(suffix)) {
+      out.push({ rel, full });
+    }
+  }
+  return out;
+}
+
+function listSkillFiles(skillsRoot) {
+  if (!fs.existsSync(skillsRoot)) return [];
+  const out = [];
+  let entries;
+  try {
+    entries = fs.readdirSync(skillsRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+    const full = path.join(skillsRoot, entry.name, "SKILL.md");
+    if (fs.existsSync(full)) {
+      out.push({ dirName: entry.name, rel: `${entry.name}/SKILL.md`, full });
+    }
+  }
+  return out;
+}
+
+function findPotentialDuplicates(existingFiles, candidateText, targetRelativePath = "") {
+  const candTokens = tokenizeForSimilarity(candidateText);
+  const duplicates = [];
+  const normalizedTarget = String(targetRelativePath || "").replace(/\\/g, "/").toLowerCase();
+
+  for (const file of existingFiles) {
+    const fileRel = String(file.relativePath || "").replace(/\\/g, "/");
+    const samePath = normalizedTarget && fileRel.toLowerCase() === normalizedTarget;
+    const fileTokens = tokenizeForSimilarity(`${file.description || ""} ${file.content || ""}`);
+    const overlap = jaccardOverlap(candTokens, fileTokens);
+    const exactPhraseMatch =
+      candidateText.trim().length >= 24 &&
+      String(file.content || "").toLowerCase().includes(candidateText.trim().toLowerCase().slice(0, 60));
+
+    if (samePath || exactPhraseMatch || overlap >= 0.35) {
+      duplicates.push({
+        relativePath: fileRel,
+        fullPath: file.fullPath,
+        managedByShared: Boolean(file.managedByShared),
+        samePath: Boolean(samePath),
+        exactPhraseMatch: Boolean(exactPhraseMatch),
+        similarity: Number(overlap.toFixed(2)),
+      });
+    }
+  }
+  duplicates.sort((a, b) => Number(b.samePath) - Number(a.samePath) || b.similarity - a.similarity);
+  return duplicates;
+}
+
+function inferApplyToGlob(citations = []) {
+  const counts = new Map();
+  for (const raw of citations || []) {
+    const text = String(raw || "");
+    const matches = text.match(/\.[a-z0-9]{1,8}(?=[:\s,)\]]|$)/gi) || [];
+    for (const m of matches) {
+      const ext = m.toLowerCase();
+      if ([".com", ".org", ".io", ".net", ".dev"].includes(ext)) continue;
+      counts.set(ext, (counts.get(ext) || 0) + 1);
+    }
+  }
+  if (!counts.size) return "";
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  return `**/*${best}`;
+}
+
+function yamlQuote(value) {
+  return JSON.stringify(String(value || "").replace(/\r?\n/g, " ").trim());
+}
+
+function buildRootAppendContent(existingContent, { heading, body }) {
+  const existing = String(existingContent || "");
+  const block = `## ${heading}\n\n${body.trim()}\n`;
+  if (!existing.trim()) {
+    return `# Copilot Instructions\n\n${block}`;
+  }
+  const trimmed = existing.trimEnd();
+  return `${trimmed}\n\n${block}`;
+}
+
+// ============================================================================
+// 4a. Graduate user memory -> local ~/.copilot/
+// ============================================================================
+
+export function inspectLocalUserCustomizations({ copilotHome, evoHome } = {}) {
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const resolvedEvoHome = getEvoHome(evoHome, resolvedCopilotHome);
+  const sharedManifest = readSharedManifest(resolvedEvoHome);
+  const managedSkillSet = new Set(sharedManifest.managedSkills || []);
+  const files = [];
+
+  const rootInstr = path.join(resolvedCopilotHome, "copilot-instructions.md");
+  if (fs.existsSync(rootInstr)) {
+    const content = fs.readFileSync(rootInstr, "utf8");
+    files.push({
+      kind: "copilot-instructions",
+      relativePath: "copilot-instructions.md",
+      fullPath: rootInstr,
+      managedByShared: false,
+      description: "Always-on local user instructions",
+      content,
+    });
+  }
+
+  const instrRoot = path.join(resolvedCopilotHome, "instructions");
+  for (const f of listMarkdownFilesRecursive(instrRoot, "", ".instructions.md")) {
+    const content = fs.readFileSync(f.full, "utf8");
+    const { frontmatter } = parseFrontmatter(content);
+    const rel = `instructions/${f.rel}`;
+    files.push({
+      kind: "instructions-file",
+      relativePath: rel,
+      fullPath: f.full,
+      managedByShared: f.rel.startsWith("evo-shared/"),
+      applyTo: frontmatter.applyTo || "",
+      description: frontmatter.description || "",
+      content,
+    });
+  }
+
+  const skillsRoot = path.join(resolvedCopilotHome, "skills");
+  for (const s of listSkillFiles(skillsRoot)) {
+    const content = fs.readFileSync(s.full, "utf8");
+    const { frontmatter } = parseFrontmatter(content);
+    files.push({
+      kind: "skill",
+      skillDir: s.dirName,
+      relativePath: `skills/${s.rel}`,
+      fullPath: s.full,
+      managedByShared: managedSkillSet.has(s.dirName),
+      description: frontmatter.description || "",
+      content,
+    });
+  }
+
+  return { copilotHome: resolvedCopilotHome, files };
+}
+
+export function recommendUserGraduationTarget(memory) {
+  const glob = inferApplyToGlob(memory?.citations || []);
+  if (glob) return { targetType: "instructions-file", applyTo: glob };
+  const text = `${memory?.subject || ""} ${memory?.fact || ""} ${memory?.reason || ""}`;
+  if (text.length > 260 || /\b(?:workflow|steps|checklist|procedure|troubleshoot)\b/i.test(text)) {
+    return { targetType: "skill", applyTo: "" };
+  }
+  return { targetType: "copilot-instructions", applyTo: "" };
+}
+
+export function planUserGraduation({
+  copilotHome,
+  evoHome,
+  memory,
+  targetType = "",
+  slug = "",
+  applyTo = "",
+  description = "",
+  content = "",
+} = {}) {
+  if (!memory || typeof memory !== "object") {
+    return { ok: false, error: "A user memory object is required." };
+  }
+  if (memory.scope && memory.scope !== "user") {
+    return {
+      ok: false,
+      error: "Only user-scoped memories can graduate to local ~/.copilot/ files. Use repository graduation for repository memories.",
+    };
+  }
+
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const resolvedEvoHome = getEvoHome(evoHome, resolvedCopilotHome);
+  const inspection = inspectLocalUserCustomizations({
+    copilotHome: resolvedCopilotHome,
+    evoHome: resolvedEvoHome,
+  });
+  const rec = recommendUserGraduationTarget(memory);
+  const chosenType = USER_GRADUATION_TARGETS.includes(targetType) ? targetType : rec.targetType;
+
+  const title = String(memory.subject || "Personal preference").trim();
+  const fact = String(memory.fact || "").trim();
+  const reason = String(memory.reason || "").trim();
+  if (!fact) return { ok: false, error: "Memory fact is required." };
+
+  const baseSlug = slugify(slug || title, 48);
+  let targetRelativePath = "";
+  let proposedContent = "";
+  let writeMode = "create";
+  const warnings = [];
+  const conflicts = [];
+
+  if (chosenType === "copilot-instructions") {
+    targetRelativePath = "copilot-instructions.md";
+    const abs = safeResolveInside(resolvedCopilotHome, targetRelativePath);
+    const existing = abs && fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : "";
+    writeMode = existing ? "append" : "create";
+    const body = reason ? `${fact}\n\n${reason}` : fact;
+    proposedContent = content || buildRootAppendContent(existing, { heading: title, body });
+    warnings.push(
+      "Root ~/.copilot/copilot-instructions.md loads in every local session. Keep entries concise."
+    );
+  } else if (chosenType === "instructions-file") {
+    if (baseSlug.startsWith("evo-shared")) {
+      return { ok: false, error: "Cannot write personal instructions inside the Evo-managed evo-shared/ folder." };
+    }
+    targetRelativePath = `instructions/${baseSlug}.instructions.md`;
+    const effectiveApplyTo = String(applyTo || "").trim() || rec.applyTo || "**/*";
+    const effectiveDesc = String(description || "").trim() || title;
+    const abs = safeResolveInside(resolvedCopilotHome, targetRelativePath);
+    writeMode = abs && fs.existsSync(abs) ? "update" : "create";
+    proposedContent =
+      content ||
+      [
+        "---",
+        `description: ${yamlQuote(effectiveDesc)}`,
+        `applyTo: ${yamlQuote(effectiveApplyTo)}`,
+        "---",
+        "",
+        `# ${title}`,
+        "",
+        fact,
+        ...(reason ? ["", reason] : []),
+        "",
+      ].join("\n");
+  } else {
+    // personal skill -> ~/.copilot/skills/<slug>/SKILL.md
+    targetRelativePath = `skills/${baseSlug}/SKILL.md`;
+    const sharedManifest = readSharedManifest(resolvedEvoHome);
+    if ((sharedManifest.managedSkills || []).includes(baseSlug)) {
+      conflicts.push(
+        `Skill directory "${baseSlug}" is currently managed by shared guidance sync. Choose a different slug.`
+      );
+    }
+    const effectiveDesc =
+      String(description || "").trim() || `Personal workflow and guidance for ${title.toLowerCase()}.`;
+    const abs = safeResolveInside(resolvedCopilotHome, targetRelativePath);
+    writeMode = abs && fs.existsSync(abs) ? "update" : "create";
+    proposedContent =
+      content ||
+      [
+        "---",
+        `name: ${baseSlug}`,
+        `description: ${yamlQuote(effectiveDesc)}`,
+        "---",
+        "",
+        `# ${title}`,
+        "",
+        fact,
+        ...(reason ? ["", "## Context", "", reason] : []),
+        "",
+      ].join("\n");
+  }
+
+  const targetFullPath = safeResolveInside(resolvedCopilotHome, targetRelativePath);
+  if (!targetFullPath) {
+    return { ok: false, error: `Unsafe target path: ${targetRelativePath}` };
+  }
+
+  const potentialDuplicates = findPotentialDuplicates(
+    inspection.files,
+    `${title} ${fact}`,
+    targetRelativePath
+  );
+
+  return {
+    ok: conflicts.length === 0,
+    path: "local-user",
+    sourceId: memory.id || "",
+    targetType: chosenType,
+    targetRelativePath,
+    targetFullPath,
+    writeMode,
+    proposedContent,
+    existingFiles: inspection.files.map((f) => ({
+      kind: f.kind,
+      relativePath: f.relativePath,
+      managedByShared: f.managedByShared,
+      applyTo: f.applyTo || "",
+      description: f.description || "",
+    })),
+    potentialDuplicates,
+    conflicts,
+    warnings,
+    effectNote: "Changes take effect in new or resumed local Copilot sessions.",
+  };
+}
+
+export function applyUserGraduation({
+  copilotHome,
+  evoHome,
+  memory,
+  targetType = "",
+  slug = "",
+  applyTo = "",
+  description = "",
+  content = "",
+  confirm = false,
+} = {}) {
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const resolvedEvoHome = getEvoHome(evoHome, resolvedCopilotHome);
+  const plan = planUserGraduation({
+    copilotHome: resolvedCopilotHome,
+    evoHome: resolvedEvoHome,
+    memory,
+    targetType,
+    slug,
+    applyTo,
+    description,
+    content,
+  });
+  if (!plan.ok) return plan;
+
+  if (!confirm) {
+    return {
+      ok: false,
+      requiresConfirmation: true,
+      error: "Explicit user confirmation (confirm: true) is required before writing to ~/.copilot/.",
+      plan,
+    };
+  }
+
+  // Enforce managed-path isolation once more right before write.
+  if (plan.targetRelativePath.startsWith("instructions/evo-shared/")) {
+    return { ok: false, error: "Refused write into Evo-managed shared instructions directory." };
+  }
+
+  fs.mkdirSync(path.dirname(plan.targetFullPath), { recursive: true });
+  const finalText = plan.proposedContent.endsWith("\n") ? plan.proposedContent : `${plan.proposedContent}\n`;
+  fs.writeFileSync(plan.targetFullPath, finalText, "utf8");
+
+  const state = loadGraduations(resolvedEvoHome);
+  const record = {
+    id: `grad-user-${crypto.randomBytes(4).toString("hex")}`,
+    path: "local-user",
+    sourceType: "user-memory",
+    sourceId: plan.sourceId,
+    targetType: plan.targetType,
+    targetRelativePath: plan.targetRelativePath,
+    targetFullPath: plan.targetFullPath,
+    status: "applied",
+    appliedAt: new Date().toISOString(),
+  };
+  saveGraduations(resolvedEvoHome, [record, ...state.records]);
+
+  return {
+    ok: true,
+    record,
+    targetRelativePath: plan.targetRelativePath,
+    targetFullPath: plan.targetFullPath,
+    effectNote: plan.effectNote,
+  };
+}
+
+// ============================================================================
+// 4b. Graduate repository memory or shared item -> target repo .github/ (PR)
+// ============================================================================
+
+export function inspectRepoCustomizations({ repoRoot } = {}) {
+  if (!repoRoot || !fs.existsSync(repoRoot)) {
+    return { ok: false, error: "Target repository checkout path does not exist.", files: [] };
+  }
+  const files = [];
+
+  for (const [kind, rel] of [
+    ["copilot-instructions", ".github/copilot-instructions.md"],
+    ["agents-md", "AGENTS.md"],
+  ]) {
+    const full = safeResolveInside(repoRoot, rel);
+    if (full && fs.existsSync(full)) {
+      files.push({
+        kind,
+        relativePath: rel,
+        fullPath: full,
+        description: kind === "agents-md" ? "Repository AGENTS.md" : "Repository Copilot instructions",
+        content: fs.readFileSync(full, "utf8"),
+      });
+    }
+  }
+
+  const instrRoot = path.join(repoRoot, ".github", "instructions");
+  for (const f of listMarkdownFilesRecursive(instrRoot, "", ".instructions.md")) {
+    const content = fs.readFileSync(f.full, "utf8");
+    const { frontmatter } = parseFrontmatter(content);
+    files.push({
+      kind: "instructions-file",
+      relativePath: `.github/instructions/${f.rel}`,
+      fullPath: f.full,
+      applyTo: frontmatter.applyTo || "",
+      description: frontmatter.description || "",
+      content,
+    });
+  }
+
+  const promptsRoot = path.join(repoRoot, ".github", "prompts");
+  for (const f of listMarkdownFilesRecursive(promptsRoot, "", ".prompt.md")) {
+    const content = fs.readFileSync(f.full, "utf8");
+    const { frontmatter } = parseFrontmatter(content);
+    files.push({
+      kind: "prompt-file",
+      relativePath: `.github/prompts/${f.rel}`,
+      fullPath: f.full,
+      description: frontmatter.description || "",
+      content,
+    });
+  }
+
+  const skillsRoot = path.join(repoRoot, ".github", "skills");
+  for (const s of listSkillFiles(skillsRoot)) {
+    const content = fs.readFileSync(s.full, "utf8");
+    const { frontmatter } = parseFrontmatter(content);
+    files.push({
+      kind: "skill",
+      skillDir: s.dirName,
+      relativePath: `.github/skills/${s.rel}`,
+      fullPath: s.full,
+      description: frontmatter.description || "",
+      content,
+    });
+  }
+
+  return { ok: true, repoRoot, files };
+}
+
+export function validateRepoGraduationTargetPath(targetType, relativePath) {
+  const norm = String(relativePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!norm || norm.split("/").some((s) => !s || s === "." || s === "..")) {
+    return { valid: false, error: "Invalid repository target path." };
+  }
+  if (targetType === "copilot-instructions") {
+    return norm === ".github/copilot-instructions.md"
+      ? { valid: true, normalized: norm }
+      : { valid: false, error: "Root Copilot instructions must be .github/copilot-instructions.md." };
+  }
+  if (targetType === "agents-md") {
+    return norm === "AGENTS.md"
+      ? { valid: true, normalized: norm }
+      : { valid: false, error: "Agents instructions must be AGENTS.md." };
+  }
+  if (targetType === "instructions-file") {
+    return norm.startsWith(".github/instructions/") && norm.toLowerCase().endsWith(".instructions.md")
+      ? { valid: true, normalized: norm }
+      : { valid: false, error: "Path-scoped instructions must live under .github/instructions/*.instructions.md." };
+  }
+  if (targetType === "prompt-file") {
+    return norm.startsWith(".github/prompts/") && norm.toLowerCase().endsWith(".prompt.md")
+      ? { valid: true, normalized: norm }
+      : { valid: false, error: "Reusable prompts must live under .github/prompts/*.prompt.md." };
+  }
+  if (targetType === "skill") {
+    return /^\.github\/skills\/[a-z0-9][a-z0-9._-]{0,63}\/SKILL\.md$/i.test(norm)
+      ? { valid: true, normalized: norm }
+      : { valid: false, error: "Repository skills must be .github/skills/<name>/SKILL.md." };
+  }
+  return {
+    valid: false,
+    error: `Unsupported repository graduation targetType "${targetType}". General repo docs (README.md, docs/*.md) are not enabled.`,
+  };
+}
+
+export function recommendRepoGraduationTarget(item, existingFiles = []) {
+  const citations = item?.citations || [];
+  const glob = inferApplyToGlob(citations);
+  if (glob) return { targetType: "instructions-file", applyTo: glob };
+
+  if (item?.artifactType === "cross-repo-skill" || item?.artifactType === "repo-targeted-skill") {
+    return { targetType: "skill", applyTo: "" };
+  }
+  if (item?.artifactType === "path-scoped-instruction" && item?.applyTo && item.applyTo !== "**") {
+    return { targetType: "instructions-file", applyTo: item.applyTo };
+  }
+
+  const text = `${item?.title || item?.subject || ""} ${item?.fact || item?.body || ""}`;
+  if (/\b(?:review template|checklist prompt|repeatable prompt|prompt template)\b/i.test(text)) {
+    return { targetType: "prompt-file", applyTo: "" };
+  }
+  if (/\b(?:workflow|multi-step|step 1|procedure|troubleshoot)\b/i.test(text)) {
+    return { targetType: "skill", applyTo: "" };
+  }
+  const hasAgentsMd = existingFiles.some((f) => f.kind === "agents-md");
+  const hasCopilotInstr = existingFiles.some((f) => f.kind === "copilot-instructions");
+  if (hasAgentsMd && !hasCopilotInstr) {
+    return { targetType: "agents-md", applyTo: "" };
+  }
+  return { targetType: "copilot-instructions", applyTo: "" };
+}
+
+export function planRepoGraduation({
+  repoRoot,
+  repository = "",
+  sourceType = "repository-memory",
+  item,
+  targetType = "",
+  slug = "",
+  applyTo = "",
+  description = "",
+  content = "",
+} = {}) {
+  if (!item || typeof item !== "object") {
+    return { ok: false, error: "A repository memory or shared guidance item is required." };
+  }
+  if (sourceType === "user-memory" || item.scope === "user") {
+    return {
+      ok: false,
+      error: "Personal user memories should graduate to local ~/.copilot/ (Path 4a), not a repository PR.",
+    };
+  }
+
+  const inspection = inspectRepoCustomizations({ repoRoot });
+  if (!inspection.ok) return inspection;
+
+  const targetRepo = normalizeRepoSlug(repository || item.repository || item.targetRepo || "");
+  const rec = recommendRepoGraduationTarget(item, inspection.files);
+  const chosenType = targetType ? targetType : rec.targetType;
+  if (!REPO_GRADUATION_TARGETS.includes(chosenType)) {
+    return {
+      ok: false,
+      error: `Unsupported targetType "${chosenType}". Allowed repository targets: ${REPO_GRADUATION_TARGETS.join(", ")}.`,
+    };
+  }
+
+  const rawTitle = String(item.title || item.subject || "Repository guidance").trim();
+  const rawBody = String(item.body || item.fact || "").trim();
+  const rawReason = String(item.reason || "").trim();
+  if (!rawBody && !content) {
+    return { ok: false, error: "Item content or fact is required." };
+  }
+
+  const cleanTitle = redactString(rawTitle) || "Repository guidance";
+  const cleanBody = redactString(rawBody);
+  const cleanReason = redactString(rawReason);
+  const baseSlug = slugify(slug || cleanTitle, 48);
+
+  let targetRelativePath = "";
+  let proposedContent = "";
+  let writeMode = "create";
+
+  if (chosenType === "copilot-instructions" || chosenType === "agents-md") {
+    targetRelativePath = chosenType === "agents-md" ? "AGENTS.md" : ".github/copilot-instructions.md";
+    const abs = safeResolveInside(repoRoot, targetRelativePath);
+    const existing = abs && fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : "";
+    writeMode = existing ? "append" : "create";
+    const sectionBody = cleanReason ? `${cleanBody}\n\n${cleanReason}` : cleanBody;
+    proposedContent = content || buildRootAppendContent(existing, { heading: cleanTitle, body: sectionBody });
+  } else if (chosenType === "instructions-file") {
+    targetRelativePath = `.github/instructions/${baseSlug}.instructions.md`;
+    const effectiveApplyTo = String(applyTo || "").trim() || rec.applyTo || "**/*";
+    const effectiveDesc = String(description || "").trim() || cleanTitle;
+    const abs = safeResolveInside(repoRoot, targetRelativePath);
+    writeMode = abs && fs.existsSync(abs) ? "update" : "create";
+    proposedContent =
+      content ||
+      [
+        "---",
+        `description: ${yamlQuote(effectiveDesc)}`,
+        `applyTo: ${yamlQuote(effectiveApplyTo)}`,
+        "---",
+        "",
+        `# ${cleanTitle}`,
+        "",
+        cleanBody,
+        ...(cleanReason ? ["", cleanReason] : []),
+        "",
+      ].join("\n");
+  } else if (chosenType === "prompt-file") {
+    targetRelativePath = `.github/prompts/${baseSlug}.prompt.md`;
+    const effectiveDesc = String(description || "").trim() || cleanTitle;
+    const abs = safeResolveInside(repoRoot, targetRelativePath);
+    writeMode = abs && fs.existsSync(abs) ? "update" : "create";
+    proposedContent =
+      content ||
+      [
+        "---",
+        `description: ${yamlQuote(effectiveDesc)}`,
+        "---",
+        "",
+        `# ${cleanTitle}`,
+        "",
+        cleanBody,
+        ...(cleanReason ? ["", cleanReason] : []),
+        "",
+      ].join("\n");
+  } else {
+    targetRelativePath = `.github/skills/${baseSlug}/SKILL.md`;
+    const effectiveDesc =
+      String(description || "").trim() || `Repository workflow for ${cleanTitle.toLowerCase()}.`;
+    const abs = safeResolveInside(repoRoot, targetRelativePath);
+    writeMode = abs && fs.existsSync(abs) ? "update" : "create";
+    proposedContent =
+      content ||
+      [
+        "---",
+        `name: ${baseSlug}`,
+        `description: ${yamlQuote(effectiveDesc)}`,
+        "---",
+        "",
+        `# ${cleanTitle}`,
+        "",
+        cleanBody,
+        ...(cleanReason ? ["", "## Context", "", cleanReason] : []),
+        "",
+      ].join("\n");
+  }
+
+  const pathCheck = validateRepoGraduationTargetPath(chosenType, targetRelativePath);
+  if (!pathCheck.valid) return { ok: false, error: pathCheck.error };
+
+  const targetFullPath = safeResolveInside(repoRoot, pathCheck.normalized);
+  if (!targetFullPath) return { ok: false, error: `Unsafe target path: ${pathCheck.normalized}` };
+
+  const leakResult = fullLeakCheck(proposedContent);
+  const potentialDuplicates = findPotentialDuplicates(
+    inspection.files,
+    `${cleanTitle} ${cleanBody}`,
+    pathCheck.normalized
+  );
+
+  return {
+    ok: true,
+    path: "repository-pr",
+    sourceType,
+    sourceId: item.id || item.relativePath || "",
+    repository: targetRepo,
+    targetType: chosenType,
+    targetRelativePath: pathCheck.normalized,
+    targetFullPath,
+    writeMode,
+    proposedContent,
+    hasLeaks: leakResult.found,
+    leaks: leakResult.leaks,
+    existingFiles: inspection.files.map((f) => ({
+      kind: f.kind,
+      relativePath: f.relativePath,
+      applyTo: f.applyTo || "",
+      description: f.description || "",
+    })),
+    potentialDuplicates,
+    prPolicyNote:
+      "Confirm before writing files or opening a pull request. An open or draft pull request remains pending until merged.",
+  };
+}
+
+export function applyRepoGraduation({
+  evoHome,
+  copilotHome,
+  repoRoot,
+  repository = "",
+  sourceType = "repository-memory",
+  item,
+  targetType = "",
+  slug = "",
+  applyTo = "",
+  description = "",
+  content = "",
+  prUrl = "",
+  branch = "",
+  confirm = false,
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const plan = planRepoGraduation({
+    repoRoot,
+    repository,
+    sourceType,
+    item,
+    targetType,
+    slug,
+    applyTo,
+    description,
+    content,
+  });
+  if (!plan.ok) return plan;
+
+  if (plan.hasLeaks) {
+    return {
+      ok: false,
+      error: "Write blocked: sensitive content, local user path, or internal host detected.",
+      leaks: plan.leaks,
+    };
+  }
+
+  if (!confirm) {
+    return {
+      ok: false,
+      requiresConfirmation: true,
+      error: "Explicit user confirmation (confirm: true) is required before writing repository Copilot assets.",
+      plan,
+    };
+  }
+
+  fs.mkdirSync(path.dirname(plan.targetFullPath), { recursive: true });
+  const finalText = plan.proposedContent.endsWith("\n") ? plan.proposedContent : `${plan.proposedContent}\n`;
+  fs.writeFileSync(plan.targetFullPath, finalText, "utf8");
+
+  // Repository graduation ALWAYS starts as "pending" until the pull request is actually merged!
+  const state = loadGraduations(resolvedEvoHome);
+  const record = {
+    id: `grad-repo-${crypto.randomBytes(4).toString("hex")}`,
+    path: "repository-pr",
+    sourceType: plan.sourceType,
+    sourceId: plan.sourceId,
+    repository: plan.repository,
+    targetType: plan.targetType,
+    targetRelativePath: plan.targetRelativePath,
+    branch: String(branch || "").trim(),
+    prUrl: String(prUrl || "").trim(),
+    status: "pending",
+    createdAt: new Date().toISOString(),
+    mergedAt: "",
+  };
+  saveGraduations(resolvedEvoHome, [record, ...state.records]);
+
+  return {
+    ok: true,
+    record,
+    status: "pending",
+    targetRelativePath: plan.targetRelativePath,
+    targetFullPath: plan.targetFullPath,
+    prPolicyNote: plan.prPolicyNote,
+  };
+}
+
+export function updateRepoGraduationStatus({
+  evoHome,
+  copilotHome,
+  id,
+  prUrl = "",
+  prState = "",
+  mergedAt = "",
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const state = loadGraduations(resolvedEvoHome);
+  const idx = state.records.findIndex((r) => r.id === id);
+  if (idx < 0) return { ok: false, error: `Graduation record not found: ${id}` };
+
+  const current = state.records[idx];
+  const normalizedState = String(prState || "").trim().toLowerCase();
+  // Open or draft PRs MUST remain "pending". Only explicit "merged" completes repository graduation!
+  let nextStatus = current.status;
+  let nextMergedAt = current.mergedAt || "";
+  if (normalizedState === "merged") {
+    nextStatus = "merged";
+    nextMergedAt = mergedAt || new Date().toISOString();
+  } else if (normalizedState === "closed") {
+    nextStatus = "closed";
+  } else if (normalizedState === "open" || normalizedState === "draft") {
+    nextStatus = "pending";
+  }
+
+  const updated = {
+    ...current,
+    prUrl: prUrl || current.prUrl,
+    status: nextStatus,
+    mergedAt: nextMergedAt,
+    updatedAt: new Date().toISOString(),
+  };
+  state.records[idx] = updated;
+  saveGraduations(resolvedEvoHome, state.records);
+  return { ok: true, record: updated };
+}
+
+export async function refreshRepoGraduationPrStatus({
+  evoHome,
+  copilotHome,
+  id,
+  execRunner = runExecFile,
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const state = loadGraduations(resolvedEvoHome);
+  const current = state.records.find((r) => r.id === id);
+  if (!current) return { ok: false, error: `Graduation record not found: ${id}` };
+  if (!current.prUrl) return { ok: false, error: "No pull request URL recorded on this graduation item." };
+
+  try {
+    const raw = await execRunner("gh", ["pr", "view", current.prUrl, "--json", "state,isDraft,mergedAt"]);
+    const info = JSON.parse(raw);
+    const prState = info.mergedAt || String(info.state || "").toUpperCase() === "MERGED"
+      ? "merged"
+      : info.isDraft
+        ? "draft"
+        : String(info.state || "open").toLowerCase();
+    return updateRepoGraduationStatus({
+      evoHome: resolvedEvoHome,
+      id,
+      prState,
+      mergedAt: info.mergedAt || "",
+    });
+  } catch (err) {
+    return { ok: false, error: err?.message || "Failed to query pull request status." };
+  }
+}
+
+export function buildDedicatedGraduationPrompt({ item, repository = "", targetType = "" } = {}) {
+  const title = item?.title || item?.subject || "Guidance item";
+  const body = item?.body || item?.fact || "";
+  const repoLabel = normalizeRepoSlug(repository || item?.repository || item?.targetRepo || "") || "<target-repo>";
+  const targetHint = targetType ? `Preferred asset type: \`${targetType}\`.` : "";
+  return [
+    `Graduate the following guidance into \`${repoLabel}\`'s repository Copilot assets in this dedicated session:`,
+    "",
+    `- **Title:** ${title}`,
+    `- **Guidance:** ${body}`,
+    ...(item?.reason ? [`- **Reason:** ${item.reason}`] : []),
+    ...(targetHint ? [`- ${targetHint}`] : []),
+    "",
+    "Steps:",
+    "1. Verify this guidance is accurate, durable, and useful to all repository contributors (excluding personal preferences or temporary workarounds).",
+    "2. Inspect existing `.github/copilot-instructions.md`, `AGENTS.md`, `.github/instructions/`, `.github/prompts/`, and `.github/skills/` to avoid duplicates or conflicts.",
+    "3. Propose the best native Copilot asset and confirm with the user before writing files or opening a pull request.",
+    "4. Keep the graduation status pending until the pull request is merged.",
+  ].join("\n");
+}
