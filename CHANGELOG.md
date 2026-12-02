@@ -2,6 +2,16 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.20.0] - 2026-12-01
+
+### Changed
+- **Native-loading three-tier architecture**: Replaced the parallel local experience store (`store.mjs`) and custom recall/GDI engine with native GitHub Copilot Memory observation (`memory-observer.mjs`), private Git-synced shared guidance under Evo-managed `~/.copilot/` paths (`shared-guidance.mjs`), incremental session-history mining via `copilot memories import` (`mining.mjs`), and dual graduation workflows (`graduation.mjs`).
+- **Read-only Copilot Memory observer (`evo_memories`)**: Reconstructs observed `user` and `repository` memories from local `~/.copilot/session-state/*/events.jsonl` logs (`<memories>` snapshots, confirmed `store_memory` saves, and locally observed `vote_memory` tallies) with explicit caveats, links to GitHub Memory Settings, and a single grouped non-blocking `session.idle` cue after confirmed memory saves.
+- **Managed shared guidance sync & non-destructive sharing (`evo_shared_sync`, `evo_shared_guidance`)**: Syncs private Git `instructions/*.instructions.md` into `~/.copilot/instructions/evo-shared/` and `skills/<name>/` into manifest-tracked `~/.copilot/skills/<name>/` without overwriting user-authored files; supports copy-and-sanitize sharing across four artifact types (`path-scoped-instruction`, `always-on-instruction`, `cross-repo-skill`, `repo-targeted-skill` with `references/*.md`), explicit confirmation gates, leak blocking, and push-failure rollback.
+- **Incremental session mining (`evo_mine_history`)**: Tracks per-session `turnOffset` and `lastTimestamp` watermarks strictly locally in `~/.copilot/evo/mine-state.json`, enforces `user` vs. `repository` scope boundaries, and imports approved candidates via `copilot memories import` with dry-run support and non-silent CLI-unavailability reporting.
+- **Dual graduation (`evo_graduate`)**: Supports Path 4a direct local graduation of `user` memories into `~/.copilot/` after duplicate and managed-shared conflict checks, and Path 4b dedicated-session graduation of `repository` memories or shared guidance into `.github/` pull requests tracked `pending` until merged.
+- **Two-view Canvas dashboard (`evo-dashboard`)**: Rebuilt the side-panel UI around **Memories** and **Shared** views with interactive Share, Local Graduation, Shared Repo, Edit, and Remove modals, Mine dropdown, and strict CSP/token/origin hardening.
+
 ## [0.19.0] - 2026-11-30
 
 ### Changed

@@ -1,15 +1,20 @@
 ---
-description: Mine reusable Knowledge, Rules, and Fixes from recent historical Copilot sessions.
+description: Incrementally mine durable Copilot memory candidates from recent local sessions and import approved memories via copilot memories import.
 ---
 
 # Mine Historical Sessions (`/evo-mine`)
 
-Mine past local Copilot App/CLI sessions for genuinely reusable `Knowledge`, `Rule`, and `Fix` experiences without waiting for issues to recur.
+Incrementally mine local Copilot sessions for durable user preferences and repository facts without re-scanning already-processed turns.
 
 ## Steps
 
-1. **Fast local pre-filter**: Call `evo_mine_history` (default `{ "days": 7, "limit": 10 }`; honor any time window, repo filter, or `includeMined` flag specified by the user). Optionally supplement with `session_store_sql` (`source: "local"`) if a candidate session needs additional turn or `session_refs` context.
-2. **Distill atomic candidates**: Review the returned checkpoints and high-signal turns and distill only genuinely reusable atomic English candidates (`Knowledge`, `Rule`, or `Fix`) — return zero if nothing clears the bar, and do not artificially cap or pad the count. Prioritize external platform/runtime quirks, cross-repo gotchas, non-obvious error fixes, and user workflow rules. **Skip** facts that are already obvious from reading the repo's own code or schemas, as well as one-off task edits, routine typos, and session-specific status updates. Attach verified public `https://` PR/issue/doc links when present.
-3. **Deduplicate against existing store**: Call `evo_search` for each candidate topic and label every candidate as **New** or **Refine `<existing-id>`**.
-4. **Confirm before writing**: Present a concise preview table/list of candidates and call `ask_user` so the user can choose which ones to **Save locally** (`scope: "local"`), **Refine**, or **Discard**. Never auto-push to a team repo without explicit confirmation.
-5. **Update watermark**: After user review, call `evo_mine_history({ "markMinedIds": [...] })` with the inspected session IDs so unchanged sessions are skipped on future runs.
+1. **Incremental scan**: Call `evo_mine_history` with `{ "action": "scan", "days": 7, "limit": 10 }` (honor any `days`, `repo`, or `includeMined` parameter the user requested). This reads only turns and checkpoints after each session's stored local watermark (`~/.copilot/evo/mine-state.json`).
+2. **Distill durable candidates with strict scope separation**: Review the returned checkpoints and high-signal turns and distill only genuinely durable, non-obvious candidates (return zero if nothing clears the bar):
+   - **`user` scope**: Cross-repository workflow preferences only (must not include a `repository` field).
+   - **`repository` scope**: Repository-specific conventions, build/test commands, or verified troubleshooting facts (must include an explicit `owner/repo` `repository` field).
+   Skip one-off task details, facts trivially readable from the repo's own code, and unverified speculation.
+3. **Deduplicate**: Call `evo_memories` (`{ "scope": "all", "limit": 100 }`) to avoid proposing memories already observed in Copilot Memory.
+4. **Confirm before importing or sharing**: Present the proposed candidates grouped by scope (`user` vs `repository`) and call `ask_user` so the user can choose which candidates to **Import to Copilot Memory**, **Share to team guidance** (via `evo_shared_guidance({ action: "draft", ... })`), or **Dismiss**.
+5. **Import approved candidates**: For candidates approved for Copilot Memory, call `evo_mine_history({ "action": "import", "candidates": [...], "confirm": true })` (optionally previewing with `dryRun: true` first). If `copilot memories import` is unavailable on this machine, report the unavailability clearly instead of writing to an alternative store.
+6. **Advance watermarks**: Call `evo_mine_history({ "action": "mark_mined", "watermarks": [...] })` using the watermark entries returned by the scan so processed turns are skipped on future runs.
+

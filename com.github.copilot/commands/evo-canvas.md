@@ -1,5 +1,5 @@
 ---
-description: Open the Copilot Evo Canvas panel to browse, preview, rank, relate, and sync Experiences (Knowledge, Rules, and Fixes) and events.
+description: Open the Copilot Evo Canvas panel with the Memories and Shared guidance views.
 ---
 
 # Open Copilot Evo Canvas
@@ -15,3 +15,4 @@ Call `open_canvas` once with:
 ```
 
 After success, briefly confirm that the Copilot Evo Canvas panel is open.
+

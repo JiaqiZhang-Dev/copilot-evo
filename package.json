@@ -1,9 +1,9 @@
 {
   "name": "copilot-evo",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "private": true,
   "type": "module",
-  "description": "Self-evolving Experience (Knowledge, Rules & Fixes) plugin for GitHub Copilot App and CLI",
+  "description": "Native-loading companion for GitHub Copilot Memory, private Git-synced shared guidance, incremental session mining, and graduation workflows",
   "scripts": {
     "test": "node --test test/*.test.mjs"
   },

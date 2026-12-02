@@ -15,15 +15,14 @@ No external runtime dependencies are required outside Node.js (`>= 18.0.0`) and 
 ## Project Structure
 
 - `plugin.json` — Plugin manifest and version metadata.
-- `assets/experiences/` — Bundled generic `starter-rules.json` (team experiences live in each team's own private Git repository).
-- `skills/copilot-evo/SKILL.md` — Agent skill instructions for proactive recall, atomic solidification, and sharing confirmation.
-- `com.github.copilot/commands/` — Slash commands (`/evo-list`, `/evo-canvas`, `/evo-status`).
-- `com.github.copilot/extensions/copilot-evo/` — Core store (`store.mjs`), sanitizer (`sanitize.mjs`), Copilot SDK hooks/tools (`extension.mjs`), loopback Canvas server (`canvas-server.mjs`), and browser UI (`canvas-ui/`).
-- `test/` — Unit and integration tests (`sanitize.test.mjs`, `store.test.mjs`, `canvas-server.test.mjs`).
+- `skills/copilot-evo/SKILL.md` — Agent skill instructions for observing Copilot Memories, sharing sanitized guidance, mining sessions, and graduating proven memories.
+- `com.github.copilot/commands/` — Slash commands (`/evo-canvas`, `/evo-list`, `/evo-mine`, `/evo-status`).
+- `com.github.copilot/extensions/copilot-evo/` — Core modules (`common.mjs`, `memory-observer.mjs`, `shared-guidance.mjs`, `mining.mjs`, `graduation.mjs`, `sanitize.mjs`), Copilot SDK hooks/tools (`extension.mjs`), loopback Canvas server (`canvas-server.mjs`), and browser UI (`canvas-ui/`).
+- `test/` — Isolated unit and integration tests (`memory-observer.test.mjs`, `shared-guidance.test.mjs`, `mining.test.mjs`, `graduation.test.mjs`, `sanitize.test.mjs`, `canvas-server.test.mjs`).
 
 ## Guidelines
 
-1. **Syntax & Tests**: Run `node --check` on modified `.mjs`/`.js` files and run `npm test` before committing. Add focused tests for any new store, sanitization, or Canvas API behavior.
-2. **Privacy & Safety**: Never relax `sanitize.mjs` leak checks or `isValidationCommandAllowed` command restrictions without test coverage.
-3. **Atomic Experiences**: Write all bundled or team-synced Knowledge, Rules, and Fixes in concise English with one focused topic per entry (`2-4` signals, `1-3` steps).
+1. **Syntax & Tests**: Run `node --check` on modified `.mjs`/`.js` files and run `npm test` before committing. Add focused tests in `test/` for any new or changed module or Canvas API behavior.
+2. **Privacy & Safety**: Never relax `sanitize.mjs` leak checks, managed `~/.copilot/` sync isolation, or explicit outbound confirmation gates without test coverage.
+3. **Native-First Boundaries**: Keep personal and day-to-day repository memories in GitHub Copilot Memory and rely on native `~/.copilot/` loading for synced shared guidance rather than introducing a parallel recall engine.
 4. **Documentation Style**: Write documentation as the current state in present tense and keep Markdown paragraphs and list items on single lines without hard-wrapping.
