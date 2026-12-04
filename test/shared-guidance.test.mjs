@@ -9,7 +9,6 @@ import {
   buildShareDraft,
   connectSharedRepo,
   disconnectSharedRepo,
-  dismissSharedProposal,
   getManagedInstructionsDir,
   getManagedSkillsRoot,
   listSharedGuidance,
@@ -470,33 +469,19 @@ test("native v2 shared skills and instructions track per-ID votes and skill reca
     assert.equal(repoItem.targetRepo, "Azure/typespec-azure");
     assert.equal(repoItem.recallCount, 1);
 
-    // Downvote records a pending proposal (delete or update) without touching synced Markdown
+    // Downvote records count and instructs Copilot to propose update/delete in-session without touching synced Markdown
     const downRes = recordSharedVote({
       evoHome,
       copilotHome,
       id: "exp-repo-1",
       direction: "downvote",
       reason: "Script was removed in v2.",
-      proposalAction: "delete",
-      proposalSummary: "Remove obsolete emitter bump skill after v2 migration.",
     });
     assert.equal(downRes.ok, true);
-    assert.equal(downRes.pendingProposal.action, "delete");
-    assert.equal(downRes.pendingProposal.summary, "Remove obsolete emitter bump skill after v2 migration.");
-
-    // Subsequent recall preserves the pending proposal
-    recordSharedSkillRecall({ evoHome, copilotHome, skillDir: "typespec-emitter-bump" });
+    assert.match(downRes.nextStep || "", /evo_shared_guidance/);
     const afterDown = listSharedGuidance({ evoHome, copilotHome }).items.find((i) => i.id === "exp-repo-1");
     assert.equal(afterDown.downvotes, 1);
-    assert.equal(afterDown.recallCount, 2);
-    assert.equal(afterDown.pendingProposal?.action, "delete");
     assert.equal(fs.readFileSync(skillPath, "utf8"), skillBefore);
-
-    // Dismissing clears the pending proposal
-    const dismissRes = dismissSharedProposal({ evoHome, copilotHome, id: "exp-repo-1" });
-    assert.equal(dismissRes.ok, true);
-    const afterDismiss = listSharedGuidance({ evoHome, copilotHome }).items.find((i) => i.id === "exp-repo-1");
-    assert.equal(afterDismiss.pendingProposal, null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -135,10 +135,10 @@
             <button class="seg" type="button" data-local-scope="user">User <span id="local-count-user" class="seg-count">0</span></button>
             <button class="seg" type="button" data-local-scope="repo">Repo <span id="local-count-repo" class="seg-count">0</span></button>
           </div>
-          <div id="shared-kind-switch" class="kind-switch hidden" role="group" aria-label="Shared guidance kind">
-            <button class="seg active" type="button" data-shared-kind="all">All <span id="shared-count-all" class="seg-count">0</span></button>
-            <button class="seg" type="button" data-shared-kind="instruction">Instructions <span id="shared-count-inst" class="seg-count">0</span></button>
-            <button class="seg" type="button" data-shared-kind="skill">Skills <span id="shared-count-skill" class="seg-count">0</span></button>
+          <div id="shared-scope-switch" class="kind-switch hidden" role="group" aria-label="Shared guidance scope">
+            <button class="seg active" type="button" data-shared-scope="all">All <span id="shared-count-all" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-shared-scope="cross-repo">Cross-repo <span id="shared-count-cross" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-shared-scope="repo">Repo <span id="shared-count-repo" class="seg-count">0</span></button>
           </div>
           <input id="search-input" class="search" type="search" placeholder="Search subject, fact, or repo…" aria-label="Filter items" />
         </div>
@@ -185,15 +185,18 @@
           </div>
         </div>
 
-        <div id="shared-filters" class="subbar hidden">
-          <div class="subbar-left">
-            <button class="chip active" type="button" data-artifact="all">All types</button>
-            <button class="chip" type="button" data-artifact="path-scoped-instruction">Path</button>
-            <button class="chip" type="button" data-artifact="always-on-instruction">Always-on</button>
-            <button class="chip" type="button" data-artifact="cross-repo-skill">Cross-repo skill</button>
-            <button class="chip" type="button" data-artifact="repo-targeted-skill">Repo skill</button>
-          </div>
+        <div id="shared-subbar" class="subbar hidden">
+          <div id="shared-subbar-left" class="subbar-left"></div>
           <div class="subbar-right">
+            <select id="shared-repo-filter" class="compact-select hidden" aria-label="Filter shared guidance by repository">
+              <option value="all">All repos</option>
+            </select>
+            <select id="shared-sort" class="compact-select" aria-label="Sort shared guidance" title="Order shared guidance">
+              <option value="score">Highest score</option>
+              <option value="recalls">Most recalled</option>
+              <option value="votes">Most voted</option>
+              <option value="newest">Newest</option>
+            </select>
             <span id="shared-shown-count" class="shown-count"></span>
           </div>
         </div>

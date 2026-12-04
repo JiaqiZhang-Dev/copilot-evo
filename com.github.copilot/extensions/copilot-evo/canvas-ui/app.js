@@ -26,8 +26,9 @@
     repo: "all",
     signal: "all", // all | graduate | voted | downvoted | graduated
     sort: "score", // votes | graduation | newest | subject
-    sharedKind: "all",
-    artifactType: "all",
+    sharedScope: "all", // all | cross-repo | repo
+    sharedRepo: "all",
+    sharedSort: "score", // score | recalls | votes | newest
     localScope: "all",
     localKind: "all",
     eventKind: "all",
@@ -421,18 +422,61 @@
     const list = snapshot?.shared?.items || [];
     const q = state.search.trim().toLowerCase();
     const filtered = list.filter((item) => {
-      if (state.sharedKind === "instruction" && item.kind !== "instruction") return false;
-      if (state.sharedKind === "skill" && item.kind !== "skill") return false;
-      if (state.artifactType !== "all" && item.artifactType !== state.artifactType) return false;
+      const isRepo = Boolean(item.targetRepo);
+      if (state.sharedScope === "cross-repo" && isRepo) return false;
+      if (state.sharedScope === "repo" && !isRepo) return false;
+      if (state.sharedRepo !== "all" && (item.targetRepo || "") !== state.sharedRepo) return false;
       if (!q) return true;
       const hay = `${item.id || ""} ${item.title} ${item.author || ""} ${item.slug || ""} ${item.relativePath} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.content}`.toLowerCase();
       return hay.includes(q);
     });
-    return filtered.sort((a, b) => {
-      const diff = computeSharedScore(b).total - computeSharedScore(a).total;
-      if (diff !== 0) return diff;
-      return (a.title || a.relativePath).localeCompare(b.title || b.relativePath);
-    });
+    const sorted = [...filtered];
+    if (state.sharedSort === "recalls") {
+      sorted.sort((a, b) => {
+        const diff = (Number(b.recallCount) || 0) - (Number(a.recallCount) || 0);
+        if (diff !== 0) return diff;
+        return computeSharedScore(b).total - computeSharedScore(a).total;
+      });
+    } else if (state.sharedSort === "votes") {
+      sorted.sort((a, b) => {
+        const diff = (Number(b.upvotes) || 0) - (Number(a.upvotes) || 0);
+        if (diff !== 0) return diff;
+        return computeSharedScore(b).total - computeSharedScore(a).total;
+      });
+    } else if (state.sharedSort === "newest") {
+      sorted.sort((a, b) => {
+        const diff = tsMs(b.updatedAt) - tsMs(a.updatedAt);
+        if (diff !== 0) return diff;
+        return cmpText(a.title || a.relativePath, b.title || b.relativePath);
+      });
+    } else {
+      sorted.sort((a, b) => {
+        const diff = computeSharedScore(b).total - computeSharedScore(a).total;
+        if (diff !== 0) return diff;
+        return (a.title || a.relativePath).localeCompare(b.title || b.relativePath);
+      });
+    }
+    return sorted;
+  }
+
+  function renderSharedSubbar() {
+    const repoSelect = $("shared-repo-filter");
+    const allShared = snapshot?.shared?.items || [];
+    const repoCounts = new Map();
+    for (const item of allShared) {
+      if (!item.targetRepo) continue;
+      repoCounts.set(item.targetRepo, (repoCounts.get(item.targetRepo) || 0) + 1);
+    }
+    const repoEntries = Array.from(repoCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    repoSelect.innerHTML = `<option value="all">All repos (${repoEntries.length})</option>${repoEntries
+      .map(([repo, count]) => `<option value="${escapeHtml(repo)}">${escapeHtml(shortRepoName(repo))} (${count})</option>`)
+      .join("")}`;
+    const validRepo = repoEntries.some(([r]) => r === state.sharedRepo);
+    if (!validRepo) state.sharedRepo = "all";
+    repoSelect.value = state.sharedRepo;
+    repoSelect.classList.toggle("is-filtered", state.sharedRepo !== "all");
+    repoSelect.classList.toggle("hidden", repoEntries.length === 0 || state.sharedScope === "cross-repo");
+    $("shared-sort").value = state.sharedSort;
   }
 
   function getGraduationsForMemory(memoryId) {
@@ -586,9 +630,11 @@
     $("local-count-repo").textContent = String(localItems.filter((i) => i.scope === "repo").length);
 
     const sharedItems = snapshot.shared?.items || [];
+    const crossSharedCount = sharedItems.filter((i) => !i.targetRepo).length;
+    const repoSharedCount = sharedItems.filter((i) => Boolean(i.targetRepo)).length;
     $("shared-count-all").textContent = String(sharedItems.length);
-    $("shared-count-inst").textContent = String(sharedItems.filter((i) => i.kind === "instruction").length);
-    $("shared-count-skill").textContent = String(sharedItems.filter((i) => i.kind === "skill").length);
+    $("shared-count-cross").textContent = String(crossSharedCount);
+    $("shared-count-repo").textContent = String(repoSharedCount);
 
     $("shared-repo-label").textContent = shared.connected ? "Sync" : "Connect";
     $("shared-repo-caret")?.classList.toggle("hidden", !shared.connected);
@@ -637,8 +683,8 @@
     $("memories-subbar").classList.toggle("hidden", state.tab !== "memories");
     $("local-scope-switch").classList.toggle("hidden", state.tab !== "local");
     $("local-filters").classList.toggle("hidden", state.tab !== "local");
-    $("shared-kind-switch").classList.toggle("hidden", state.tab !== "shared");
-    $("shared-filters").classList.toggle("hidden", state.tab !== "shared");
+    $("shared-scope-switch").classList.toggle("hidden", state.tab !== "shared");
+    $("shared-subbar").classList.toggle("hidden", state.tab !== "shared");
     $("events-filters").classList.toggle("hidden", state.tab !== "events");
     $("search-input").placeholder =
       state.tab === "memories"
@@ -647,7 +693,7 @@
           ? "Search instructions, skills, or paths…"
           : state.tab === "events"
             ? "Search events by subject, action, or repo…"
-            : "Search shared instructions and skills…";
+            : "Search shared guidance, repo, or author…";
 
     $("memories-sort").value = state.sort;
 
@@ -660,11 +706,8 @@
     document.querySelectorAll("#local-filters .chip").forEach((chip) => {
       chip.classList.toggle("active", chip.dataset.localKind === state.localKind);
     });
-    document.querySelectorAll("#shared-kind-switch .seg").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.sharedKind === state.sharedKind);
-    });
-    document.querySelectorAll("#shared-filters .chip").forEach((chip) => {
-      chip.classList.toggle("active", chip.dataset.artifact === state.artifactType);
+    document.querySelectorAll("#shared-scope-switch .seg").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.sharedScope === state.sharedScope);
     });
     document.querySelectorAll("#events-filters .chip").forEach((chip) => {
       chip.classList.toggle("active", chip.dataset.eventKind === state.eventKind);
@@ -672,6 +715,8 @@
 
     if (state.tab === "memories") {
       renderMemoriesSubbar();
+    } else if (state.tab === "shared") {
+      renderSharedSubbar();
     }
   }
 
@@ -1293,9 +1338,6 @@
         const conflictPill = item.conflict
           ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
           : "";
-        const proposalPill = item.pendingProposal
-          ? `<span class="status-tag" title="Copilot proposed ${escapeHtml(item.pendingProposal.action === "delete" ? "deleting" : "updating")} this guidance"><span class="status-dot is-warn"></span>${item.pendingProposal.action === "delete" ? "Delete proposed" : "Update proposed"}</span>`
-          : "";
         const score = computeSharedScore(item);
         const up = Number(item.upvotes) || 0;
         const down = Number(item.downvotes) || 0;
@@ -1327,7 +1369,6 @@
                 <div class="mem-row-title-group">
                   ${scopeBadge}
                   <span class="exp-title">${escapeHtml(item.title || item.relativePath)}</span>
-                  ${proposalPill}
                   ${conflictPill}
                 </div>
               </div>
@@ -1480,7 +1521,6 @@
           }
         : null;
     const initialPromptValue = sharedEditPrompts.get(item.relativePath) || "";
-    const proposal = item.pendingProposal || null;
 
     const isRepoScoped = Boolean(item.targetRepo);
     const scopeBadge = isRepoScoped
@@ -1561,34 +1601,6 @@
                  <button id="btn-shared-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate to repo</button>
                  <span class="action-bar-hint">Open a PR in <code>${escapeHtml(item.targetRepo)}</code></span>
                </div>
-             </div>`
-          : ""
-      }
-
-      ${
-        proposal
-          ? `<div class="proposal-card${proposal.action === "delete" ? " is-delete" : ""}">
-               <div class="proposal-head">
-                 <span class="proposal-badge${proposal.action === "delete" ? " is-delete" : ""}">${ICON_SPARKLE}${proposal.action === "delete" ? "Delete proposed by Copilot" : "Update proposed by Copilot"}</span>
-                 ${proposal.createdAt ? `<span class="proposal-time">${escapeHtml(formatLocalTime(proposal.createdAt))}</span>` : ""}
-               </div>
-               <div class="proposal-summary">${escapeHtml(proposal.summary || proposal.reason || "")}</div>
-               ${proposal.action === "update" && proposal.proposedContent ? `<pre class="proposal-preview">${escapeHtml(proposal.proposedContent)}</pre>` : ""}
-               ${
-                 !isReadOnly
-                   ? `<div class="proposal-actions">
-                        ${
-                          proposal.action === "delete"
-                            ? `<button id="btn-proposal-confirm-delete" class="btn btn-xs btn-danger" type="button">${ICON_TRASH}Confirm delete</button>`
-                            : proposal.proposedContent
-                              ? `<button id="btn-proposal-apply-update" class="btn btn-xs btn-primary" type="button">Apply &amp; push</button>
-                                 <button id="btn-proposal-refine" class="btn btn-xs" type="button">${ICON_SPARKLE}Refine in Copilot</button>`
-                              : `<button id="btn-proposal-refine" class="btn btn-xs btn-primary" type="button">${ICON_SPARKLE}Update in Copilot</button>`
-                        }
-                        <button id="btn-proposal-dismiss" class="btn btn-xs btn-quiet" type="button">Dismiss</button>
-                      </div>`
-                   : ""
-               }
              </div>`
           : ""
       }
@@ -1699,77 +1711,6 @@
       openCopilotLaunchModal({ mode: "grad-repo", sourceType: "shared", item })
     );
     $("btn-shared-remove")?.addEventListener("click", () => openRemoveSharedModal(item));
-
-    if (proposal) {
-      $("btn-proposal-dismiss")?.addEventListener("click", async () => {
-        try {
-          await apiPost("/api/shared/proposal/dismiss", { id: item.id || item.relativePath });
-          await loadSnapshot();
-          showToast("Proposal dismissed.");
-        } catch (err) {
-          showToast(err.message, true);
-        }
-      });
-      $("btn-proposal-confirm-delete")?.addEventListener("click", async () => {
-        const btn = $("btn-proposal-confirm-delete");
-        btn.disabled = true;
-        btn.textContent = "Removing…";
-        try {
-          await apiPost("/api/shared/remove", {
-            id: item.id || item.relativePath,
-            relativePath: item.relativePath,
-            commitMessage: `copilot-evo: remove ${item.slug || item.relativePath} (confirmed Copilot proposal)`,
-            confirm: true,
-          });
-          sharedEditPrompts.delete(item.relativePath);
-          state.selectedId = "";
-          await loadSnapshot();
-          showToast(`Removed ${item.relativePath}.`);
-        } catch (err) {
-          showToast(err.message, true);
-          btn.disabled = false;
-          btn.innerHTML = `${ICON_TRASH}Confirm delete`;
-        }
-      });
-      $("btn-proposal-apply-update")?.addEventListener("click", async () => {
-        const btn = $("btn-proposal-apply-update");
-        btn.disabled = true;
-        btn.textContent = "Pushing…";
-        try {
-          await apiPost("/api/shared/update", {
-            id: item.id || item.relativePath,
-            relativePath: item.relativePath,
-            content: proposal.proposedContent,
-            commitMessage: `copilot-evo: update ${item.slug || item.relativePath} (confirmed Copilot proposal)`,
-            confirm: true,
-          });
-          await loadSnapshot();
-          showToast(`Applied and pushed update to ${item.relativePath}.`);
-        } catch (err) {
-          showToast(err.message, true);
-          btn.disabled = false;
-          btn.textContent = "Apply & push";
-        }
-      });
-      $("btn-proposal-refine")?.addEventListener("click", async () => {
-        const btn = $("btn-proposal-refine");
-        const prevHtml = btn.innerHTML;
-        btn.disabled = true;
-        btn.textContent = "Launching…";
-        try {
-          const proposalNotes = [
-            `Copilot downvoted this guidance and proposed an update: ${proposal.summary || proposal.reason || ""}`,
-            proposal.proposedContent ? `\nProposed draft:\n${proposal.proposedContent}` : "",
-          ].join("");
-          await launchSharedEdit(item, proposalNotes);
-        } catch (err) {
-          showToast(err.message, true);
-        } finally {
-          btn.disabled = false;
-          btn.innerHTML = prevHtml;
-        }
-      });
-    }
 
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
       btn.addEventListener("click", () => refreshPrStatus(btn.dataset.refreshPr));
@@ -2449,20 +2390,26 @@
       render();
     });
 
-    document.querySelectorAll("#shared-kind-switch .seg").forEach((btn) => {
+    document.querySelectorAll("#shared-scope-switch .seg").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.sharedKind = btn.dataset.sharedKind;
-        state.artifactType = "all";
+        state.sharedScope = btn.dataset.sharedScope;
+        if (state.sharedScope === "cross-repo") state.sharedRepo = "all";
+        state.selectedId = "";
         render();
       });
     });
 
-    document.querySelectorAll("#shared-filters .chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        state.artifactType = chip.dataset.artifact;
-        if (state.artifactType !== "all") state.sharedKind = "all";
-        render();
-      });
+    $("shared-repo-filter").addEventListener("change", (e) => {
+      state.sharedRepo = e.target.value;
+      if (state.sharedRepo !== "all" && state.sharedScope === "cross-repo") {
+        state.sharedScope = "repo";
+      }
+      render();
+    });
+
+    $("shared-sort").addEventListener("change", (e) => {
+      state.sharedSort = e.target.value;
+      render();
     });
 
     function closeAllTopbarMenus() {
