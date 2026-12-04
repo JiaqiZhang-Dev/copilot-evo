@@ -32,8 +32,6 @@
     sharedScope: "all", // all | cross-repo | repo
     sharedRepo: "all",
     sharedSort: "score", // score | recalls | votes | newest
-    localScope: "all",
-    localKind: "all",
     eventKind: "all",
     search: "",
     selectedId: "",
@@ -611,7 +609,6 @@
     telemetry.title = telemetry.textContent;
 
     $("count-memories").textContent = String(counts.memories);
-    $("count-local").textContent = String(counts.localAssets || 0);
     $("count-shared").textContent = String(counts.shared);
     $("count-events").textContent = String(counts.events || 0);
     $("conflict-dot").classList.toggle("hidden", !(counts.conflicts > 0));
@@ -626,11 +623,6 @@
     $("scope-count-all").textContent = String(userMemCount + repoMemCount);
     $("scope-count-user").textContent = String(userMemCount);
     $("scope-count-repo").textContent = String(repoMemCount);
-
-    const localItems = snapshot.localAssets || [];
-    $("local-count-all").textContent = String(localItems.length);
-    $("local-count-user").textContent = String(localItems.filter((i) => i.scope === "user").length);
-    $("local-count-repo").textContent = String(localItems.filter((i) => i.scope === "repo").length);
 
     const sharedItems = snapshot.shared?.items || [];
     const crossSharedCount = sharedItems.filter((i) => !i.targetRepo).length;
@@ -674,8 +666,6 @@
 
     $("tab-memories").classList.toggle("active", state.tab === "memories");
     $("tab-memories").setAttribute("aria-selected", String(state.tab === "memories"));
-    $("tab-local").classList.toggle("active", state.tab === "local");
-    $("tab-local").setAttribute("aria-selected", String(state.tab === "local"));
     $("tab-shared").classList.toggle("active", state.tab === "shared");
     $("tab-shared").setAttribute("aria-selected", String(state.tab === "shared"));
     $("tab-events").classList.toggle("active", state.tab === "events");
@@ -684,30 +674,20 @@
     $("memories-scope-switch").classList.toggle("hidden", state.tab !== "memories");
     $("memories-sort").classList.toggle("hidden", state.tab !== "memories");
     $("memories-subbar").classList.toggle("hidden", state.tab !== "memories");
-    $("local-scope-switch").classList.toggle("hidden", state.tab !== "local");
-    $("local-filters").classList.toggle("hidden", state.tab !== "local");
     $("shared-scope-switch").classList.toggle("hidden", state.tab !== "shared");
     $("shared-subbar").classList.toggle("hidden", state.tab !== "shared");
     $("events-filters").classList.toggle("hidden", state.tab !== "events");
     $("search-input").placeholder =
       state.tab === "memories"
         ? "Search subject, fact, or repo…"
-        : state.tab === "local"
-          ? "Search instructions, skills, or paths…"
-          : state.tab === "events"
-            ? "Search events by subject, action, or repo…"
-            : "Search shared guidance, repo, or author…";
+        : state.tab === "events"
+          ? "Search events by subject, action, or repo…"
+          : "Search shared guidance, repo, or author…";
 
     $("memories-sort").value = state.sort;
 
     document.querySelectorAll("#memories-scope-switch .seg").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.scope === state.scope);
-    });
-    document.querySelectorAll("#local-scope-switch .seg").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.localScope === state.localScope);
-    });
-    document.querySelectorAll("#local-filters .chip").forEach((chip) => {
-      chip.classList.toggle("active", chip.dataset.localKind === state.localKind);
     });
     document.querySelectorAll("#shared-scope-switch .seg").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.sharedScope === state.sharedScope);
@@ -1036,18 +1016,6 @@
     });
   }
 
-  function getFilteredLocalAssets() {
-    const list = snapshot?.localAssets || [];
-    const q = state.search.trim().toLowerCase();
-    return list.filter((item) => {
-      if (state.localScope !== "all" && item.scope !== state.localScope) return false;
-      if (state.localKind !== "all" && item.kind !== state.localKind) return false;
-      if (!q) return true;
-      const hay = `${item.title} ${item.description} ${item.relativePath} ${item.applyTo} ${item.content}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }
-
   function getFilteredEvents() {
     const list = snapshot?.events || [];
     const q = state.search.trim().toLowerCase();
@@ -1056,129 +1024,6 @@
       if (!q) return true;
       const hay = `${ev.title} ${ev.summary} ${ev.meta} ${ev.kind}`.toLowerCase();
       return hay.includes(q);
-    });
-  }
-
-  function renderLocalList(items) {
-    const container = $("item-list");
-    const total = (snapshot?.localAssets || []).length;
-    $("local-shown-count").textContent = items.length === total ? `${items.length}` : `${items.length} of ${total}`;
-
-    if (!items.length) {
-      const hasQuery = Boolean(state.search.trim()) || state.localKind !== "all";
-      const allAssets = snapshot?.localAssets || [];
-      const scopeHasItems =
-        state.localScope === "all"
-          ? allAssets.length > 0
-          : allAssets.some((item) => item.scope === state.localScope);
-
-      let title = "No instructions or skills";
-      let body =
-        "Graduate a memory or author files in <code>~/.copilot/</code> (or <code>.github/</code> inside a repository session) to see them here.";
-
-      if (hasQuery && scopeHasItems) {
-        title = "No matching instructions or skills";
-        body = "Try clearing your search or switching the type filter.";
-      } else if (state.localScope === "repo") {
-        if (!snapshot?.currentRepo) {
-          title = "No repository workspace open";
-          body =
-            "Open Copilot Evo from a repository session to view <code>.github/skills/</code>, <code>.github/instructions/</code>, <code>.github/copilot-instructions.md</code>, and <code>AGENTS.md</code>.";
-        } else {
-          title = `No repository assets in ${escapeHtml(snapshot.currentRepo)}`;
-          body =
-            "Graduate a repository memory or add files in <code>.github/skills/</code>, <code>.github/instructions/</code>, <code>.github/copilot-instructions.md</code>, or <code>AGENTS.md</code>.";
-        }
-      } else if (state.localScope === "user") {
-        title = "No user instructions or skills";
-        body =
-          "Graduate a user memory or add files in <code>~/.copilot/</code> (<code>copilot-instructions.md</code>, <code>instructions/</code>, or <code>skills/</code>).";
-      }
-
-      container.innerHTML = `
-        <div class="empty-state">
-          <h3>${title}</h3>
-          <p>${body}</p>
-        </div>
-      `;
-      return;
-    }
-
-    const headHtml = `
-      <div class="list-head" aria-hidden="true">
-        <span class="list-head-rank">#</span>
-        <span class="list-head-main">Instruction / Skill</span>
-      </div>
-    `;
-
-    container.innerHTML = `${headHtml}${items
-      .map((item, idx) => {
-        const selected = item.id === state.selectedId ? " selected" : "";
-        const scopeTag = item.scope === "repo" ? `<span class="row-kind is-repo">Repo</span>` : `<span class="row-kind is-user">User</span>`;
-        const kindTag = `<span class="row-kind ${item.kind === "skill" ? "is-skill" : "is-instruction"}">${item.kind === "skill" ? "Skill" : "Instruction"}</span>`;
-        const syncedTag = item.managedByShared ? `<span class="status-tag">Synced</span>` : "";
-        const updatedLabel = formatTimePhrase("Updated", item.updatedAt);
-        const footParts = [
-          `<span class="exp-origin">${escapeHtml(item.relativePath)}</span>`,
-          item.applyTo ? `<span class="exp-time">${escapeHtml(item.applyTo)}</span>` : "",
-          updatedLabel ? `<span class="exp-time" title="Updated at ${escapeHtml(formatLocalTime(item.updatedAt))}">${escapeHtml(updatedLabel)}</span>` : "",
-        ].filter(Boolean);
-
-        return `
-          <div class="mem-row no-metrics${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.id)}">
-            <span class="exp-rank">${idx + 1}</span>
-            <div class="mem-row-body">
-              <div class="mem-row-top">
-                <div class="mem-row-title-group">
-                  ${scopeTag}
-                  ${kindTag}
-                  <span class="exp-title">${escapeHtml(item.title)}</span>
-                  ${syncedTag}
-                </div>
-              </div>
-              ${item.description ? `<div class="exp-summary">${escapeHtml(item.description)}</div>` : ""}
-              <div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>
-            </div>
-          </div>
-        `;
-      })
-      .join("")}`;
-  }
-
-  function renderLocalDetail(item) {
-    const pane = $("detail-content");
-    if (!item) {
-      pane.innerHTML = "";
-      return;
-    }
-    const scopeLabel = item.scope === "repo" ? "Repository (.github/)" : "Personal (~/.copilot/)";
-    pane.innerHTML = `
-      <div class="detail-top">
-        <div class="detail-head-main">
-          <h2>${escapeHtml(item.title)}</h2>
-          <div class="detail-meta-line">
-            ${[
-              escapeHtml(scopeLabel),
-              item.kind === "skill" ? "Skill" : "Instruction",
-              item.applyTo ? `applyTo: <code>${escapeHtml(item.applyTo)}</code>` : "",
-              item.managedByShared ? "Managed by Shared repo" : "Local file",
-              item.updatedAt ? `Updated at ${escapeHtml(formatShortDate(item.updatedAt))}` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </div>
-        </div>
-        <div class="detail-actions">
-          <button id="btn-close-detail" class="btn btn-xs btn-quiet" type="button">Close</button>
-        </div>
-      </div>
-      <div class="detail-box"><code>${escapeHtml(item.filePath)}</code></div>
-      <div class="section-label">Content</div>
-      <pre class="code-block">${escapeHtml(item.content || "")}</pre>
-    `;
-    $("btn-close-detail")?.addEventListener("click", () => {
-      state.selectedId = "";
-      render();
     });
   }
 
@@ -1734,12 +1579,6 @@
       if (state.selectedId && !selectedItem) state.selectedId = "";
       renderMemoriesList(currentItems);
       renderMemoryDetail(selectedItem);
-    } else if (state.tab === "local") {
-      currentItems = getFilteredLocalAssets();
-      selectedItem = currentItems.find((i) => i.id === state.selectedId) || null;
-      if (state.selectedId && !selectedItem) state.selectedId = "";
-      renderLocalList(currentItems);
-      renderLocalDetail(selectedItem);
     } else if (state.tab === "events") {
       currentItems = getFilteredEvents();
       selectedItem = currentItems.find((e) => e.id === state.selectedId) || null;
@@ -2328,11 +2167,6 @@
       state.selectedId = "";
       render();
     });
-    $("tab-local").addEventListener("click", () => {
-      state.tab = "local";
-      state.selectedId = "";
-      render();
-    });
     $("tab-shared").addEventListener("click", () => {
       state.tab = "shared";
       state.selectedId = "";
@@ -2344,20 +2178,6 @@
       render();
     });
 
-    document.querySelectorAll("#local-scope-switch .seg").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.localScope = btn.dataset.localScope;
-        state.selectedId = "";
-        render();
-      });
-    });
-    document.querySelectorAll("#local-filters .chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        state.localKind = chip.dataset.localKind;
-        state.selectedId = "";
-        render();
-      });
-    });
     document.querySelectorAll("#events-filters .chip").forEach((chip) => {
       chip.addEventListener("click", () => {
         state.eventKind = chip.dataset.eventKind;

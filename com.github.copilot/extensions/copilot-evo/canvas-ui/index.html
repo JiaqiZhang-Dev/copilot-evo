@@ -105,9 +105,6 @@
           <button id="tab-memories" class="tab active" type="button" role="tab" aria-selected="true">
             Memories <span id="count-memories" class="tab-pill">0</span>
           </button>
-          <button id="tab-local" class="tab" type="button" role="tab" aria-selected="false">
-            Instructions &amp; Skills <span id="count-local" class="tab-pill">0</span>
-          </button>
           <button id="tab-shared" class="tab" type="button" role="tab" aria-selected="false">
             Shared <span id="count-shared" class="tab-pill">0</span>
             <span id="conflict-dot" class="conflict-dot hidden" title="Local managed-path conflict detected"></span>
@@ -130,28 +127,12 @@
             <button class="seg" type="button" data-scope="user">User <span id="scope-count-user" class="seg-count">0</span></button>
             <button class="seg" type="button" data-scope="repository">Repo <span id="scope-count-repo" class="seg-count">0</span></button>
           </div>
-          <div id="local-scope-switch" class="kind-switch hidden" role="group" aria-label="Instructions and skills scope">
-            <button class="seg active" type="button" data-local-scope="all">All <span id="local-count-all" class="seg-count">0</span></button>
-            <button class="seg" type="button" data-local-scope="user">User <span id="local-count-user" class="seg-count">0</span></button>
-            <button class="seg" type="button" data-local-scope="repo">Repo <span id="local-count-repo" class="seg-count">0</span></button>
-          </div>
           <div id="shared-scope-switch" class="kind-switch hidden" role="group" aria-label="Shared guidance scope">
             <button class="seg active" type="button" data-shared-scope="all">All <span id="shared-count-all" class="seg-count">0</span></button>
             <button class="seg" type="button" data-shared-scope="cross-repo">Cross-repo <span id="shared-count-cross" class="seg-count">0</span></button>
             <button class="seg" type="button" data-shared-scope="repo">Repo <span id="shared-count-repo" class="seg-count">0</span></button>
           </div>
           <input id="search-input" class="search" type="search" placeholder="Search subject, fact, or repo…" aria-label="Filter items" />
-        </div>
-
-        <div id="local-filters" class="subbar hidden">
-          <div class="subbar-left">
-            <button class="chip active" type="button" data-local-kind="all">All types</button>
-            <button class="chip" type="button" data-local-kind="instruction">Instructions</button>
-            <button class="chip" type="button" data-local-kind="skill">Skills</button>
-          </div>
-          <div class="subbar-right">
-            <span id="local-shown-count" class="shown-count"></span>
-          </div>
         </div>
 
         <div id="events-filters" class="subbar hidden">
