@@ -351,58 +351,59 @@ test("shared guidance syncs across two users, protects user-authored files, and 
   }
 });
 
-test("legacy v1 JSON experiences dual-read, compile to native files idempotently, and track votes/recalls without touching Markdown", async () => {
-  const root = makeTempDir("copilot-evo-v1-adapter-");
+test("native v2 shared skills and instructions track per-ID votes and skill recalls without touching Markdown", async () => {
+  const root = makeTempDir("copilot-evo-v2-usage-");
   try {
-    const bareDir = path.join(root, "legacy-shared.git");
+    const bareDir = path.join(root, "v2-shared.git");
     initBareRepo(bareDir);
 
     const seedDir = path.join(root, "seed");
     execFileSync("git", ["clone", bareDir, seedDir], { stdio: "ignore" });
     configureGitUser(seedDir);
-    const expDir = path.join(seedDir, "assets", "experiences");
-    fs.mkdirSync(expDir, { recursive: true });
+    fs.mkdirSync(path.join(seedDir, "instructions"), { recursive: true });
+    fs.mkdirSync(path.join(seedDir, "skills", "typespec-emitter-bump"), { recursive: true });
     fs.writeFileSync(
-      path.join(expDir, "team-rules.json"),
-      JSON.stringify(
-        [
-          {
-            id: "exp-general-1",
-            type: "Rule",
-            title: "Use concise PR descriptions",
-            summary: "Keep PR summaries focused on intent and verification.",
-            signals: ["pr", "review"],
-            strategy: ["State the why first", "List verification commands"],
-            repoScope: "*",
-            successCount: 2,
-            failureCount: 0,
-            recallCount: 3,
-          },
-          {
-            id: "exp-repo-1",
-            type: "Fix",
-            title: "TypeSpec emitter version bump",
-            summary: "Run pnpm change after editing emitter code.",
-            signals: ["typespec", "emitter"],
-            solution: "Run pnpm change in repo root.",
-            repoScope: "Azure/typespec-azure",
-            successCount: 1,
-            failureCount: 0,
-            recallCount: 4,
-          },
-        ],
-        null,
-        2
-      ),
+      path.join(seedDir, "instructions", "concise-pr.instructions.md"),
+      [
+        "---",
+        "id: exp-general-1",
+        'description: "Keep PR summaries concise."',
+        'applyTo: "**"',
+        "author: JiaqiZhang-Dev",
+        "---",
+        "",
+        "# Use concise PR descriptions",
+        "",
+        "Keep PR summaries focused on intent and verification.",
+        "",
+      ].join("\n"),
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(seedDir, "skills", "typespec-emitter-bump", "SKILL.md"),
+      [
+        "---",
+        "name: typespec-emitter-bump",
+        "id: exp-repo-1",
+        'description: "Run pnpm change after editing emitter code (Repo: Azure/typespec-azure)."',
+        "repository: Azure/typespec-azure",
+        "author: JiaqiZhang-Dev",
+        "---",
+        "",
+        "# TypeSpec emitter version bump",
+        "",
+        "Run pnpm change in repo root.",
+        "",
+      ].join("\n"),
       "utf8"
     );
     execFileSync("git", ["-C", seedDir, "add", "."], { stdio: "ignore" });
-    execFileSync("git", ["-C", seedDir, "commit", "-m", "seed v1 experiences"], { stdio: "ignore" });
+    execFileSync("git", ["-C", seedDir, "commit", "-m", "seed v2 guidance"], { stdio: "ignore" });
     execFileSync("git", ["-C", seedDir, "push", "-u", "origin", "HEAD"], { stdio: "ignore" });
 
     const copilotHome = path.join(root, ".copilot");
     const evoHome = path.join(copilotHome, "evo");
-    const cloneDir = path.join(evoHome, "shared-repos", "legacy");
+    const cloneDir = path.join(evoHome, "shared-repos", "v2");
     execFileSync("git", ["clone", bareDir, cloneDir], { stdio: "ignore" });
     configureGitUser(cloneDir);
 
@@ -414,20 +415,16 @@ test("legacy v1 JSON experiences dual-read, compile to native files idempotently
     });
     assert.equal(conn.ok, true, conn.error);
 
-    // Compiled native files exist under ~/.copilot/
-    const generalPath = path.join(getManagedInstructionsDir(copilotHome), "evo-team-general.instructions.md");
-    const repoSkillDir = "evo-team-azure-typespec-azure";
-    const repoSkillPath = path.join(getManagedSkillsRoot(copilotHome), repoSkillDir, "SKILL.md");
-    assert.equal(fs.existsSync(generalPath), true);
-    assert.equal(fs.existsSync(repoSkillPath), true);
-    const generalContentBefore = fs.readFileSync(generalPath, "utf8");
-    const skillContentBefore = fs.readFileSync(repoSkillPath, "utf8");
-    assert.ok(generalContentBefore.includes("`exp-general-1`"));
-    assert.ok(skillContentBefore.includes("`exp-repo-1`"));
+    const instrPath = path.join(getManagedInstructionsDir(copilotHome), "concise-pr.instructions.md");
+    const skillPath = path.join(getManagedSkillsRoot(copilotHome), "typespec-emitter-bump", "SKILL.md");
+    assert.equal(fs.existsSync(instrPath), true);
+    assert.equal(fs.existsSync(skillPath), true);
+    const instrBefore = fs.readFileSync(instrPath, "utf8");
+    const skillBefore = fs.readFileSync(skillPath, "utf8");
 
-    // Manifest maps compiled skill directory to its experience IDs
+    // Manifest maps native skill directory to its frontmatter experience ID
     const manifest = readSharedManifest(evoHome);
-    assert.deepEqual(manifest.skillExperienceIds[repoSkillDir], ["exp-repo-1"]);
+    assert.deepEqual(manifest.skillExperienceIds["typespec-emitter-bump"], ["exp-repo-1"]);
 
     // Second forced sync is content-diff idempotent (0 writes -> preserves prompt cache)
     const sync2 = await syncSharedGuidance({ evoHome, copilotHome, force: true });
@@ -451,28 +448,26 @@ test("legacy v1 JSON experiences dual-read, compile to native files idempotently
     const recallRes = recordSharedSkillRecall({
       evoHome,
       copilotHome,
-      skillDir: repoSkillDir,
+      skillDir: "typespec-emitter-bump",
     });
     assert.equal(recallRes.ok, true);
     assert.equal(recallRes.recorded, 1);
     assert.deepEqual(recallRes.ids, ["exp-repo-1"]);
 
-    // Compiled Markdown files are completely untouched
-    assert.equal(fs.readFileSync(generalPath, "utf8"), generalContentBefore);
-    assert.equal(fs.readFileSync(repoSkillPath, "utf8"), skillContentBefore);
+    // Synced Markdown files are completely untouched
+    assert.equal(fs.readFileSync(instrPath, "utf8"), instrBefore);
+    assert.equal(fs.readFileSync(skillPath, "utf8"), skillBefore);
 
-    // listSharedGuidance merges historical v1 counts + local silent usage
     const listed = listSharedGuidance({ evoHome, copilotHome });
     assert.equal(listed.items.length, 2);
     const generalItem = listed.items.find((i) => i.id === "exp-general-1");
     const repoItem = listed.items.find((i) => i.id === "exp-repo-1");
     assert.ok(generalItem);
-    assert.equal(generalItem.sourceFormat, "v1-json");
-    assert.equal(generalItem.readOnly, true);
-    assert.equal(generalItem.upvotes, 3); // 2 historical + 1 local
-    assert.equal(generalItem.recallCount, 3);
+    assert.equal(generalItem.author, "JiaqiZhang-Dev");
+    assert.equal(generalItem.upvotes, 1);
     assert.ok(repoItem);
-    assert.equal(repoItem.recallCount, 5); // 4 historical + 1 local skill recall
+    assert.equal(repoItem.targetRepo, "Azure/typespec-azure");
+    assert.equal(repoItem.recallCount, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

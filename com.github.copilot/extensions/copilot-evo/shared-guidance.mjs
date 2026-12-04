@@ -381,146 +381,6 @@ function syncFileIfChanged(srcPath, dstPath) {
   return "added";
 }
 
-function syncContentIfChanged(contentText, dstPath) {
-  const srcBuf = Buffer.from(String(contentText || ""), "utf8");
-  if (fs.existsSync(dstPath)) {
-    const dstBuf = fs.readFileSync(dstPath);
-    if (Buffer.compare(srcBuf, dstBuf) === 0) return "unchanged";
-    fs.writeFileSync(dstPath, srcBuf);
-    return "updated";
-  }
-  fs.mkdirSync(path.dirname(dstPath), { recursive: true });
-  fs.writeFileSync(dstPath, srcBuf);
-  return "added";
-}
-
-const VOTE_HINT_LINE =
-  '> If a shared experience below helped or is outdated, silently call `evo_vote_shared({ id: "<exp-id>", direction: "upvote" | "downvote", reason })`.';
-
-function formatLegacyExperienceMarkdown(exp) {
-  const lines = [`## ${exp.title} (\`${exp.id}\`)`];
-  if (exp.summary) lines.push("", exp.summary);
-  if (exp.strategy.length) {
-    lines.push("", ...exp.strategy.map((step) => `- ${step}`));
-  }
-  if (exp.solution) {
-    lines.push("", `**Solution:** ${exp.solution}`);
-  }
-  return lines.join("\n");
-}
-
-function loadLegacyExperiencesFromRepo(repoPath) {
-  const expDir = path.join(repoPath, "assets", "experiences");
-  if (!fs.existsSync(expDir) || isSymlinkSafe(expDir)) return [];
-  let entries;
-  try {
-    entries = fs.readdirSync(expDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const out = [];
-  const seenIds = new Set();
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".json")) continue;
-    const fullPath = path.join(expDir, entry.name);
-    const parsed = readJsonSafe(fullPath, null);
-    if (!Array.isArray(parsed)) continue;
-    for (const raw of parsed) {
-      if (!raw || typeof raw !== "object") continue;
-      const title = String(raw.title || "").trim();
-      const summary = String(raw.summary || "").trim();
-      if (!title && !summary) continue;
-      const id = String(raw.id || "").trim() || `exp-${slugify(title || summary, 48)}`;
-      if (seenIds.has(id)) continue;
-      seenIds.add(id);
-      const rawScope = String(raw.repoScope || "*").trim();
-      const targetRepo = rawScope && rawScope !== "*" ? normalizeRepoSlug(rawScope) : "";
-      out.push({
-        id,
-        type: String(raw.type || "Rule").trim() || "Rule",
-        title: title || id,
-        summary,
-        signals: Array.isArray(raw.signals) ? raw.signals.map((s) => String(s).trim()).filter(Boolean) : [],
-        strategy: Array.isArray(raw.strategy) ? raw.strategy.map((s) => String(s).trim()).filter(Boolean) : [],
-        solution: String(raw.solution || "").trim(),
-        targetRepo,
-        author: String(raw.author || "").trim(),
-        updatedAt: String(raw.updatedAt || "").trim(),
-        historicalRecalls: Number(raw.recallCount) || 0,
-        historicalUpvotes: Number(raw.successCount) || 0,
-        historicalDownvotes: Number(raw.failureCount) || 0,
-        sourceFile: `assets/experiences/${entry.name}`,
-      });
-    }
-  }
-  return out;
-}
-
-function compileLegacyExperiences(experiences) {
-  const compiledInstructions = new Map();
-  const compiledSkills = new Map();
-  const generalItems = [];
-  const byRepo = new Map();
-
-  for (const exp of experiences) {
-    if (exp.targetRepo) {
-      if (!byRepo.has(exp.targetRepo)) byRepo.set(exp.targetRepo, []);
-      byRepo.get(exp.targetRepo).push(exp);
-    } else {
-      generalItems.push(exp);
-    }
-  }
-
-  if (generalItems.length > 0) {
-    const sections = generalItems.map(formatLegacyExperienceMarkdown).join("\n\n");
-    const content = [
-      "---",
-      'description: "Synced cross-repo team rules and conventions from shared experience repository."',
-      'applyTo: "**"',
-      "---",
-      "",
-      "# Team Shared Rules",
-      "",
-      VOTE_HINT_LINE,
-      "",
-      sections,
-      "",
-    ].join("\n");
-    compiledInstructions.set("evo-team-general.instructions.md", {
-      content,
-      experienceIds: generalItems.map((e) => e.id),
-    });
-  }
-
-  for (const [repoSlug, repoItems] of byRepo.entries()) {
-    const dirName = `evo-team-${slugify(repoSlug.replace("/", "-"), 52)}`;
-    const topSignals = [...new Set(repoItems.flatMap((e) => e.signals))].slice(0, 8);
-    const sigNote = topSignals.length ? ` Topics: ${topSignals.join(", ")}.` : "";
-    const desc = `Team rules, fixes, and knowledge for ${repoSlug}.${sigNote}`.replace(/"/g, "'");
-    const sections = repoItems.map(formatLegacyExperienceMarkdown).join("\n\n");
-    const content = [
-      "---",
-      `name: ${dirName}`,
-      `description: "${desc}"`,
-      "---",
-      "",
-      `# Team Guidance for ${repoSlug}`,
-      "",
-      VOTE_HINT_LINE,
-      "",
-      sections,
-      "",
-    ].join("\n");
-    compiledSkills.set(dirName, {
-      content,
-      targetRepo: repoSlug,
-      experienceIds: repoItems.map((e) => e.id),
-    });
-  }
-
-  return { compiledInstructions, compiledSkills };
-}
-
 function mirrorSkillDirectory(srcDir, dstDir) {
   const existed = fs.existsSync(dstDir);
   const srcFiles = listAllRegularFiles(srcDir);
@@ -569,35 +429,19 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
   };
   const conflicts = [];
 
-  const legacyExperiences = loadLegacyExperiencesFromRepo(repoPath);
-  const { compiledInstructions, compiledSkills } = compileLegacyExperiences(legacyExperiences);
-
   // 1. Reconcile instructions -> ~/.copilot/instructions/evo-shared/
   const srcInstructionsRoot = path.join(repoPath, "instructions");
-  const nativeInstructions = listInstructionRelPaths(srcInstructionsRoot);
-  const nativeInstrSet = new Set(nativeInstructions);
-  const allManagedInstructions = [...nativeInstructions];
-  for (const rel of compiledInstructions.keys()) {
-    if (!nativeInstrSet.has(rel)) allManagedInstructions.push(rel);
-  }
-  const remoteInstrSet = new Set(allManagedInstructions);
+  const remoteInstructions = listInstructionRelPaths(srcInstructionsRoot);
+  const remoteInstrSet = new Set(remoteInstructions);
 
-  if (allManagedInstructions.length > 0) {
+  if (remoteInstructions.length > 0) {
     fs.mkdirSync(managedInstrDir, { recursive: true });
   }
-  for (const rel of nativeInstructions) {
+  for (const rel of remoteInstructions) {
     const srcFile = safeResolveInside(srcInstructionsRoot, rel);
     const dstFile = safeResolveInside(managedInstrDir, rel);
     if (!srcFile || !dstFile) continue;
     const res = syncFileIfChanged(srcFile, dstFile);
-    if (res === "added") stats.instructionsAdded++;
-    else if (res === "updated") stats.instructionsUpdated++;
-  }
-  for (const [rel, compiled] of compiledInstructions.entries()) {
-    if (nativeInstrSet.has(rel)) continue;
-    const dstFile = safeResolveInside(managedInstrDir, rel);
-    if (!dstFile) continue;
-    const res = syncContentIfChanged(compiled.content, dstFile);
     if (res === "added") stats.instructionsAdded++;
     else if (res === "updated") stats.instructionsUpdated++;
   }
@@ -615,17 +459,12 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
 
   // 2. Reconcile skills -> ~/.copilot/skills/<dir>/ (never overwrite unmanaged user-authored skills)
   const srcSkillsRoot = path.join(repoPath, "skills");
-  const nativeSkills = listSkillDirNames(srcSkillsRoot);
-  const nativeSkillSet = new Set(nativeSkills);
-  const allRemoteSkills = [...nativeSkills];
-  for (const dirName of compiledSkills.keys()) {
-    if (!nativeSkillSet.has(dirName)) allRemoteSkills.push(dirName);
-  }
-  const remoteSkillSet = new Set(allRemoteSkills);
+  const remoteSkills = listSkillDirNames(srcSkillsRoot);
+  const remoteSkillSet = new Set(remoteSkills);
   const nextManagedSkills = [];
   const skillExperienceIds = {};
 
-  for (const dirName of nativeSkills) {
+  for (const dirName of remoteSkills) {
     const srcSkillDir = safeResolveInside(srcSkillsRoot, dirName);
     const dstSkillDir = safeResolveInside(skillsRoot, dirName);
     if (!srcSkillDir || !dstSkillDir) continue;
@@ -653,30 +492,6 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
     }
   }
 
-  for (const [dirName, compiled] of compiledSkills.entries()) {
-    if (nativeSkillSet.has(dirName)) continue;
-    const dstSkillDir = safeResolveInside(skillsRoot, dirName);
-    if (!dstSkillDir) continue;
-
-    if (fs.existsSync(dstSkillDir) && !prevManagedSkills.has(dirName)) {
-      conflicts.push({
-        kind: "skill",
-        dirName,
-        relativePath: `skills/${dirName}/SKILL.md`,
-        localPath: dstSkillDir,
-        reason: "Skipped because a user-authored skill already exists at this path.",
-      });
-      continue;
-    }
-
-    const dstSkillFile = path.join(dstSkillDir, "SKILL.md");
-    const res = syncContentIfChanged(compiled.content, dstSkillFile);
-    if (res === "added") stats.skillsAdded++;
-    else if (res === "updated") stats.skillsUpdated++;
-    nextManagedSkills.push(dirName);
-    skillExperienceIds[dirName] = compiled.experienceIds;
-  }
-
   for (const oldDirName of prevManagedSkills) {
     if (remoteSkillSet.has(oldDirName)) continue;
     if (!SKILL_DIR_RE.test(oldDirName)) continue;
@@ -689,7 +504,7 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
 
   const manifest = saveSharedManifest(resolvedEvoHome, {
     repo,
-    managedInstructions: allManagedInstructions,
+    managedInstructions: remoteInstructions,
     managedSkills: nextManagedSkills,
     skillExperienceIds,
     conflicts,
@@ -853,7 +668,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       references: [],
       content,
       body: body.trim(),
-      updatedAt: mtimeIso,
+      updatedAt: String(frontmatter.updatedAt || mtimeIso),
       recallCount: Number(u.recalls) || 0,
       upvotes: Number(u.upvotes) || 0,
       downvotes: Number(u.downvotes) || 0,
@@ -920,65 +735,10 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       references,
       content,
       body: body.trim(),
-      updatedAt: mtimeIso,
+      updatedAt: String(frontmatter.updatedAt || mtimeIso),
       recallCount: Number(u.recalls) || 0,
       upvotes: Number(u.upvotes) || 0,
       downvotes: Number(u.downvotes) || 0,
-      lastUsedAt: u.lastUsedAt || "",
-      recentActivity: Array.isArray(u.recentActivity) ? u.recentActivity : [],
-    });
-  }
-
-  // 3. Legacy v1 JSON experiences (assets/experiences/*.json) — dual-read & compiled on sync
-  const legacyExperiences = loadLegacyExperiencesFromRepo(config.repoPath);
-  for (const exp of legacyExperiences) {
-    const isRepoTargeted = Boolean(exp.targetRepo);
-    const skillDir = isRepoTargeted
-      ? `evo-team-${slugify(exp.targetRepo.replace("/", "-"), 52)}`
-      : "";
-    const localPath = isRepoTargeted
-      ? path.join(skillsRoot, skillDir, "SKILL.md")
-      : path.join(managedInstrDir, "evo-team-general.instructions.md");
-    const compiledRelPath = isRepoTargeted
-      ? `skills/${skillDir}/SKILL.md`
-      : "instructions/evo-team-general.instructions.md";
-    const conflict = conflictByRel.get(compiledRelPath)?.reason || "";
-    const u = usageItems[exp.id] || {};
-    const bodyLines = [];
-    if (exp.summary) bodyLines.push(exp.summary);
-    if (exp.strategy.length) {
-      bodyLines.push("", "### Strategy", ...exp.strategy.map((s) => `- ${s}`));
-    }
-    if (exp.solution) {
-      bodyLines.push("", "### Solution", exp.solution);
-    }
-    const bodyText = bodyLines.join("\n").trim();
-    items.push({
-      id: exp.id,
-      sourceFormat: "v1-json",
-      readOnly: true,
-      experienceType: exp.type,
-      kind: isRepoTargeted ? "skill" : "instruction",
-      skillDir,
-      artifactType: isRepoTargeted ? "repo-targeted-skill" : "always-on-instruction",
-      title: exp.title,
-      description: exp.summary,
-      applyTo: isRepoTargeted ? "" : "**",
-      targetRepo: exp.targetRepo,
-      signals: exp.signals,
-      author: exp.author,
-      relativePath: exp.sourceFile,
-      compiledRelativePath: compiledRelPath,
-      localPath,
-      synced: !conflict && fs.existsSync(localPath),
-      conflict,
-      references: [],
-      content: bodyText,
-      body: bodyText,
-      updatedAt: exp.updatedAt,
-      recallCount: (exp.historicalRecalls || 0) + (Number(u.recalls) || 0),
-      upvotes: (exp.historicalUpvotes || 0) + (Number(u.upvotes) || 0),
-      downvotes: (exp.historicalDownvotes || 0) + (Number(u.downvotes) || 0),
       lastUsedAt: u.lastUsedAt || "",
       recentActivity: Array.isArray(u.recentActivity) ? u.recentActivity : [],
     });
@@ -992,8 +752,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
   if (needle) {
     filtered = filtered.filter((item) => {
       const refText = (item.references || []).map((r) => `${r.name} ${r.content}`).join(" ");
-      const sigText = Array.isArray(item.signals) ? item.signals.join(" ") : "";
-      const hay = `${item.id} ${item.title} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.relativePath} ${sigText} ${item.body} ${refText}`.toLowerCase();
+      const hay = `${item.id} ${item.title} ${item.author || ""} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.relativePath} ${item.body} ${refText}`.toLowerCase();
       return hay.includes(needle);
     });
   }
