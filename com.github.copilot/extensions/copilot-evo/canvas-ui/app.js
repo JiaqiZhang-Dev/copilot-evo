@@ -589,13 +589,13 @@
     $("shared-count-inst").textContent = String(sharedItems.filter((i) => i.kind === "instruction").length);
     $("shared-count-skill").textContent = String(sharedItems.filter((i) => i.kind === "skill").length);
 
-    $("btn-sync-now").classList.toggle("hidden", !shared.connected);
     $("shared-repo-label").textContent = shared.connected ? "Shared repo" : "Connect repo";
+    $("shared-repo-caret")?.classList.toggle("hidden", !shared.connected);
 
     // Capture mode & unmined sessions indicator.
     const captureMode = snapshot.capture?.mode || "balanced";
-    const captureLabels = { passive: "Passive", balanced: "Balanced", aggressive: "Aggressive" };
-    $("capture-mode-label").textContent = `Capture: ${captureLabels[captureMode] || "Balanced"}`;
+    const captureLabels = { passive: "Default", balanced: "Active", aggressive: "Max" };
+    $("capture-mode-label").textContent = `Memory: ${captureLabels[captureMode] || "Active"}`;
     document.querySelectorAll("#capture-menu [data-capture-mode]").forEach((btn) => {
       const active = btn.dataset.captureMode === captureMode;
       btn.classList.toggle("is-active", active);
@@ -2162,30 +2162,40 @@
       });
     });
 
+    function closeAllTopbarMenus() {
+      $("mine-menu").classList.add("hidden");
+      $("btn-mine-menu").setAttribute("aria-expanded", "false");
+      $("capture-menu").classList.add("hidden");
+      $("btn-capture-menu").setAttribute("aria-expanded", "false");
+      $("shared-repo-menu").classList.add("hidden");
+      $("btn-shared-repo").setAttribute("aria-expanded", "false");
+    }
+
     // Capture mode menu toggle.
     $("btn-capture-menu").addEventListener("click", (e) => {
       e.stopPropagation();
-      $("mine-menu").classList.add("hidden");
-      $("btn-mine-menu").setAttribute("aria-expanded", "false");
-      const menu = $("capture-menu");
-      const open = menu.classList.toggle("hidden") === false;
-      $("btn-capture-menu").setAttribute("aria-expanded", String(open));
+      const wasOpen = !$("capture-menu").classList.contains("hidden");
+      closeAllTopbarMenus();
+      if (!wasOpen) {
+        $("capture-menu").classList.remove("hidden");
+        $("btn-capture-menu").setAttribute("aria-expanded", "true");
+      }
     });
     document.querySelectorAll("#capture-menu [data-capture-mode]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const mode = btn.dataset.captureMode;
-        $("capture-menu").classList.add("hidden");
-        $("btn-capture-menu").setAttribute("aria-expanded", "false");
+        closeAllTopbarMenus();
         try {
           const res = await apiPost("/api/capture-config", { mode });
           if (res.ok) {
-            showToast(`Memory capture mode set to ${mode}.`);
+            const labels = { passive: "Default", balanced: "Active", aggressive: "Max" };
+            showToast(`Memory saving set to ${labels[mode] || mode}.`);
             await loadSnapshot();
           } else {
-            showToast(res.error || "Failed to update capture mode.");
+            showToast(res.error || "Failed to update memory saving mode.");
           }
         } catch (err) {
-          showToast(err.message || "Failed to update capture mode.");
+          showToast(err.message || "Failed to update memory saving mode.");
         }
       });
     });
@@ -2193,25 +2203,43 @@
     // Mine menu toggle.
     $("btn-mine-menu").addEventListener("click", (e) => {
       e.stopPropagation();
-      $("capture-menu").classList.add("hidden");
-      $("btn-capture-menu").setAttribute("aria-expanded", "false");
-      const menu = $("mine-menu");
-      const open = menu.classList.toggle("hidden") === false;
-      $("btn-mine-menu").setAttribute("aria-expanded", String(open));
+      const wasOpen = !$("mine-menu").classList.contains("hidden");
+      closeAllTopbarMenus();
+      if (!wasOpen) {
+        $("mine-menu").classList.remove("hidden");
+        $("btn-mine-menu").setAttribute("aria-expanded", "true");
+      }
     });
-    document.addEventListener("click", () => {
-      $("mine-menu").classList.add("hidden");
-      $("btn-mine-menu").setAttribute("aria-expanded", "false");
-      $("capture-menu").classList.add("hidden");
-      $("btn-capture-menu").setAttribute("aria-expanded", "false");
+
+    // Shared repo menu toggle (opens connect modal directly when disconnected).
+    $("btn-shared-repo").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!snapshot?.shared?.connected) {
+        closeAllTopbarMenus();
+        openRepoModal();
+        return;
+      }
+      const wasOpen = !$("shared-repo-menu").classList.contains("hidden");
+      closeAllTopbarMenus();
+      if (!wasOpen) {
+        $("shared-repo-menu").classList.remove("hidden");
+        $("btn-shared-repo").setAttribute("aria-expanded", "true");
+      }
     });
+    $("btn-sync-now").addEventListener("click", () => {
+      closeAllTopbarMenus();
+      handleSyncNow();
+    });
+    $("btn-manage-shared-repo").addEventListener("click", () => {
+      closeAllTopbarMenus();
+      openRepoModal();
+    });
+
+    document.addEventListener("click", closeAllTopbarMenus);
 
     $("btn-mine-7d").addEventListener("click", () => launchMine("now", 7));
     $("btn-mine-30d").addEventListener("click", () => launchMine("now", 30));
     $("btn-mine-schedule").addEventListener("click", () => launchMine("schedule"));
-
-    $("btn-shared-repo").addEventListener("click", openRepoModal);
-    $("btn-sync-now").addEventListener("click", handleSyncNow);
 
     // Modals close buttons.
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {

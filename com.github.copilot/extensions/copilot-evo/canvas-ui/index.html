@@ -26,27 +26,27 @@
         </div>
         <div class="actions">
           <div class="menu-wrap">
-            <button id="btn-capture-menu" class="btn btn-quiet btn-icon" type="button" aria-haspopup="menu" aria-expanded="false" title="Configure proactive Copilot memory capture frequency">
+            <button id="btn-capture-menu" class="btn btn-quiet btn-icon" type="button" aria-haspopup="menu" aria-expanded="false">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M8.7 1.8 3.6 9h4l-.4 5.2L12.4 7h-4l.3-5.2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
               </svg>
-              <span id="capture-mode-label">Capture: Balanced</span>
+              <span id="capture-mode-label">Memory: Active</span>
               <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
-            <div id="capture-menu" class="dropdown-menu hidden" role="menu" aria-label="Memory capture mode">
+            <div id="capture-menu" class="dropdown-menu hidden" role="menu" aria-label="Memory saving mode">
               <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="passive" aria-checked="false">
-                <span class="dropdown-title">Passive</span>
-                <span class="dropdown-desc">Native Copilot only</span>
+                <span class="dropdown-title">Default</span>
+                <span class="dropdown-desc">Copilot's built-in saving only</span>
               </button>
               <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="balanced" aria-checked="true">
-                <span class="dropdown-title">Balanced · Recommended</span>
-                <span class="dropdown-desc">Live nudges, no extra turns</span>
+                <span class="dropdown-title">Active · Recommended</span>
+                <span class="dropdown-desc">Remind Copilot to save preferences &amp; fixes</span>
               </button>
               <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="aggressive" aria-checked="false">
-                <span class="dropdown-title">Aggressive</span>
-                <span class="dropdown-desc">Adds end-of-task reflection</span>
+                <span class="dropdown-title">Max</span>
+                <span class="dropdown-desc">Also check for new memories after each task</span>
               </button>
             </div>
           </div>
@@ -76,18 +76,27 @@
               </button>
             </div>
           </div>
-          <button id="btn-shared-repo" class="btn btn-quiet btn-icon" type="button" title="Connect or manage private shared guidance Git repository">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M4.5 3.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm7-5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM4.5 6.5V10m0-3.5c0 1.8 7 .5 7 0" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
-            </svg>
-            <span id="shared-repo-label">Shared repo</span>
-          </button>
-          <button id="btn-sync-now" class="btn btn-quiet btn-icon hidden" type="button" title="Pull latest shared guidance into managed ~/.copilot/ paths">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M13 7.5A5 5 0 0 0 4.3 4.2M3 8.5a5 5 0 0 0 8.7 3.3M4 2.2v2.3h2.3M12 13.8v-2.3H9.7" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span>Sync</span>
-          </button>
+          <div class="menu-wrap">
+            <button id="btn-shared-repo" class="btn btn-quiet btn-icon" type="button" aria-haspopup="menu" aria-expanded="false">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4.5 3.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm7-5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM4.5 6.5V10m0-3.5c0 1.8 7 .5 7 0" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+              </svg>
+              <span id="shared-repo-label">Shared repo</span>
+              <svg id="shared-repo-caret" class="hidden" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div id="shared-repo-menu" class="dropdown-menu hidden" role="menu" aria-label="Shared repository actions">
+              <button id="btn-sync-now" class="dropdown-item" type="button" role="menuitem">
+                <span class="dropdown-title">Sync now</span>
+                <span class="dropdown-desc">Pull latest team instructions &amp; skills</span>
+              </button>
+              <button id="btn-manage-shared-repo" class="dropdown-item" type="button" role="menuitem">
+                <span class="dropdown-title">Manage repository</span>
+                <span class="dropdown-desc">Switch or disconnect shared repo</span>
+              </button>
+            </div>
+          </div>
         </div>
       </header>
 
