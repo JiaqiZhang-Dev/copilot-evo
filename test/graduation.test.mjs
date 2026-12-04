@@ -8,9 +8,15 @@ import {
   applyRepoGraduation,
   applyUserGraduation,
   buildDedicatedGraduationPrompt,
+  buildDedicatedMemoryUpdatePrompt,
+  buildDedicatedSharePrompt,
+  buildDedicatedUserGraduationPrompt,
+  dismissMemoryProposal,
   loadGraduations,
+  loadMemoryProposals,
   planRepoGraduation,
   planUserGraduation,
+  recordMemoryProposal,
   refreshRepoGraduationPrStatus,
   updateRepoGraduationStatus,
 } from "../com.github.copilot/extensions/copilot-evo/graduation.mjs";
@@ -285,6 +291,101 @@ test("Path 4b: graduates repository memory and shared guidance to .github/ asset
     });
     assert.ok(promptText.includes("Azure/typespec-azure"));
     assert.ok(promptText.includes("pending until the pull request is merged"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Dedicated local-graduation and share prompts inspect memories, ~/.copilot/, and shared guidance for duplicates", () => {
+  const memory = {
+    id: "mem-1",
+    scope: "user",
+    subject: "Markdown formatting",
+    fact: "Do not hard-wrap Markdown lines.",
+  };
+
+  const localPrompt = buildDedicatedUserGraduationPrompt({ memory });
+  assert.ok(localPrompt.includes("evo_memories"));
+  assert.ok(localPrompt.includes("~/.copilot/"));
+  assert.ok(localPrompt.includes("evo_shared_guidance"));
+
+  const sharePrompt = buildDedicatedSharePrompt({ memory, sharedRepoUrl: "org/shared" });
+  assert.ok(sharePrompt.includes("evo_memories"));
+  assert.ok(sharePrompt.includes("~/.copilot/"));
+  assert.ok(sharePrompt.includes("evo_shared_guidance"));
+
+  const updatePrompt = buildDedicatedMemoryUpdatePrompt({
+    memory,
+    proposal: { reason: "Rule changed", suggestedFact: "Wrap at 100 chars." },
+  });
+  assert.ok(updatePrompt.includes("store_memory"));
+  assert.ok(updatePrompt.includes("Wrap at 100 chars."));
+});
+
+test("Vote-triggered memory proposals record, dismiss, and auto-clear on graduation", () => {
+  const root = makeTempDir("copilot-evo-proposals-");
+  try {
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+
+    // Reject invalid target for kind
+    const bad = recordMemoryProposal({
+      evoHome,
+      memoryId: "mem-a",
+      kind: "graduate",
+      target: "delete",
+      reason: "Invalid target",
+    });
+    assert.equal(bad.ok, false);
+
+    // Record graduate proposal via scope + fact fallback
+    const gradProp = recordMemoryProposal({
+      evoHome,
+      scope: "user",
+      fact: "Keep code comments short.",
+      kind: "graduate",
+      target: "local-instruction",
+      reason: "Reusable cross-repo rule.",
+    });
+    assert.equal(gradProp.ok, true);
+    assert.equal(gradProp.proposal.status, "open");
+    assert.equal(loadMemoryProposals(evoHome).records.length, 1);
+
+    // Record revise (downvote) proposal with suggestedFact
+    const reviseProp = recordMemoryProposal({
+      evoHome,
+      memoryId: "mem-down",
+      kind: "revise",
+      target: "update",
+      reason: "Port changed from 3000 to 4000.",
+      suggestedFact: "Dev server listens on port 4000.",
+    });
+    assert.equal(reviseProp.ok, true);
+    assert.equal(reviseProp.proposal.suggestedFact, "Dev server listens on port 4000.");
+
+    // Dismiss proposal marks it dismissed so it is not re-proposed
+    const dismissed = dismissMemoryProposal({ evoHome, memoryId: "mem-down" });
+    assert.equal(dismissed.ok, true);
+    assert.equal(dismissed.proposal.status, "dismissed");
+
+    // Applying local graduation auto-clears the open graduate proposal
+    const applied = applyUserGraduation({
+      copilotHome,
+      evoHome,
+      memory: {
+        id: gradProp.proposal.memoryId,
+        scope: "user",
+        subject: "Code comments",
+        fact: "Keep code comments short.",
+      },
+      targetType: "copilot-instructions",
+      confirm: true,
+    });
+    assert.equal(applied.ok, true, applied.error);
+    assert.equal(
+      loadMemoryProposals(evoHome).records.some((r) => r.memoryId === gradProp.proposal.memoryId),
+      false
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

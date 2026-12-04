@@ -23,7 +23,9 @@ import { CAPTURE_MODES, readCaptureConfig, saveCaptureConfig } from "./memory-ca
 import { collectRecentEvents } from "./local-assets.mjs";
 import {
   applyUserGraduation,
+  dismissMemoryProposal,
   loadGraduations,
+  loadMemoryProposals,
   planUserGraduation,
   refreshRepoGraduationPrStatus,
 } from "./graduation.mjs";
@@ -87,6 +89,7 @@ export function createEvoCanvasServer({
   onRepoGraduateRequest = null,
   onShareLaunchRequest = null,
   onSharedEditLaunchRequest = null,
+  onMemoryUpdateLaunchRequest = null,
   onMineRequest = null,
   idleCloseDelayMs = 15_000,
 } = {}) {
@@ -114,6 +117,7 @@ export function createEvoCanvasServer({
       copilotHome: resolvedCopilotHome,
     });
     const graduations = loadGraduations(resolvedEvoHome).records;
+    const proposals = loadMemoryProposals(resolvedEvoHome).records;
     const mineState = loadMineState(resolvedEvoHome);
     const pendingRepoPrs = graduations.filter((g) => g.path === "repository-pr" && g.status === "pending").length;
     const events = collectRecentEvents({
@@ -138,6 +142,7 @@ export function createEvoCanvasServer({
       shared,
       events,
       graduations,
+      proposals,
       capture,
       mining: {
         minedSessions: Object.keys(mineState.sessions || {}).length,
@@ -439,6 +444,33 @@ export function createEvoCanvasServer({
           copilotHome: resolvedCopilotHome,
           id: body.id || "",
         });
+      } else if (reqUrl.pathname === "/api/proposals/dismiss") {
+        result = dismissMemoryProposal({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          memoryId: String(body.memoryId || body.id || ""),
+        });
+      } else if (reqUrl.pathname === "/api/memory/update-launch") {
+        if (typeof onMemoryUpdateLaunchRequest !== "function") {
+          result = { ok: false, error: "Copilot session bridge is unavailable." };
+        } else {
+          const memory = findObservedMemoryById(body.id || body.memoryId || "", {
+            sessionStateDir: resolvedSessionStateDir,
+          });
+          if (!memory) {
+            result = { ok: false, error: "Observed memory not found." };
+          } else {
+            const proposal =
+              loadMemoryProposals(resolvedEvoHome).records.find((p) => p.memoryId === memory.id && p.status === "open") ||
+              null;
+            await onMemoryUpdateLaunchRequest({
+              memory,
+              proposal,
+              userNotes: String(body.userNotes || "").trim(),
+            });
+            result = { ok: true, launched: true };
+          }
+        }
       } else if (reqUrl.pathname === "/api/mine/launch") {
         if (typeof onMineRequest !== "function") {
           result = { ok: false, error: "Copilot session bridge is unavailable." };

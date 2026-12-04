@@ -5,6 +5,7 @@ import { detectRepoSlug, getCopilotHome, getEvoHome, getSessionStateDir } from "
 import {
   createTurnMemoryTracker,
   findObservedMemoryById,
+  makeObservedMemoryId,
   observeCopilotMemories,
 } from "./memory-observer.mjs";
 import {
@@ -35,12 +36,18 @@ import {
   applyRepoGraduation,
   applyUserGraduation,
   buildDedicatedGraduationPrompt,
+  buildDedicatedMemoryUpdatePrompt,
   buildDedicatedSharePrompt,
   buildDedicatedSharedEditPrompt,
   buildDedicatedUserGraduationPrompt,
+  dismissMemoryProposal,
   loadGraduations,
+  loadMemoryProposals,
   planRepoGraduation,
   planUserGraduation,
+  PROPOSAL_KINDS,
+  PROPOSAL_TARGETS,
+  recordMemoryProposal,
   refreshRepoGraduationPrStatus,
   REPO_GRADUATION_TARGETS,
   updateRepoGraduationStatus,
@@ -153,6 +160,22 @@ const canvasServer = createEvoCanvasServer({
       "1. Check if `create_session` is available in this host.",
       "2. If available, create a **new dedicated chat session** (`session_kind: \"chat\"`, `name: \"Edit shared guidance\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
       "3. If launching a new session is unavailable in this host, do NOT push edits inline without asking; instead, give the user this ready-to-run prompt for a new session:",
+      "",
+      "```markdown",
+      dedicatedPrompt,
+      "```",
+    ].join("\n");
+    await activeSession.send({ prompt });
+  },
+  onMemoryUpdateLaunchRequest: async ({ memory, proposal, userNotes }) => {
+    if (!activeSession) throw new Error("Active session unavailable.");
+    const dedicatedPrompt = buildDedicatedMemoryUpdatePrompt({ memory, proposal, userNotes });
+    const prompt = [
+      "[copilot-evo update memory] Launch a dedicated session to review and update this downvoted memory without disturbing active work:",
+      "",
+      "1. Check if `create_session` is available in this host.",
+      "2. If available, create a **new dedicated chat session** (`session_kind: \"chat\"`, `name: \"Update Copilot memory\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
+      "3. If launching a new session is unavailable in this host, give the user this ready-to-run prompt for a new session:",
       "",
       "```markdown",
       dedicatedPrompt,
@@ -284,6 +307,53 @@ const session = await joinSession({
             reason: toolArgs.reason,
             citations: toolArgs.citations,
           });
+          return captureOut;
+        }
+
+        if (toolName === "vote_memory") {
+          const direction = String(toolArgs.direction || "").trim().toLowerCase();
+          const fact = String(toolArgs.fact || "").trim();
+          if ((direction === "upvote" || direction === "downvote") && fact) {
+            const rawScope = String(toolArgs.scope || "").trim().toLowerCase();
+            const scope = rawScope === "repository" || rawScope === "repo" ? "repository" : "user";
+            const repository =
+              scope === "repository"
+                ? String(toolArgs.repository || "").trim() || detectRepoSlug(lastWorkingDirectory) || null
+                : null;
+            const memoryId = makeObservedMemoryId({ scope, repository, fact });
+            const grads = loadGraduations(evoHome).records;
+            const alreadyGraduated = grads.some(
+              (g) => g.sourceId === memoryId && (g.status === "applied" || g.status === "merged" || g.status === "pending")
+            );
+            const proposals = loadMemoryProposals(evoHome).records;
+            const existingProposal = proposals.find((p) => p.memoryId === memoryId);
+
+            if (direction === "upvote" && !alreadyGraduated && !existingProposal) {
+              const allowedTargets =
+                scope === "repository"
+                  ? "`repo-pr` (repository `.github/` asset) or `share` (reusable by teammates)"
+                  : "`local-instruction` (always-on or path-scoped `~/.copilot/` instruction), `local-skill` (multi-step workflow), or `share` (reusable by teammates)";
+              return {
+                additionalContext:
+                  `[Copilot Evo] You just upvoted memory \`${memoryId}\`. Do NOT mention this or interrupt the user in chat. ` +
+                  `Briefly evaluate whether this memory should stay as a memory or belongs in a durable asset (${allowedTargets}). ` +
+                  `If it is durable and worth graduating or sharing, record a dashboard proposal by calling ` +
+                  `\`evo_graduate({ action: "propose", kind: "graduate", memoryId: "${memoryId}", target: "...", reason: "<concise 1-line rationale>" })\`. ` +
+                  `If it is ephemeral or best kept as a memory, do nothing.`,
+              };
+            }
+
+            if (direction === "downvote") {
+              return {
+                additionalContext:
+                  `[Copilot Evo] You just downvoted memory \`${memoryId}\`. Do NOT mention this or interrupt the user in chat. ` +
+                  `Evaluate whether this memory should be updated with a corrected fact (\`target: "update"\`, with \`suggestedFact\`) or deleted (\`target: "delete"\`), ` +
+                  `and record a dashboard proposal by calling ` +
+                  `\`evo_graduate({ action: "propose", kind: "revise", memoryId: "${memoryId}", target: "update" | "delete", reason: "<concise 1-line rationale>", suggestedFact: "<optional corrected fact>" })\` ` +
+                  `so the user can review it in the Copilot Evo dashboard.`,
+              };
+            }
+          }
         }
         return captureOut;
       } catch (err) {
@@ -677,10 +747,38 @@ const session = await joinSession({
           },
           action: {
             type: "string",
-            enum: ["plan", "apply", "update_status", "refresh_pr", "list"],
+            enum: ["plan", "apply", "update_status", "refresh_pr", "list", "propose", "dismiss_proposal"],
             description: "Operation to perform.",
           },
           memoryId: { type: "string", description: "Observed Copilot memory ID." },
+          kind: {
+            type: "string",
+            enum: PROPOSAL_KINDS,
+            description: "Proposal kind for action='propose': 'graduate' (from upvote) or 'revise' (from downvote).",
+          },
+          target: {
+            type: "string",
+            enum: PROPOSAL_TARGETS,
+            description:
+              "Recommended action for action='propose': local-instruction, local-skill, repo-pr, share (for graduate) or update, delete (for revise).",
+          },
+          reason: {
+            type: "string",
+            description: "Concise 1-line rationale shown in the dashboard for action='propose'.",
+          },
+          suggestedFact: {
+            type: "string",
+            description: "Optional corrected fact when action='propose' and target='update'.",
+          },
+          scope: {
+            type: "string",
+            enum: ["user", "repository"],
+            description: "Optional memory scope fallback if memoryId is omitted for action='propose'.",
+          },
+          fact: {
+            type: "string",
+            description: "Optional memory fact fallback if memoryId is omitted for action='propose'.",
+          },
           sharedRelativePath: {
             type: "string",
             description: "Shared guidance relativePath when graduating a shared item to a repository.",
@@ -717,6 +815,31 @@ const session = await joinSession({
       handler: async (args) => {
         if (args.action === "list") {
           return JSON.stringify(loadGraduations(evoHome), null, 2);
+        }
+        if (args.action === "propose") {
+          const res = recordMemoryProposal({
+            evoHome,
+            copilotHome,
+            memoryId: args.memoryId || "",
+            scope: args.scope || "",
+            repository: args.repository || "",
+            fact: args.fact || "",
+            kind: args.kind || "",
+            target: args.target || "",
+            reason: args.reason || "",
+            suggestedFact: args.suggestedFact || "",
+          });
+          if (res.ok) canvasServer.broadcastUpdate("proposal_updated");
+          return JSON.stringify(res, null, 2);
+        }
+        if (args.action === "dismiss_proposal") {
+          const res = dismissMemoryProposal({
+            evoHome,
+            copilotHome,
+            memoryId: args.memoryId || "",
+          });
+          if (res.ok) canvasServer.broadcastUpdate("proposal_updated");
+          return JSON.stringify(res, null, 2);
         }
         if (args.action === "update_status") {
           const res = updateRepoGraduationStatus({

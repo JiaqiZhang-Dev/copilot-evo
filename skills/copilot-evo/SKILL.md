@@ -26,5 +26,5 @@ Copilot Evo complements native GitHub Copilot loading across three tiers without
 
 - Passive inbound sync reads from the connected private shared Git repo into Evo-managed `~/.copilot/` paths only. Outbound writes (`publish`, `update`, `remove`, `import`, and graduation writes/PRs) always require explicit user confirmation.
 - Never include tokens, passwords, private keys, internal IPs, emails, or personal filesystem paths in shared guidance. `evo_shared_guidance` redacts patterns and blocks publishing if leaks remain.
-- Keep `~/.copilot/evo/mine-state.json`, `shared-config.json`, `shared-manifest.json`, and `graduations.json` strictly local; never commit them to the shared repository.
+- Keep `~/.copilot/evo/mine-state.json`, `shared-config.json`, `shared-manifest.json`, `graduations.json`, and `proposals.json` strictly local; never commit them to the shared repository.
 

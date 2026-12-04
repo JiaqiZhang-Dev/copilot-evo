@@ -341,8 +341,28 @@
       : svg;
   }
 
+  const PROPOSAL_TARGET_LABELS = {
+    "local-instruction": "Local instruction",
+    "local-skill": "Local skill",
+    "repo-pr": "Repo PR",
+    share: "Share with team",
+    update: "Update memory",
+    delete: "Delete memory",
+  };
+
+  function getOpenProposalForMemory(memoryId) {
+    return (snapshot?.proposals || []).find((p) => p.memoryId === memoryId && p.status === "open") || null;
+  }
+
   function isGraduationProposal(memory) {
-    return (memory.observedUpvotes || 0) >= 3 && (memory.observedDownvotes || 0) === 0 && !isMemoryGraduatedOrPending(memory);
+    if (isMemoryGraduatedOrPending(memory)) return false;
+    const p = getOpenProposalForMemory(memory.id);
+    return Boolean(p && p.kind === "graduate");
+  }
+
+  function isReviseProposal(memory) {
+    const p = getOpenProposalForMemory(memory.id);
+    return Boolean(p && p.kind === "revise");
   }
 
   function getSessionCount(memory) {
@@ -359,6 +379,7 @@
     const q = state.search.trim().toLowerCase();
     const filtered = base.filter((m) => {
       if (state.signal === "graduate" && !isGraduationProposal(m)) return false;
+      if (state.signal === "revise" && !isReviseProposal(m)) return false;
       if (state.signal === "voted" && !((m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0)) return false;
       if (state.signal === "downvoted" && !(m.observedDownvotes > 0)) return false;
       if (state.signal === "graduated" && !isMemoryGraduatedOrPending(m)) return false;
@@ -530,12 +551,14 @@
 
     const base = getScopedMemoriesBase();
     const gradProposalCount = base.filter((m) => isGraduationProposal(m)).length;
+    const reviseProposalCount = base.filter((m) => isReviseProposal(m)).length;
     const votedCount = base.filter((m) => (m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0).length;
     const downvotedCount = base.filter((m) => (m.observedDownvotes || 0) > 0).length;
     const gradCount = base.filter((m) => isMemoryGraduatedOrPending(m)).length;
 
     // Reset stale signal filter if no items exist for it.
     if (state.signal === "graduate" && gradProposalCount === 0) state.signal = "all";
+    if (state.signal === "revise" && reviseProposalCount === 0) state.signal = "all";
     if (state.signal === "downvoted" && downvotedCount === 0) state.signal = "all";
     if (state.signal === "graduated" && gradCount === 0) state.signal = "all";
 
@@ -548,7 +571,12 @@
       }
       if (gradProposalCount > 0) {
         chips.push(
-          `<button class="chip${state.signal === "graduate" ? " active" : ""}" type="button" data-signal="graduate" title="Verified 3+ times locally with zero downvotes — ready to graduate">Ready to graduate <span class="chip-count">${gradProposalCount}</span></button>`
+          `<button class="chip${state.signal === "graduate" ? " active" : ""}" type="button" data-signal="graduate" title="AI-proposed candidates ready to graduate or share">Ready to graduate <span class="chip-count">${gradProposalCount}</span></button>`
+        );
+      }
+      if (reviseProposalCount > 0) {
+        chips.push(
+          `<button class="chip${state.signal === "revise" ? " active" : ""}" type="button" data-signal="revise" title="Downvoted memories with an AI proposal to update or delete">Needs review <span class="chip-count">${reviseProposalCount}</span></button>`
         );
       }
       if (votedCount > 0 || state.signal === "voted") {
@@ -774,14 +802,16 @@
           : `<span class="row-kind is-user" title="User memory — applies across all repositories">User</span>`;
 
         const grads = getGraduationsForMemory(m.id);
-        const proposal = isGraduationProposal(m);
+        const openProposal = getOpenProposalForMemory(m.id);
         const gradPill = grads.some((g) => g.status === "merged" || g.status === "applied")
           ? `<span class="status-tag"><span class="status-dot is-ok"></span>Graduated</span>`
           : grads.some((g) => g.status === "pending")
             ? `<span class="status-tag"><span class="status-dot is-warn"></span>PR pending</span>`
-            : proposal
-              ? `<span class="status-tag is-proposal" title="Verified ${m.observedUpvotes}× locally — open to graduate to ${isRepo ? ".github/ PR" : "~/.copilot/"}">Ready to graduate</span>`
-              : "";
+            : openProposal && openProposal.kind === "revise"
+              ? `<span class="status-tag is-revise" title="${escapeHtml(openProposal.reason || "Proposed for review")}">${openProposal.target === "delete" ? "Delete" : "Update"}</span>`
+              : openProposal && openProposal.kind === "graduate"
+                ? `<span class="status-tag is-proposal" title="${escapeHtml(openProposal.reason || "Ready to graduate")}">→ ${escapeHtml(PROPOSAL_TARGET_LABELS[openProposal.target] || "Graduate")}</span>`
+                : "";
 
         const voteHtml = renderVoteBadge(m);
         const score = computeMemoryScore(m);
@@ -875,32 +905,48 @@
       memory.firstSeenAt ? `<span>${escapeHtml(formatTimePhrase("Recorded", memory.firstSeenAt))}</span>` : "",
     ].filter(Boolean);
 
+    const openProposal = getOpenProposalForMemory(memory.id);
     let calloutHtml = "";
-    if (down > 0) {
+    if (openProposal && openProposal.kind === "revise") {
+      const targetLabel = openProposal.target === "delete" ? "Delete memory" : "Update memory";
+      calloutHtml = `
+        <div class="grad-proposal-box is-revise">
+          <div class="grad-proposal-head">
+            <div class="grad-proposal-title">Suggested: ${escapeHtml(targetLabel)}</div>
+            <button id="btn-dismiss-proposal" class="btn btn-xs btn-quiet" type="button" title="Dismiss this proposal">Dismiss</button>
+          </div>
+          <div class="grad-proposal-reason">${escapeHtml(openProposal.reason)}</div>
+          ${
+            openProposal.suggestedFact
+              ? `<div class="grad-proposal-suggested"><strong>Suggested fact:</strong> ${escapeHtml(openProposal.suggestedFact)}</div>`
+              : ""
+          }
+          <div class="grad-proposal-actions">
+            ${
+              openProposal.target === "update"
+                ? `<button id="btn-proposal-update-mem" class="btn btn-xs btn-primary" type="button">Update in Copilot</button>`
+                : `<a class="btn btn-xs" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer">Delete on GitHub ↗</a>`
+            }
+          </div>
+        </div>
+      `;
+    } else if (!isGraduated && openProposal && openProposal.kind === "graduate") {
+      const targetLabel = PROPOSAL_TARGET_LABELS[openProposal.target] || "Graduate";
+      calloutHtml = `
+        <div class="grad-proposal-box is-ready">
+          <div class="grad-proposal-head">
+            <div class="grad-proposal-title">Ready to graduate → ${escapeHtml(targetLabel)}</div>
+            <button id="btn-dismiss-proposal" class="btn btn-xs btn-quiet" type="button" title="Dismiss this proposal">Dismiss</button>
+          </div>
+          <div class="grad-proposal-reason">${escapeHtml(openProposal.reason)}</div>
+        </div>
+      `;
+    } else if (down > 0) {
       calloutHtml = `
         <div class="insight-callout is-warn">
           <span>Downvoted locally (${down}×). Review or delete this memory in GitHub Settings if it is outdated.</span>
         </div>
       `;
-    } else if (!isGraduated && (up >= 3 || up > 0)) {
-      const proposal = isGraduationProposal(memory);
-      const targetHint = isRepo ? ".github/copilot-instructions.md" : "~/.copilot/copilot-instructions.md";
-      const checkItem = (ok, label) =>
-        `<span class="grad-check${ok ? " is-ok" : ""}">${ok ? "✓" : "○"} ${escapeHtml(label)}</span>`;
-      if (proposal) {
-        calloutHtml = `
-          <div class="grad-proposal-box is-ready">
-            <div class="grad-proposal-title">Ready to graduate → ${escapeHtml(targetHint)}</div>
-            <div class="grad-checks">
-              ${checkItem(true, `Score ${score.text}`)}
-              ${checkItem(true, `Voted ${up}/3`)}
-              ${checkItem(true, "Zero downvotes")}
-              ${checkItem(true, `Target: ${targetHint}`)}
-              ${isRepo && memory.repository ? checkItem(true, `Repo: ${memory.repository}`) : ""}
-            </div>
-          </div>
-        `;
-      }
     }
 
     pane.innerHTML = `
@@ -1030,10 +1076,18 @@
       state.selectedId = "";
       render();
     });
-    $("btn-detail-share")?.addEventListener("click", () => openCopilotLaunchModal({ mode: "share", memory }));
-    $("btn-detail-grad-user")?.addEventListener("click", () => openCopilotLaunchModal({ mode: "grad-user", memory }));
+    $("btn-dismiss-proposal")?.addEventListener("click", () => dismissProposal(memory.id));
+    $("btn-proposal-update-mem")?.addEventListener("click", () =>
+      openCopilotLaunchModal({ mode: "update-memory", memory, proposal: openProposal })
+    );
+    $("btn-detail-share")?.addEventListener("click", () =>
+      openCopilotLaunchModal({ mode: "share", memory, proposal: openProposal })
+    );
+    $("btn-detail-grad-user")?.addEventListener("click", () =>
+      openCopilotLaunchModal({ mode: "grad-user", memory, proposal: openProposal })
+    );
     $("btn-detail-grad-repo")?.addEventListener("click", () =>
-      openCopilotLaunchModal({ mode: "grad-repo", sourceType: "repository-memory", item: memory })
+      openCopilotLaunchModal({ mode: "grad-repo", sourceType: "repository-memory", item: memory, proposal: openProposal })
     );
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
       btn.addEventListener("click", () => refreshPrStatus(btn.dataset.refreshPr));
@@ -2021,6 +2075,9 @@
       descEl.textContent =
         "Copilot will start a new session to check for duplicates, refine phrasing for teammates, and confirm before publishing.";
       ctxEl.innerHTML = `<strong>${escapeHtml(config.memory.subject)}</strong> · Team repo: <code>${escapeHtml(repoLabel)}</code>`;
+      if (config.proposal?.kind === "graduate") {
+        notesEl.value = `Suggested target: ${PROPOSAL_TARGET_LABELS[config.proposal.target] || config.proposal.target} — ${config.proposal.reason}`;
+      }
       notesEl.placeholder = 'e.g. "Apply only to TypeScript repos", "Merge into our PR review skill", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Share with team`;
     } else if (config.mode === "edit-shared") {
@@ -2031,11 +2088,22 @@
       ctxEl.innerHTML = `<strong>${escapeHtml(config.item.title || config.item.relativePath)}</strong> · <code>${escapeHtml(config.item.relativePath)}</code> (${escapeHtml(repoLabel)})`;
       notesEl.placeholder = 'e.g. "Tighten the rules for TypeScript", "Add a concrete example", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Edit in Copilot`;
+    } else if (config.mode === "update-memory") {
+      titleEl.textContent = "Update memory in Copilot";
+      descEl.textContent =
+        "Copilot will start a new session to verify the corrected fact and update it via store_memory after your confirmation.";
+      ctxEl.innerHTML = `<strong>${escapeHtml(config.memory.subject)}</strong> · ${config.memory.scope === "repository" ? `<code>${escapeHtml(config.memory.repository || "repo")}</code>` : "User memory"}`;
+      notesEl.value = config.proposal?.suggestedFact ? `Suggested update: ${config.proposal.suggestedFact}` : "";
+      notesEl.placeholder = 'e.g. "Replace with the updated command or behavior", or leave blank…';
+      submitBtn.innerHTML = `${SPARKLE_SVG}Update memory`;
     } else if (config.mode === "grad-user") {
       titleEl.textContent = "Graduate to instructions / skills";
       descEl.textContent =
         "Copilot will start a new session to inspect ~/.copilot/, pick the right instruction or skill file, and confirm before writing.";
       ctxEl.innerHTML = `<strong>${escapeHtml(config.memory.subject)}</strong> · Target: <code>~/.copilot/</code>`;
+      if (config.proposal?.kind === "graduate") {
+        notesEl.value = `Suggested target: ${PROPOSAL_TARGET_LABELS[config.proposal.target] || config.proposal.target} — ${config.proposal.reason}`;
+      }
       notesEl.placeholder = 'e.g. "Turn this into a skill", "Merge into my existing rules", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Graduate`;
     } else {
@@ -2044,6 +2112,9 @@
       descEl.textContent =
         "Copilot will start a new session in the target repository to inspect .github/, propose the right asset, and confirm before opening a PR.";
       ctxEl.innerHTML = `<strong>${escapeHtml(config.item.title || config.item.subject || "Item")}</strong> · Target: <code>${escapeHtml(repoLabel)}</code>`;
+      if (config.proposal?.kind === "graduate") {
+        notesEl.value = `Suggested target: ${PROPOSAL_TARGET_LABELS[config.proposal.target] || config.proposal.target} — ${config.proposal.reason}`;
+      }
       notesEl.placeholder = 'e.g. "Add as a path-scoped instruction for src/api/**", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Graduate`;
     }
@@ -2065,6 +2136,8 @@
         await launchShareWithTeam(pendingCopilotLaunch.memory, userNotes);
       } else if (pendingCopilotLaunch.mode === "edit-shared") {
         await launchSharedEdit(pendingCopilotLaunch.item, userNotes);
+      } else if (pendingCopilotLaunch.mode === "update-memory") {
+        await launchMemoryUpdate(pendingCopilotLaunch.memory, userNotes);
       } else if (pendingCopilotLaunch.mode === "grad-user") {
         await launchUserGraduation(pendingCopilotLaunch.memory, userNotes);
       } else {
@@ -2086,6 +2159,24 @@
       userNotes,
     });
     showToast("Requested dedicated Copilot session to share with your team.");
+  }
+
+  async function launchMemoryUpdate(memory, userNotes = "") {
+    await apiPost("/api/memory/update-launch", {
+      id: memory.id,
+      userNotes,
+    });
+    showToast("Requested dedicated Copilot session to update this memory.");
+  }
+
+  async function dismissProposal(memoryId) {
+    try {
+      await apiPost("/api/proposals/dismiss", { memoryId });
+      await loadSnapshot();
+      showToast("Proposal dismissed.");
+    } catch (err) {
+      showToast(err.message, true);
+    }
   }
 
   async function launchSharedEdit(item, userNotes = "") {

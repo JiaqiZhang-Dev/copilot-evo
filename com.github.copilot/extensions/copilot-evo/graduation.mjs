@@ -14,6 +14,7 @@ import {
 } from "./common.mjs";
 import { fullLeakCheck, redactString } from "./sanitize.mjs";
 import { readSharedManifest } from "./shared-guidance.mjs";
+import { makeObservedMemoryId } from "./memory-observer.mjs";
 
 export const USER_GRADUATION_TARGETS = [
   "copilot-instructions",
@@ -29,8 +30,28 @@ export const REPO_GRADUATION_TARGETS = [
   "skill",
 ];
 
+export const PROPOSAL_KINDS = ["graduate", "revise"];
+
+export const GRADUATE_PROPOSAL_TARGETS = [
+  "local-instruction",
+  "local-skill",
+  "repo-pr",
+  "share",
+];
+
+export const REVISE_PROPOSAL_TARGETS = ["update", "delete"];
+
+export const PROPOSAL_TARGETS = [
+  ...GRADUATE_PROPOSAL_TARGETS,
+  ...REVISE_PROPOSAL_TARGETS,
+];
+
 function graduationsPath(evoHome) {
   return path.join(evoHome, "graduations.json");
+}
+
+function proposalsPath(evoHome) {
+  return path.join(evoHome, "proposals.json");
 }
 
 export function loadGraduations(evoHome) {
@@ -46,6 +67,115 @@ function saveGraduations(evoHome, records) {
     version: 1,
     records: records.slice(0, 500),
   });
+}
+
+export function loadMemoryProposals(evoHome) {
+  const loaded = readJsonSafe(proposalsPath(evoHome), null);
+  return {
+    version: 1,
+    records: Array.isArray(loaded?.records) ? loaded.records : [],
+  };
+}
+
+function saveMemoryProposals(evoHome, records) {
+  writeJson(proposalsPath(evoHome), {
+    version: 1,
+    records: records.slice(0, 500),
+  });
+}
+
+export function recordMemoryProposal({
+  evoHome,
+  copilotHome,
+  memoryId = "",
+  scope = "",
+  repository = "",
+  fact = "",
+  kind = "",
+  target = "",
+  reason = "",
+  suggestedFact = "",
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const normalizedKind = String(kind || "").trim().toLowerCase();
+  const normalizedTarget = String(target || "").trim().toLowerCase();
+  if (!PROPOSAL_KINDS.includes(normalizedKind)) {
+    return { ok: false, error: `Invalid proposal kind "${kind}". Expected: ${PROPOSAL_KINDS.join(", ")}.` };
+  }
+  const allowedTargets = normalizedKind === "graduate" ? GRADUATE_PROPOSAL_TARGETS : REVISE_PROPOSAL_TARGETS;
+  if (!allowedTargets.includes(normalizedTarget)) {
+    return {
+      ok: false,
+      error: `Invalid proposal target "${target}" for kind "${normalizedKind}". Expected: ${allowedTargets.join(", ")}.`,
+    };
+  }
+
+  let resolvedId = String(memoryId || "").trim();
+  if (!resolvedId && fact) {
+    const normalizedScope = String(scope || "").trim().toLowerCase() === "repository" ? "repository" : "user";
+    const normalizedRepo = normalizedScope === "repository" ? normalizeRepoSlug(repository || "") : null;
+    resolvedId = makeObservedMemoryId({ scope: normalizedScope, repository: normalizedRepo, fact });
+  }
+  if (!resolvedId) {
+    return { ok: false, error: "A memoryId (or scope + fact) is required to record a proposal." };
+  }
+
+  const cleanReason = String(reason || "").trim();
+  if (!cleanReason) {
+    return { ok: false, error: "A short reason explaining the proposal is required." };
+  }
+
+  const state = loadMemoryProposals(resolvedEvoHome);
+  const existing = state.records.find((r) => r.memoryId === resolvedId);
+  const now = new Date().toISOString();
+  const record = {
+    memoryId: resolvedId,
+    kind: normalizedKind,
+    target: normalizedTarget,
+    reason: cleanReason.slice(0, 500),
+    ...(normalizedTarget === "update" && String(suggestedFact || "").trim()
+      ? { suggestedFact: String(suggestedFact).trim().slice(0, 1000) }
+      : {}),
+    status: "open",
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+  const next = [record, ...state.records.filter((r) => r.memoryId !== resolvedId)];
+  saveMemoryProposals(resolvedEvoHome, next);
+  return { ok: true, proposal: record };
+}
+
+export function dismissMemoryProposal({ evoHome, copilotHome, memoryId = "" } = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const id = String(memoryId || "").trim();
+  if (!id) return { ok: false, error: "memoryId is required." };
+
+  const state = loadMemoryProposals(resolvedEvoHome);
+  const idx = state.records.findIndex((r) => r.memoryId === id);
+  if (idx < 0) return { ok: false, error: `Proposal not found for memory: ${id}` };
+
+  const updated = {
+    ...state.records[idx],
+    status: "dismissed",
+    dismissedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  state.records[idx] = updated;
+  saveMemoryProposals(resolvedEvoHome, state.records);
+  return { ok: true, proposal: updated };
+}
+
+export function clearMemoryProposal({ evoHome, copilotHome, memoryId = "" } = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const id = String(memoryId || "").trim();
+  if (!id) return { ok: false };
+
+  const state = loadMemoryProposals(resolvedEvoHome);
+  const next = state.records.filter((r) => r.memoryId !== id);
+  if (next.length !== state.records.length) {
+    saveMemoryProposals(resolvedEvoHome, next);
+  }
+  return { ok: true };
 }
 
 function tokenizeForSimilarity(text) {
@@ -432,6 +562,7 @@ export function applyUserGraduation({
     appliedAt: new Date().toISOString(),
   };
   saveGraduations(resolvedEvoHome, [record, ...state.records]);
+  clearMemoryProposal({ evoHome: resolvedEvoHome, memoryId: plan.sourceId });
 
   return {
     ok: true,
@@ -798,6 +929,7 @@ export function applyRepoGraduation({
     mergedAt: "",
   };
   saveGraduations(resolvedEvoHome, [record, ...state.records]);
+  clearMemoryProposal({ evoHome: resolvedEvoHome, memoryId: plan.sourceId });
 
   return {
     ok: true,
@@ -920,7 +1052,10 @@ export function buildDedicatedUserGraduationPrompt({ memory, targetType = "", us
     ...(trimmedNotes ? ["", "**User refinement notes:**", trimmedNotes] : []),
     "",
     "Steps:",
-    "1. Inspect existing files under `~/.copilot/` (`copilot-instructions.md`, `instructions/*.md`, and `skills/*/SKILL.md`) to check current structure and avoid semantic duplicates or conflicts.",
+    "1. Inspect existing sources to avoid semantic duplicates or conflicts and to spot related rules that should be merged:",
+    "   - Related memories via `evo_memories` (to consolidate overlapping memories on the same topic).",
+    "   - Existing local files under `~/.copilot/` (`copilot-instructions.md`, `instructions/*.md`, and `skills/*/SKILL.md`).",
+    "   - Synced team guidance via `evo_shared_guidance` (`action: \"list\"`) and `~/.copilot/instructions/evo-shared/` (if already covered by team shared guidance, inform the user and propose updating or skipping instead of duplicating it locally).",
     "2. Choose the best native Copilot destination:",
     "   - Use `~/.copilot/instructions/<slug>.instructions.md` (with `applyTo` and `description`) for topic-, tool-, or language-specific rules so they do not bloat always-on context across unrelated repos.",
     "   - Use `~/.copilot/copilot-instructions.md` only for short, truly cross-repo always-on preferences, merged cleanly into the right section or bullet list.",
@@ -949,7 +1084,10 @@ export function buildDedicatedSharePrompt({ memory, sharedRepoUrl = "", sharedBr
     ...(trimmedNotes ? ["", "**User refinement notes:**", trimmedNotes] : []),
     "",
     "Steps:",
-    "1. Inspect existing team guidance using `evo_shared_guidance` (`action: \"list\"`) to check for duplicates or an existing instruction/skill this should merge into.",
+    "1. Inspect existing sources to avoid semantic duplicates or conflicts and to spot related rules that should be merged:",
+    "   - Existing team guidance via `evo_shared_guidance` (`action: \"list\"`) to check for duplicates or an existing instruction/skill this should merge into.",
+    "   - Related memories via `evo_memories` (to consolidate overlapping memories on the same topic into one clean shared item).",
+    "   - Existing local files under `~/.copilot/` (`copilot-instructions.md`, `instructions/*.md`, and `skills/*/SKILL.md`) in case a refined version already exists locally or would duplicate synced team guidance (flag any overlap so the user can reconcile or avoid local/shared duplication).",
     "2. Determine the best artifact format and scope for the whole team (`path-scoped-instruction`, `always-on-instruction`, `cross-repo-skill`, or `repo-targeted-skill`), inferring `applyTo` / target repository or asking one quick clarifying question only if genuinely ambiguous.",
     "3. Rewrite the memory into clean, team-ready guidance: remove personal phrasing, local paths, or sensitive details, and honor any user refinement notes above.",
     "4. Show a concise preview of the target path and content and ask for explicit confirmation before publishing.",
@@ -983,5 +1121,33 @@ export function buildDedicatedSharedEditPrompt({ item, sharedRepoUrl = "", share
     "2. Apply the requested edits while preserving valid YAML frontmatter (`id`, `description`, `applyTo`, `author`, etc.) and clean, concise team-ready phrasing.",
     "3. Show a concise summary/diff of the proposed update and ask for explicit confirmation before committing and pushing.",
     `4. After confirmation, save via \`evo_shared_guidance\` (\`action: "update"\`, \`relativePath: "${relativePath}"\`, \`content\`, \`commitMessage\`, \`confirm: true\`).`,
+  ].join("\n");
+}
+
+export function buildDedicatedMemoryUpdatePrompt({ memory, proposal = null, userNotes = "" } = {}) {
+  const subject = memory?.subject || "Memory";
+  const fact = memory?.fact || "";
+  const id = memory?.id || "";
+  const isRepo = memory?.scope === "repository";
+  const scopeLabel = isRepo ? `repository (${memory.repository || "unknown"})` : "user (cross-repo)";
+  const trimmedNotes = String(userNotes || "").trim();
+  return [
+    "Review and update the following downvoted Copilot memory in this dedicated session:",
+    "",
+    `- **Memory ID:** ${id || "(unknown)"}`,
+    `- **Scope:** ${scopeLabel}`,
+    `- **Subject:** ${subject}`,
+    `- **Current fact:** ${fact}`,
+    ...(memory?.reason ? [`- **Original context:** ${memory.reason}`] : []),
+    ...(proposal?.reason ? [`- **Downvote review note:** ${proposal.reason}`] : []),
+    ...(proposal?.suggestedFact ? [`- **Suggested updated fact:** ${proposal.suggestedFact}`] : []),
+    ...(trimmedNotes ? ["", "**User refinement notes:**", trimmedNotes] : []),
+    "",
+    "Steps:",
+    "1. Inspect related memories via `evo_memories` (and relevant local `~/.copilot/` or repo files if applicable) to confirm the accurate, up-to-date fact.",
+    "2. Propose the updated `subject`, `fact`, `reason`, and `citations` to the user and ask for confirmation before saving.",
+    "3. After confirmation, save the corrected memory with `store_memory` using the exact same scope" +
+      (isRepo && memory?.repository ? ` (\`repository: "${memory.repository}"\`)` : " (`user`)") +
+      ", and remind the user they can remove the stale entry in GitHub Copilot Memory settings if it still appears.",
   ].join("\n");
 }
