@@ -21,8 +21,13 @@
   const ICON_THUMB_UP = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 7.2V13.5H3a.8.8 0 0 1-.8-.8V8a.8.8 0 0 1 .8-.8h2.5Zm0 0 2.3-4.6a1.1 1.1 0 0 1 1.9.7V6h3.2a1.1 1.1 0 0 1 1.1 1.3l-.9 5.1a1.2 1.2 0 0 1-1.2 1.1H5.5"/></svg>`;
   const ICON_THUMB_DOWN = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.8V2.5H3a.8.8 0 0 0-.8.8V8a.8.8 0 0 0 .8.8h2.5Zm0 0 2.3 4.6a1.1 1.1 0 0 0 1.9-.7V10h3.2a1.1 1.1 0 0 0 1.1-1.3l-.9-5.1a1.2 1.2 0 0 0-1.2-1.1H5.5"/></svg>`;
 
+  const AUTO_REFRESH_INTERVAL_MS = 10_000;
+
   let canvasToken = "";
   let snapshot = null;
+  let lastSnapshotJson = "";
+  let snapshotInFlightCount = 0;
+  let snapshotRequestSeq = 0;
   let state = {
     tab: "memories",
     scope: "all",
@@ -1692,30 +1697,54 @@
     });
   }
 
-  async function loadSnapshot(applyServerViewState = false) {
-    const prevRepo = snapshot?.shared?.config?.repo || "";
-    const prevBranch = snapshot?.shared?.config?.branch || "";
-    const prevConnected = Boolean(snapshot?.shared?.connected);
-    snapshot = await apiGet("/api/state");
-    const nextRepo = snapshot?.shared?.config?.repo || "";
-    const nextBranch = snapshot?.shared?.config?.branch || "";
-    const nextConnected = Boolean(snapshot?.shared?.connected);
-    if (prevRepo !== nextRepo || prevBranch !== nextBranch || prevConnected !== nextConnected) {
-      sharedEditPrompts.clear();
+  async function loadSnapshot(applyServerViewState = false, { background = false } = {}) {
+    // Background polls skip while hidden, while a modal is open, or while another fetch is in flight
+    // so periodic refreshes never pile up or disrupt active dialogs.
+    if (background) {
+      if (document.hidden || snapshotInFlightCount > 0) return;
+      if (document.querySelector(".modal-backdrop:not(.hidden)")) return;
     }
-    if (applyServerViewState && snapshot.viewState) {
-      state.tab = snapshot.viewState.tab === "shared" ? "shared" : "memories";
-      if (snapshot.viewState.scope) state.scope = snapshot.viewState.scope;
-      if (snapshot.viewState.repo && snapshot.viewState.repo !== "all") {
-        state.repo = snapshot.viewState.repo;
-        repoFilterTouched = true;
+    const requestSeq = ++snapshotRequestSeq;
+    snapshotInFlightCount += 1;
+    try {
+      const nextSnapshot = await apiGet("/api/state");
+      // Discard out-of-order responses so an older poll never overwrites a newer mutation/SSE snapshot.
+      if (requestSeq !== snapshotRequestSeq) return;
+      if (background && (document.hidden || document.querySelector(".modal-backdrop:not(.hidden)"))) {
+        return;
       }
-      state.selectedId = snapshot.viewState.selectedId || "";
+      const nextJson = JSON.stringify(nextSnapshot);
+      // Avoid DOM churn and scroll/focus resets when nothing in the snapshot changed.
+      if (background && !applyServerViewState && nextJson === lastSnapshotJson) {
+        return;
+      }
+      const prevRepo = snapshot?.shared?.config?.repo || "";
+      const prevBranch = snapshot?.shared?.config?.branch || "";
+      const prevConnected = Boolean(snapshot?.shared?.connected);
+      snapshot = nextSnapshot;
+      lastSnapshotJson = nextJson;
+      const nextRepo = snapshot?.shared?.config?.repo || "";
+      const nextBranch = snapshot?.shared?.config?.branch || "";
+      const nextConnected = Boolean(snapshot?.shared?.connected);
+      if (prevRepo !== nextRepo || prevBranch !== nextBranch || prevConnected !== nextConnected) {
+        sharedEditPrompts.clear();
+      }
+      if (applyServerViewState && snapshot.viewState) {
+        state.tab = snapshot.viewState.tab === "shared" ? "shared" : "memories";
+        if (snapshot.viewState.scope) state.scope = snapshot.viewState.scope;
+        if (snapshot.viewState.repo && snapshot.viewState.repo !== "all") {
+          state.repo = snapshot.viewState.repo;
+          repoFilterTouched = true;
+        }
+        state.selectedId = snapshot.viewState.selectedId || "";
+      }
+      if (!repoFilterTouched && snapshot?.currentRepo) {
+        state.repo = snapshot.currentRepo;
+      }
+      render();
+    } finally {
+      snapshotInFlightCount = Math.max(0, snapshotInFlightCount - 1);
     }
-    if (!repoFilterTouched && snapshot?.currentRepo) {
-      state.repo = snapshot.currentRepo;
-    }
-    render();
   }
 
   // ---- Shared Repo Modal ----
@@ -2449,6 +2478,19 @@
     });
   }
 
+  function startAutoRefresh() {
+    // Session logs (~/.copilot/session-state/*/events.jsonl) are written by other Copilot sessions
+    // outside ~/.copilot/evo/, so poll periodically and refresh when returning to the panel.
+    const triggerBackgroundRefresh = () => {
+      loadSnapshot(false, { background: true }).catch(() => {});
+    };
+    window.setInterval(triggerBackgroundRefresh, AUTO_REFRESH_INTERVAL_MS);
+    window.addEventListener("focus", triggerBackgroundRefresh);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) triggerBackgroundRefresh();
+    });
+  }
+
   async function init() {
     wireEvents();
     try {
@@ -2456,6 +2498,7 @@
       canvasToken = cfg.canvasToken || "";
       await loadSnapshot(true);
       connectEvents();
+      startAutoRefresh();
     } catch (err) {
       $("telemetry-line").textContent = `Error loading dashboard: ${err.message}`;
     }
