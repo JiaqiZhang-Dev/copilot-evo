@@ -42,7 +42,6 @@
   let activeShareExtraFiles = [];
   let activeShareBlocked = false;
   let activeUserGradMemory = null;
-  let activeEditSharedItem = null;
   let activeRemoveSharedItem = null;
   const sharedEditPrompts = new Map();
   let repoFilterTouched = false;
@@ -1329,7 +1328,7 @@
         blocks.push({ type: "code", html: `<pre class="md-code">${escapeHtml(codeLines.join("\n"))}</pre>` });
         continue;
       }
-      const headingMatch = trimmed.match(/^#{2,4}\s+(.+)$/);
+      const headingMatch = trimmed.match(/^#{1,6}\s+(.+)$/);
       if (headingMatch) {
         blocks.push({ type: "heading", html: `<div class="md-heading">${formatInlineMarkdown(headingMatch[1].trim())}</div>` });
         i += 1;
@@ -1366,13 +1365,16 @@
       while (
         i < cleaned.length &&
         cleaned[i].trim() &&
-        !/^(```|#{1,4}\s+|[-*]\s+|\d+\.\s+|>\s?)/.test(cleaned[i].trim())
+        !/^(```|#{1,6}\s+|[-*]\s+|\d+\.\s+|>\s?)/.test(cleaned[i].trim())
       ) {
         paraLines.push(cleaned[i].trim());
         i += 1;
       }
       if (paraLines.length) {
         blocks.push({ type: "para", html: `<p class="md-para">${formatInlineMarkdown(paraLines.join(" "))}</p>` });
+      } else {
+        // Guarantee forward progress even on unexpected block syntax.
+        i += 1;
       }
     }
 
@@ -1956,41 +1958,7 @@
     }
   }
 
-  // ---- Edit / Remove Shared Item Modals ----
-  function openEditSharedModal(item) {
-    setModalError("edit-modal-error", "");
-    activeEditSharedItem = item;
-    $("edit-shared-path").textContent = item.relativePath;
-    $("edit-shared-content").value = item.content || "";
-    $("edit-shared-commit").value = `copilot-evo: update ${item.slug || item.relativePath}`;
-    openModal("modal-edit-shared");
-  }
-
-  async function handleEditSharedSave() {
-    if (!activeEditSharedItem) return;
-    setModalError("edit-modal-error", "");
-    const btn = $("btn-edit-shared-save");
-    btn.disabled = true;
-    btn.textContent = "Pushing…";
-    try {
-      await apiPost("/api/shared/update", {
-        relativePath: activeEditSharedItem.relativePath,
-        content: $("edit-shared-content").value,
-        commitMessage: $("edit-shared-commit").value.trim(),
-        confirm: true,
-      });
-      closeModal("modal-edit-shared");
-      await loadSnapshot();
-      showToast(`Updated and pushed ${activeEditSharedItem.relativePath}.`);
-    } catch (err) {
-      setModalError("edit-modal-error", err.message);
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Confirm, Commit & Push";
-    }
-  }
-
+  // ---- Remove Shared Item Modal ----
   function openRemoveSharedModal(item) {
     setModalError("remove-modal-error", "");
     activeRemoveSharedItem = item;
@@ -2387,7 +2355,6 @@
     $("btn-ugrad-refresh").addEventListener("click", refreshUserGradPlan);
     $("btn-ugrad-apply").addEventListener("click", handleUserGradApply);
 
-    $("btn-edit-shared-save").addEventListener("click", handleEditSharedSave);
     $("btn-remove-shared-confirm").addEventListener("click", handleRemoveSharedConfirm);
     $("btn-copilot-launch-submit").addEventListener("click", handleCopilotLaunchSubmit);
     $("copilot-launch-notes").addEventListener("keydown", (e) => {

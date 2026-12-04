@@ -338,32 +338,6 @@
       </div>
     </div>
 
-    <!-- Edit Shared Item Modal -->
-    <div id="modal-edit-shared" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-edit-title">
-      <div class="modal modal-wide">
-        <div class="modal-head">
-          <h2 id="modal-edit-title">Edit Shared Guidance</h2>
-          <button class="btn-close" type="button" data-close-modal="modal-edit-shared" aria-label="Close">×</button>
-        </div>
-        <div class="modal-body">
-          <div id="edit-modal-error" class="safety-box safety-danger hidden"></div>
-          <p id="edit-shared-path" class="mono-path"></p>
-          <label class="field">
-            <span>Markdown content</span>
-            <textarea id="edit-shared-content" class="code-textarea" rows="13"></textarea>
-          </label>
-          <label class="field">
-            <span>Commit message</span>
-            <input id="edit-shared-commit" class="text-input" type="text" placeholder="copilot-evo: update guidance" />
-          </label>
-        </div>
-        <div class="modal-foot">
-          <button class="btn btn-quiet" type="button" data-close-modal="modal-edit-shared">Cancel</button>
-          <button id="btn-edit-shared-save" class="btn btn-primary" type="button">Confirm, Commit &amp; Push</button>
-        </div>
-      </div>
-    </div>
-
     <!-- Remove Shared Item Modal -->
     <div id="modal-remove-shared" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-remove-title">
       <div class="modal">
