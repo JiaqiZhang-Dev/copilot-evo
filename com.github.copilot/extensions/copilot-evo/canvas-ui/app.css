@@ -1719,15 +1719,26 @@ code {
 }
 
 .content-card-footer {
-  border-top: 1px solid var(--border-subtle, var(--border));
-  background: var(--surface-alt, var(--surface, var(--bg)));
-  padding: 6px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-subtle));
+  padding: 10px 12px;
 }
 
 .content-card-copilot {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  padding: 4px 5px 4px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgba(9, 105, 218, 0.06);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.content-card-copilot:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .content-card-copilot.hidden,
@@ -1740,23 +1751,22 @@ code {
   align-items: center;
   color: var(--accent);
   flex-shrink: 0;
-  padding-left: 2px;
 }
 
 .content-card-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
-  padding: 0 4px;
+  height: 30px;
+  padding: 0 2px;
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   font-family: inherit;
 }
 
 .content-card-input::placeholder {
-  color: var(--muted-soft);
+  color: var(--muted);
 }
 
 .content-card-input:focus {
@@ -1765,22 +1775,21 @@ code {
 
 .content-card-send {
   flex-shrink: 0;
-  height: 26px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 12px;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 11.5px;
-  font-weight: 500;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition: filter 0.12s ease, opacity 0.12s ease;
 }
 
 .content-card-send:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
+  filter: brightness(1.08);
 }
 
 .content-card-send:disabled {
