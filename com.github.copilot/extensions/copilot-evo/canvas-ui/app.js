@@ -1399,12 +1399,12 @@
           i += 1;
         }
         if (i < cleaned.length) i += 1;
-        blocks.push(`<pre class="md-code">${escapeHtml(codeLines.join("\n"))}</pre>`);
+        blocks.push({ type: "code", html: `<pre class="md-code">${escapeHtml(codeLines.join("\n"))}</pre>` });
         continue;
       }
       const headingMatch = trimmed.match(/^#{2,4}\s+(.+)$/);
       if (headingMatch) {
-        blocks.push(`<div class="md-heading">${formatInlineMarkdown(headingMatch[1].trim())}</div>`);
+        blocks.push({ type: "heading", html: `<div class="md-heading">${formatInlineMarkdown(headingMatch[1].trim())}</div>` });
         i += 1;
         continue;
       }
@@ -1414,7 +1414,7 @@
           items.push(`<li>${formatInlineMarkdown(cleaned[i].replace(/^\s*[-*]\s+/, "").trim())}</li>`);
           i += 1;
         }
-        blocks.push(`<ul class="md-list">${items.join("")}</ul>`);
+        blocks.push({ type: "list", html: `<ul class="md-list">${items.join("")}</ul>` });
         continue;
       }
       if (/^\d+\.\s+/.test(trimmed)) {
@@ -1423,7 +1423,7 @@
           items.push(`<li>${formatInlineMarkdown(cleaned[i].replace(/^\s*\d+\.\s+/, "").trim())}</li>`);
           i += 1;
         }
-        blocks.push(`<ol class="md-steps">${items.join("")}</ol>`);
+        blocks.push({ type: "steps", html: `<ol class="md-steps">${items.join("")}</ol>` });
         continue;
       }
       if (/^>\s?/.test(trimmed)) {
@@ -1432,7 +1432,7 @@
           quoteLines.push(cleaned[i].replace(/^\s*>\s?/, "").trim());
           i += 1;
         }
-        blocks.push(`<blockquote class="md-quote">${formatInlineMarkdown(quoteLines.join(" "))}</blockquote>`);
+        blocks.push({ type: "quote", html: `<blockquote class="md-quote">${formatInlineMarkdown(quoteLines.join(" "))}</blockquote>` });
         continue;
       }
       const paraLines = [];
@@ -1445,14 +1445,21 @@
         i += 1;
       }
       if (paraLines.length) {
-        blocks.push(`<p class="md-para">${formatInlineMarkdown(paraLines.join(" "))}</p>`);
+        blocks.push({ type: "para", html: `<p class="md-para">${formatInlineMarkdown(paraLines.join(" "))}</p>` });
       }
     }
 
     if (!blocks.length && item.description) {
-      blocks.push(`<p class="md-para">${formatInlineMarkdown(item.description)}</p>`);
+      blocks.push({ type: "para", html: `<p class="md-para">${formatInlineMarkdown(item.description)}</p>` });
     }
-    return blocks.join("");
+
+    const firstHeadingIdx = blocks.findIndex((b) => b.type === "heading");
+    if (firstHeadingIdx > 0) {
+      const leadHtml = blocks.slice(0, firstHeadingIdx).map((b) => b.html).join("");
+      const restHtml = blocks.slice(firstHeadingIdx).map((b) => b.html).join("");
+      return `<div class="md-lead">${leadHtml}</div>${restHtml}`;
+    }
+    return blocks.map((b) => b.html).join("");
   }
 
   function renderSharedDetail(item) {
@@ -1586,7 +1593,6 @@
           : ""
       }
 
-      <div class="section-label">Guidance</div>
       ${
         isReadOnly
           ? `<div class="content-card"><div class="content-card-body">${renderSharedBodyHtml(item)}</div></div>`
