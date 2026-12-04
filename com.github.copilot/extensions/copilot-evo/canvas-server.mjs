@@ -18,7 +18,8 @@ import {
   syncSharedGuidance,
   updateSharedGuidanceItem,
 } from "./shared-guidance.mjs";
-import { DREAMING_NOTE, loadMineState } from "./mining.mjs";
+import { countUnminedSessions, DREAMING_NOTE, loadMineState } from "./mining.mjs";
+import { CAPTURE_MODES, readCaptureConfig, saveCaptureConfig } from "./memory-capture.mjs";
 import { collectRecentEvents, listLocalAssets } from "./local-assets.mjs";
 import {
   applyUserGraduation,
@@ -125,6 +126,12 @@ export function createEvoCanvasServer({
       mineState,
       shared,
     });
+    const capture = readCaptureConfig(resolvedEvoHome);
+    const unminedSessions = countUnminedSessions({
+      evoHome: resolvedEvoHome,
+      sessionStateDir: resolvedSessionStateDir,
+      days: 7,
+    });
 
     return {
       evoHome: resolvedEvoHome,
@@ -136,8 +143,10 @@ export function createEvoCanvasServer({
       localAssets,
       events,
       graduations,
+      capture,
       mining: {
         minedSessions: Object.keys(mineState.sessions || {}).length,
+        unminedSessions,
         importedMemories: Object.keys(mineState.importedExternalIds || {}).length,
         dreamingNote: DREAMING_NOTE,
       },
@@ -224,7 +233,15 @@ export function createEvoCanvasServer({
       const body = await readJsonBody(req);
       let result;
 
-      if (reqUrl.pathname === "/api/shared/connect") {
+      if (reqUrl.pathname === "/api/capture-config") {
+        const mode = String(body.mode || "").trim().toLowerCase();
+        if (!CAPTURE_MODES.includes(mode)) {
+          sendJson(res, 400, { ok: false, error: `Invalid capture mode. Expected one of: ${CAPTURE_MODES.join(", ")}.` });
+          return;
+        }
+        const capture = saveCaptureConfig(resolvedEvoHome, { mode });
+        result = { ok: true, capture };
+      } else if (reqUrl.pathname === "/api/shared/connect") {
         result = await connectSharedRepo({
           evoHome: resolvedEvoHome,
           copilotHome: resolvedCopilotHome,

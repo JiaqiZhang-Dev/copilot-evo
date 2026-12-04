@@ -39,9 +39,9 @@ const UNCLOSED_RUNTIME_TAG_RE = new RegExp(
 );
 const RUNTIME_FOOTER_RE = /This reference identifies this direct user message\.[\s\S]*$/i;
 
-const STRATEGY_CUE_RE =
+export const STRATEGY_CUE_RE =
   /(?:记住|以后|下次|踩坑|经验|策略|规范|沉淀|固化|避免|总是|不要再|应该|记得|\b(?:always|never|remember|pitfall|workaround|lesson|best practice|convention|we should|make sure to|don't forget to|prefer)\b)/i;
-const CORRECTION_CUE_RE =
+export const CORRECTION_CUE_RE =
   /(?:不对|没用|无效|还是报错|不行|别这么做|错了|过时|不生效|没生效|漏了|\b(?:wrong|didn't work|did not work|doesn't work|not working|still failing|broken|instead of|don't do)\b)/i;
 
 const TRIVIAL_TOOL_FAILURE_RE = {
@@ -142,9 +142,50 @@ export function markSessionsMined(evoHome, entries = []) {
   return { ok: true, marked: ids.length, ids };
 }
 
-function isTrivialToolFailure(toolName, text) {
+export function isTrivialToolFailure(toolName, text) {
   const re = TRIVIAL_TOOL_FAILURE_RE[String(toolName || "").toLowerCase()];
   return Boolean(re && re.test(String(text || "")));
+}
+
+export function countUnminedSessions({
+  evoHome,
+  sessionStateDir,
+  days = 7,
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome);
+  const resolvedSessionStateDir = getSessionStateDir(sessionStateDir);
+  if (!fs.existsSync(resolvedSessionStateDir)) return 0;
+
+  const state = loadMineState(resolvedEvoHome);
+  const cutoffMs = Date.now() - Math.max(1, Math.min(90, Number(days) || 7)) * 24 * 60 * 60 * 1000;
+  let entries;
+  try {
+    entries = fs.readdirSync(resolvedSessionStateDir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+
+  let count = 0;
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const eventsPath = path.join(resolvedSessionStateDir, entry.name, "events.jsonl");
+    let stat;
+    try {
+      stat = fs.statSync(eventsPath);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile() || stat.size < 256 || stat.mtimeMs < cutoffMs) continue;
+    const prev = state.sessions[entry.name];
+    if (!prev) {
+      count++;
+      continue;
+    }
+    if (stat.size > Number(prev.sizeBytes || 0) || stat.mtimeMs > Number(prev.mtimeMs || 0) + 1000) {
+      count++;
+    }
+  }
+  return count;
 }
 
 function scanNewCheckpoints(sessionDir, previousCheckpoint = "", maxCheckpoints = 3) {

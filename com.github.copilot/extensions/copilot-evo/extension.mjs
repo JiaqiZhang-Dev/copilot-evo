@@ -30,6 +30,7 @@ import {
   markSessionsMined,
   scanSessionsForMining,
 } from "./mining.mjs";
+import { createMemoryCaptureController } from "./memory-capture.mjs";
 import {
   applyRepoGraduation,
   applyUserGraduation,
@@ -57,6 +58,7 @@ fs.mkdirSync(evoHome, { recursive: true });
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 const turnMemoryTracker = createTurnMemoryTracker();
+const memoryCapture = createMemoryCaptureController({ evoHome });
 
 function getActiveSessionMeta() {
   const repo = detectRepoSlug(lastWorkingDirectory);
@@ -176,7 +178,7 @@ const canvasServer = createEvoCanvasServer({
 const session = await joinSession({
   hooks: {
     onSessionStart: async (input) => {
-      if (input?.cwd) lastWorkingDirectory = input.cwd;
+      if (input?.workingDirectory || input?.cwd) lastWorkingDirectory = input.workingDirectory || input.cwd;
       // Passive inbound shared guidance sync (throttled, non-blocking).
       syncSharedGuidance({
         evoHome,
@@ -199,14 +201,36 @@ const session = await joinSession({
         .catch((err) => {
           console.error("[copilot-evo] passive shared sync error:", err?.message || err);
         });
+      return memoryCapture.onSessionStart();
+    },
+
+    onUserPromptSubmitted: async (input) => {
+      try {
+        if (input?.workingDirectory || input?.cwd) lastWorkingDirectory = input.workingDirectory || input.cwd;
+        return memoryCapture.onUserPromptSubmitted(input);
+      } catch (err) {
+        console.error("[copilot-evo] onUserPromptSubmitted error:", err?.message || err);
+      }
+    },
+
+    onPostToolUseFailure: async (input) => {
+      try {
+        if (input?.workingDirectory || input?.cwd) lastWorkingDirectory = input.workingDirectory || input.cwd;
+        return memoryCapture.onPostToolUseFailure(input);
+      } catch (err) {
+        console.error("[copilot-evo] onPostToolUseFailure error:", err?.message || err);
+      }
     },
 
     onPostToolUse: async (input) => {
       try {
-        if (input?.cwd) lastWorkingDirectory = input.cwd;
+        if (input?.workingDirectory || input?.cwd) lastWorkingDirectory = input.workingDirectory || input.cwd;
         const toolName = String(input?.toolName || "");
         const resultType = String(input?.toolResult?.resultType || "").toLowerCase();
         if (resultType === "failure" || resultType === "error" || input?.error) return;
+
+        const captureOut = memoryCapture.onPostToolUse(input);
+
         let toolArgs = input?.toolArgs;
         if (typeof toolArgs === "string") {
           try {
@@ -215,7 +239,7 @@ const session = await joinSession({
             toolArgs = null;
           }
         }
-        if (!toolArgs || typeof toolArgs !== "object") return;
+        if (!toolArgs || typeof toolArgs !== "object") return captureOut;
 
         if (toolName === "skill") {
           const skillDir = String(toolArgs.skill || toolArgs.name || "").trim();
@@ -231,20 +255,38 @@ const session = await joinSession({
             });
             if (rec?.recorded > 0) canvasServer.broadcastUpdate("shared_recall");
           }
-          return;
+          return captureOut;
         }
 
-        if (toolName !== "store_memory") return;
-        turnMemoryTracker.recordConfirmedSave({
-          scope: toolArgs.scope,
-          repository: toolArgs.repository || detectRepoSlug(lastWorkingDirectory),
-          subject: toolArgs.subject,
-          fact: toolArgs.fact,
-          reason: toolArgs.reason,
-          citations: toolArgs.citations,
-        });
+        if (toolName === "store_memory") {
+          turnMemoryTracker.recordConfirmedSave({
+            scope: toolArgs.scope,
+            repository: toolArgs.repository || detectRepoSlug(lastWorkingDirectory),
+            subject: toolArgs.subject,
+            fact: toolArgs.fact,
+            reason: toolArgs.reason,
+            citations: toolArgs.citations,
+          });
+        }
+        return captureOut;
       } catch (err) {
         console.error("[copilot-evo] onPostToolUse error:", err?.message || err);
+      }
+    },
+
+    onAgentStop: async (input) => {
+      try {
+        return memoryCapture.onAgentStop(input);
+      } catch (err) {
+        console.error("[copilot-evo] onAgentStop error:", err?.message || err);
+      }
+    },
+
+    onSessionEnd: async () => {
+      try {
+        canvasServer.broadcastUpdate("session_end");
+      } catch {
+        // Non-blocking shutdown notification.
       }
     },
   },

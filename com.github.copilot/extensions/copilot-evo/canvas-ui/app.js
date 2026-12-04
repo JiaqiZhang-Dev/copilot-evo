@@ -575,6 +575,30 @@
     $("btn-sync-now").classList.toggle("hidden", !shared.connected);
     $("shared-repo-label").textContent = shared.connected ? "Shared repo" : "Connect repo";
 
+    // Capture mode & unmined sessions indicator.
+    const captureMode = snapshot.capture?.mode || "balanced";
+    const captureLabels = { passive: "Passive", balanced: "Balanced", aggressive: "Aggressive" };
+    $("capture-mode-label").textContent = `Capture: ${captureLabels[captureMode] || "Balanced"}`;
+    document.querySelectorAll("#capture-menu [data-capture-mode]").forEach((btn) => {
+      const active = btn.dataset.captureMode === captureMode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
+
+    const unmined = Number(snapshot.mining?.unminedSessions || 0);
+    const mineBadge = $("mine-unmined-badge");
+    if (mineBadge) {
+      mineBadge.textContent = unmined > 99 ? "99+" : String(unmined);
+      mineBadge.classList.toggle("hidden", unmined <= 0);
+    }
+    const mine7dDesc = $("mine-7d-desc");
+    if (mine7dDesc) {
+      mine7dDesc.textContent =
+        unmined > 0
+          ? `${unmined} unmined session${unmined === 1 ? "" : "s"} in the last 7 days`
+          : "Launch a dedicated session for unmined turns";
+    }
+
     const settingsUrl = snapshot.observedMemories?.settingsUrl || "https://github.com/settings/copilot/memory";
     const settingsLink = $("github-settings-link");
     settingsLink.href = settingsUrl;
@@ -2115,9 +2139,39 @@
       });
     });
 
+    // Capture mode menu toggle.
+    $("btn-capture-menu").addEventListener("click", (e) => {
+      e.stopPropagation();
+      $("mine-menu").classList.add("hidden");
+      $("btn-mine-menu").setAttribute("aria-expanded", "false");
+      const menu = $("capture-menu");
+      const open = menu.classList.toggle("hidden") === false;
+      $("btn-capture-menu").setAttribute("aria-expanded", String(open));
+    });
+    document.querySelectorAll("#capture-menu [data-capture-mode]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mode = btn.dataset.captureMode;
+        $("capture-menu").classList.add("hidden");
+        $("btn-capture-menu").setAttribute("aria-expanded", "false");
+        try {
+          const res = await apiPost("/api/capture-config", { mode });
+          if (res.ok) {
+            showToast(`Memory capture mode set to ${mode}.`);
+            await refreshState();
+          } else {
+            showToast(res.error || "Failed to update capture mode.");
+          }
+        } catch (err) {
+          showToast(err.message || "Failed to update capture mode.");
+        }
+      });
+    });
+
     // Mine menu toggle.
     $("btn-mine-menu").addEventListener("click", (e) => {
       e.stopPropagation();
+      $("capture-menu").classList.add("hidden");
+      $("btn-capture-menu").setAttribute("aria-expanded", "false");
       const menu = $("mine-menu");
       const open = menu.classList.toggle("hidden") === false;
       $("btn-mine-menu").setAttribute("aria-expanded", String(open));
@@ -2125,6 +2179,8 @@
     document.addEventListener("click", () => {
       $("mine-menu").classList.add("hidden");
       $("btn-mine-menu").setAttribute("aria-expanded", "false");
+      $("capture-menu").classList.add("hidden");
+      $("btn-capture-menu").setAttribute("aria-expanded", "false");
     });
 
     $("btn-mine-7d").addEventListener("click", () => launchMine("now", 7));

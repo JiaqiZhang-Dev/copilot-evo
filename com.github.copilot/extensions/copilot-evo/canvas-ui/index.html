@@ -26,11 +26,37 @@
         </div>
         <div class="actions">
           <div class="menu-wrap">
+            <button id="btn-capture-menu" class="btn btn-quiet btn-icon" type="button" aria-haspopup="menu" aria-expanded="false" title="Configure proactive Copilot memory capture frequency">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8.7 1.8 3.6 9h4l-.4 5.2L12.4 7h-4l.3-5.2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+              </svg>
+              <span id="capture-mode-label">Capture: Balanced</span>
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div id="capture-menu" class="dropdown-menu hidden" role="menu" aria-label="Memory capture mode">
+              <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="passive" aria-checked="false">
+                <span class="dropdown-title">Passive</span>
+                <span class="dropdown-desc">Native Copilot memory only (no hooks)</span>
+              </button>
+              <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="balanced" aria-checked="true">
+                <span class="dropdown-title">Balanced · Recommended</span>
+                <span class="dropdown-desc">Session-start guidance + live nudge on corrections &amp; fixes (0 extra turns)</span>
+              </button>
+              <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="aggressive" aria-checked="false">
+                <span class="dropdown-title">Aggressive</span>
+                <span class="dropdown-desc">Balanced + end-of-task reflection turn via onAgentStop</span>
+              </button>
+            </div>
+          </div>
+          <div class="menu-wrap">
             <button id="btn-mine-menu" class="btn btn-quiet btn-icon" type="button" aria-haspopup="menu" aria-expanded="false" title="Mine local Copilot sessions in a dedicated session">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M8 2.2v2.1M8 11.7v2.1M2.2 8h2.1M11.7 8h2.1M3.9 3.9l1.5 1.5M10.6 10.6l1.5 1.5M12.1 3.9l-1.5 1.5M5.4 10.6l-1.5 1.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
               </svg>
               <span>Mine</span>
+              <span id="mine-unmined-badge" class="mine-badge hidden">0</span>
               <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -38,7 +64,7 @@
             <div id="mine-menu" class="dropdown-menu hidden" role="menu" aria-label="Session mining actions">
               <button id="btn-mine-7d" class="dropdown-item" type="button" role="menuitem">
                 <span class="dropdown-title">Mine now (last 7 days)</span>
-                <span class="dropdown-desc">Launch a dedicated session for unmined turns</span>
+                <span id="mine-7d-desc" class="dropdown-desc">Launch a dedicated session for unmined turns</span>
               </button>
               <button id="btn-mine-30d" class="dropdown-item" type="button" role="menuitem">
                 <span class="dropdown-title">Mine now (last 30 days)</span>
