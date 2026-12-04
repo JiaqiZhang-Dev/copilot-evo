@@ -492,9 +492,19 @@ function mergeObservedEntries(rawEntries, rawVotes = []) {
       record.recentActivity = [];
       continue;
     }
-    const combined = [...bucket.events, ...bucket.recallsBySession.values()];
+    // Always preserve high-signal vote/store events before filling remaining slots with
+    // per-session recalls, otherwise frequent <memories> injections evict all votes past the cap.
+    const highSignal = [...bucket.events].sort((a, b) => compareIsoTimestamps(b.ts, a.ts)).slice(0, 12);
+    const remainingSlots = Math.max(0, 12 - highSignal.length);
+    const recentRecalls =
+      remainingSlots > 0
+        ? [...bucket.recallsBySession.values()]
+            .sort((a, b) => compareIsoTimestamps(b.ts, a.ts))
+            .slice(0, remainingSlots)
+        : [];
+    const combined = [...highSignal, ...recentRecalls];
     combined.sort((a, b) => compareIsoTimestamps(b.ts, a.ts));
-    record.recentActivity = combined.slice(0, 12);
+    record.recentActivity = combined;
   }
 
   return results;
@@ -753,20 +763,27 @@ export function resolveObservedMemoryForVote({
         : "";
   const normalizedRepo = normalizeRepoSlug(repository || "") || null;
 
-  if (explicitScope) {
-    const resolvedRepo = explicitScope === "repository" ? normalizedRepo : null;
+  if (explicitScope === "user") {
     return {
-      memoryId: makeObservedMemoryId({ scope: explicitScope, repository: resolvedRepo, fact: cleanFact }),
-      scope: explicitScope,
-      repository: resolvedRepo,
+      memoryId: makeObservedMemoryId({ scope: "user", repository: null, fact: cleanFact }),
+      scope: "user",
+      repository: null,
+    };
+  }
+  if (explicitScope === "repository" && normalizedRepo) {
+    return {
+      memoryId: makeObservedMemoryId({ scope: "repository", repository: normalizedRepo, fact: cleanFact }),
+      scope: "repository",
+      repository: normalizedRepo,
     };
   }
 
-  // Scope-less vote: match observed memories by normalized fact key and skip ambiguous matches.
+  // Scope-less vote or repository vote with no detectable repo: match observed memories by
+  // normalized fact key and skip unresolved or ambiguous matches instead of hashing a null repo.
   const observed = observeCopilotMemories({
     sessionStateDir,
     copilotHome,
-    scope: "all",
+    scope: explicitScope === "repository" ? "repository" : "all",
     repository: "",
     query: "",
   });
