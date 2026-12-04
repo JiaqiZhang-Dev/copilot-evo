@@ -2,6 +2,15 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.21.0] - 2026-12-04
+
+### Added
+- **Vote-triggered AI proposals (`evo_graduate` `propose` / `dismiss_proposal`)**: Upvoting a memory via `vote_memory` prompts Copilot (without interrupting chat) to evaluate whether it should stay as a memory or graduate (`local-instruction`, `local-skill`, `repo-pr`, or `share`); downvoting prompts an `update` or `delete` proposal with an optional suggested fact. Proposals are stored strictly locally in `~/.copilot/evo/proposals.json`, preserve `dismissed` tombstones, and auto-clear once graduated or shared.
+- **Dashboard proposal UX**: Replaced the fixed `3+ upvotes` rule for `Ready to graduate` with open AI graduation proposals, added a `Needs review` chip for downvote proposals, target hint pills on memory rows, Dismiss actions, and a dedicated **Update in Copilot** flow for downvoted memories.
+
+### Changed
+- **Cross-source deduplication in launch prompts**: Both **Graduate to local** and **Share with team** launch prompts now inspect related memories (`evo_memories`), local `~/.copilot/` assets, and synced team guidance (`evo_shared_guidance`) before proposing changes to avoid duplicates.
+
 ## [0.20.0] - 2026-12-01
 
 ### Changed
