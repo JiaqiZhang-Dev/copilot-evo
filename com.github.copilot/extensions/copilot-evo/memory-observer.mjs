@@ -732,6 +732,64 @@ export function findObservedMemoryById(id, options = {}) {
   return observed.memories.find((m) => m.id === targetId) || null;
 }
 
+// Resolve a vote_memory call to its canonical observed memory ID and scope,
+// matching scope-less votes with the same fact/repository rules as observeCopilotMemories.
+export function resolveObservedMemoryForVote({
+  sessionStateDir,
+  copilotHome,
+  scope = "",
+  repository = "",
+  fact = "",
+} = {}) {
+  const cleanFact = String(fact || "").trim();
+  if (!cleanFact) return null;
+
+  const rawScope = String(scope || "").trim().toLowerCase();
+  const explicitScope =
+    rawScope === "repository" || rawScope === "repo"
+      ? "repository"
+      : rawScope === "user"
+        ? "user"
+        : "";
+  const normalizedRepo = normalizeRepoSlug(repository || "") || null;
+
+  if (explicitScope) {
+    const resolvedRepo = explicitScope === "repository" ? normalizedRepo : null;
+    return {
+      memoryId: makeObservedMemoryId({ scope: explicitScope, repository: resolvedRepo, fact: cleanFact }),
+      scope: explicitScope,
+      repository: resolvedRepo,
+    };
+  }
+
+  // Scope-less vote: match observed memories by normalized fact key and skip ambiguous matches.
+  const observed = observeCopilotMemories({
+    sessionStateDir,
+    copilotHome,
+    scope: "all",
+    repository: "",
+    query: "",
+  });
+  if (!observed.ok) return null;
+
+  const factKey = normalizeFactKey(cleanFact);
+  const candidates = observed.memories.filter((m) => normalizeFactKey(m.fact) === factKey);
+  if (candidates.length === 1) {
+    const match = candidates[0];
+    return { memoryId: match.id, scope: match.scope, repository: match.repository || null };
+  }
+  if (candidates.length > 1 && normalizedRepo) {
+    const repoMatches = candidates.filter(
+      (m) => m.scope === "repository" && String(m.repository || "").toLowerCase() === normalizedRepo.toLowerCase()
+    );
+    if (repoMatches.length === 1) {
+      const match = repoMatches[0];
+      return { memoryId: match.id, scope: match.scope, repository: match.repository || null };
+    }
+  }
+  return null;
+}
+
 export function createTurnMemoryTracker() {
   let turnSaves = [];
   const seenKeys = new Set();

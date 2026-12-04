@@ -128,6 +128,10 @@ export function recordMemoryProposal({
 
   const state = loadMemoryProposals(resolvedEvoHome);
   const existing = state.records.find((r) => r.memoryId === resolvedId);
+  // Preserve dismissed tombstones so repeated votes do not undo the user's dismissal.
+  if (existing?.status === "dismissed") {
+    return { ok: true, skipped: true, proposal: existing };
+  }
   const now = new Date().toISOString();
   const record = {
     memoryId: resolvedId,
@@ -1093,7 +1097,9 @@ export function buildDedicatedSharePrompt({ memory, sharedRepoUrl = "", sharedBr
     "2. Determine the best artifact format and scope for the whole team (`path-scoped-instruction`, `always-on-instruction`, `cross-repo-skill`, or `repo-targeted-skill`), inferring `applyTo` / target repository or asking one quick clarifying question only if genuinely ambiguous.",
     "3. Rewrite the memory into clean, team-ready guidance: remove personal phrasing, local paths, or sensitive details, and honor any user refinement notes above.",
     "4. Show a concise preview of the target path and content and ask for explicit confirmation before publishing.",
-    "5. After confirmation, publish via `evo_shared_guidance` (`action: \"publish\"` or `\"update\"`, `confirm: true`). Never modify or delete the user's original Copilot memory.",
+    "5. After confirmation, publish via `evo_shared_guidance` (`action: \"publish\"` or `\"update\"`, `confirm: true`" +
+      (id ? `, \`memoryId: "${id}"\`` : "") +
+      "). Never modify or delete the user's original Copilot memory.",
   ].join("\n");
 }
 
@@ -1149,7 +1155,11 @@ export function buildDedicatedMemoryUpdatePrompt({ memory, proposal = null, user
     "1. Inspect related memories via `evo_memories` (and relevant local `~/.copilot/` or repo files if applicable) to confirm the accurate, up-to-date fact.",
     "2. Propose the updated `subject`, `fact`, `reason`, and `citations` to the user and ask for confirmation before saving.",
     "3. After confirmation, save the corrected memory with `store_memory` using the exact same scope" +
-      (isRepo && memory?.repository ? ` (\`repository: "${memory.repository}"\`)` : " (`user`)") +
+      (isRepo && memory?.repository
+        ? ` (\`repository: "${memory.repository}"\`)`
+        : isRepo
+          ? " (`repository` — first identify and confirm the target `owner/repo` with the user; do not downgrade to `user` scope)"
+          : " (`user`)") +
       ", and remind the user they can remove the stale entry in GitHub Copilot Memory settings if it still appears.",
   ].join("\n");
 }

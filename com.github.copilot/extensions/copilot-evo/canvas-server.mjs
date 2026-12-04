@@ -23,6 +23,7 @@ import { CAPTURE_MODES, readCaptureConfig, saveCaptureConfig } from "./memory-ca
 import { collectRecentEvents } from "./local-assets.mjs";
 import {
   applyUserGraduation,
+  clearMemoryProposal,
   dismissMemoryProposal,
   loadGraduations,
   loadMemoryProposals,
@@ -289,6 +290,9 @@ export function createEvoCanvasServer({
           commitMessage: body.commitMessage || "",
           confirm: Boolean(body.confirm),
         });
+        if (result?.ok && body.memoryId) {
+          clearMemoryProposal({ evoHome: resolvedEvoHome, memoryId: String(body.memoryId) });
+        }
       } else if (reqUrl.pathname === "/api/shared/update") {
         result = await updateSharedGuidanceItem({
           evoHome: resolvedEvoHome,
@@ -299,6 +303,9 @@ export function createEvoCanvasServer({
           commitMessage: body.commitMessage || "",
           confirm: Boolean(body.confirm),
         });
+        if (result?.ok && body.memoryId) {
+          clearMemoryProposal({ evoHome: resolvedEvoHome, memoryId: String(body.memoryId) });
+        }
       } else if (reqUrl.pathname === "/api/shared/remove") {
         result = await removeSharedGuidanceItem({
           evoHome: resolvedEvoHome,

@@ -21,6 +21,10 @@ import {
   updateRepoGraduationStatus,
 } from "../com.github.copilot/extensions/copilot-evo/graduation.mjs";
 import { writeJson } from "../com.github.copilot/extensions/copilot-evo/common.mjs";
+import {
+  clearMemoryObserverCache,
+  resolveObservedMemoryForVote,
+} from "../com.github.copilot/extensions/copilot-evo/memory-observer.mjs";
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -313,6 +317,7 @@ test("Dedicated local-graduation and share prompts inspect memories, ~/.copilot/
   assert.ok(sharePrompt.includes("evo_memories"));
   assert.ok(sharePrompt.includes("~/.copilot/"));
   assert.ok(sharePrompt.includes("evo_shared_guidance"));
+  assert.ok(sharePrompt.includes('memoryId: "mem-1"'));
 
   const updatePrompt = buildDedicatedMemoryUpdatePrompt({
     memory,
@@ -320,6 +325,13 @@ test("Dedicated local-graduation and share prompts inspect memories, ~/.copilot/
   });
   assert.ok(updatePrompt.includes("store_memory"));
   assert.ok(updatePrompt.includes("Wrap at 100 chars."));
+
+  // Repository memory with unknown repository must not downgrade to user scope
+  const repoUnknownUpdatePrompt = buildDedicatedMemoryUpdatePrompt({
+    memory: { id: "mem-repo-unknown", scope: "repository", repository: "", subject: "Build", fact: "Run build." },
+  });
+  assert.ok(repoUnknownUpdatePrompt.includes("do not downgrade to `user` scope"));
+  assert.ok(!repoUnknownUpdatePrompt.includes("same scope (`user`)"));
 });
 
 test("Vote-triggered memory proposals record, dismiss, and auto-clear on graduation", () => {
@@ -368,6 +380,18 @@ test("Vote-triggered memory proposals record, dismiss, and auto-clear on graduat
     assert.equal(dismissed.ok, true);
     assert.equal(dismissed.proposal.status, "dismissed");
 
+    // Re-proposing a dismissed memory preserves the dismissed tombstone
+    const reopened = recordMemoryProposal({
+      evoHome,
+      memoryId: "mem-down",
+      kind: "revise",
+      target: "delete",
+      reason: "Another downvote",
+    });
+    assert.equal(reopened.ok, true);
+    assert.equal(reopened.skipped, true);
+    assert.equal(reopened.proposal.status, "dismissed");
+
     // Applying local graduation auto-clears the open graduate proposal
     const applied = applyUserGraduation({
       copilotHome,
@@ -386,6 +410,51 @@ test("Vote-triggered memory proposals record, dismiss, and auto-clear on graduat
       loadMemoryProposals(evoHome).records.some((r) => r.memoryId === gradProp.proposal.memoryId),
       false
     );
+
+    // Scope-less vote_memory resolves unique repository memory without guessing user scope
+    const sessionStateDir = path.join(root, "session-state");
+    const sessDir = path.join(sessionStateDir, "sess-vote-1");
+    fs.mkdirSync(sessDir, { recursive: true });
+    fs.writeFileSync(path.join(sessDir, "workspace.yaml"), "repository: acme/service\n", "utf8");
+    const storeEvent = JSON.stringify({
+      type: "tool.execution_start",
+      timestamp: "2026-12-04T00:00:00Z",
+      data: {
+        toolCallId: "tc-1",
+        toolName: "store_memory",
+        arguments: {
+          scope: "repository",
+          repository: "acme/service",
+          subject: "Migrations",
+          fact: "Run db:migrate before integration tests.",
+        },
+      },
+    });
+    const completeEvent = JSON.stringify({
+      type: "tool.execution_complete",
+      timestamp: "2026-12-04T00:00:01Z",
+      data: { toolCallId: "tc-1", success: true },
+    });
+    fs.writeFileSync(path.join(sessDir, "events.jsonl"), `${storeEvent}\n${completeEvent}\n`, "utf8");
+    clearMemoryObserverCache();
+
+    const resolvedRepoVote = resolveObservedMemoryForVote({
+      sessionStateDir,
+      scope: "",
+      repository: "acme/service",
+      fact: "Run db:migrate before integration tests.",
+    });
+    assert.ok(resolvedRepoVote);
+    assert.equal(resolvedRepoVote.scope, "repository");
+    assert.equal(resolvedRepoVote.repository, "acme/service");
+
+    const unresolvedVote = resolveObservedMemoryForVote({
+      sessionStateDir,
+      scope: "",
+      repository: "",
+      fact: "Nonexistent fact not in any session.",
+    });
+    assert.equal(unresolvedVote, null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

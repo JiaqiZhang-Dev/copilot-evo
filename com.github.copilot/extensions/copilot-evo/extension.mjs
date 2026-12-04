@@ -5,8 +5,8 @@ import { detectRepoSlug, getCopilotHome, getEvoHome, getSessionStateDir } from "
 import {
   createTurnMemoryTracker,
   findObservedMemoryById,
-  makeObservedMemoryId,
   observeCopilotMemories,
+  resolveObservedMemoryForVote,
 } from "./memory-observer.mjs";
 import {
   ARTIFACT_TYPES,
@@ -40,6 +40,7 @@ import {
   buildDedicatedSharePrompt,
   buildDedicatedSharedEditPrompt,
   buildDedicatedUserGraduationPrompt,
+  clearMemoryProposal,
   dismissMemoryProposal,
   loadGraduations,
   loadMemoryProposals,
@@ -314,13 +315,16 @@ const session = await joinSession({
           const direction = String(toolArgs.direction || "").trim().toLowerCase();
           const fact = String(toolArgs.fact || "").trim();
           if ((direction === "upvote" || direction === "downvote") && fact) {
-            const rawScope = String(toolArgs.scope || "").trim().toLowerCase();
-            const scope = rawScope === "repository" || rawScope === "repo" ? "repository" : "user";
-            const repository =
-              scope === "repository"
-                ? String(toolArgs.repository || "").trim() || detectRepoSlug(lastWorkingDirectory) || null
-                : null;
-            const memoryId = makeObservedMemoryId({ scope, repository, fact });
+            const resolved = resolveObservedMemoryForVote({
+              sessionStateDir,
+              copilotHome,
+              scope: toolArgs.scope || "",
+              repository: String(toolArgs.repository || "").trim() || detectRepoSlug(lastWorkingDirectory) || "",
+              fact,
+            });
+            if (!resolved) return captureOut;
+
+            const { memoryId, scope } = resolved;
             const grads = loadGraduations(evoHome).records;
             const alreadyGraduated = grads.some(
               (g) => g.sourceId === memoryId && (g.status === "applied" || g.status === "merged" || g.status === "pending")
@@ -344,8 +348,9 @@ const session = await joinSession({
               };
             }
 
-            // Always evaluate downvotes so a new negative signal can supersede any stale graduation proposal.
-            if (direction === "downvote") {
+            // Evaluate downvotes unless the user already dismissed proposals for this memory, so a new
+            // negative signal can supersede any open graduation proposal without undoing Dismiss.
+            if (direction === "downvote" && existingProposal?.status !== "dismissed") {
               return {
                 additionalContext:
                   `[Copilot Evo] You just downvoted memory \`${memoryId}\`. Do NOT mention this or interrupt the user in chat. ` +
@@ -592,7 +597,10 @@ const session = await joinSession({
             commitMessage: args.commitMessage || "",
             confirm: Boolean(args.confirm),
           });
-          if (res.ok) canvasServer.broadcastUpdate("shared_published");
+          if (res.ok) {
+            if (args.memoryId) clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+            canvasServer.broadcastUpdate("shared_published");
+          }
           return JSON.stringify(res, null, 2);
         }
         if (args.action === "update") {
@@ -605,7 +613,10 @@ const session = await joinSession({
             commitMessage: args.commitMessage || "",
             confirm: Boolean(args.confirm),
           });
-          if (res.ok) canvasServer.broadcastUpdate("shared_updated");
+          if (res.ok) {
+            if (args.memoryId) clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+            canvasServer.broadcastUpdate("shared_updated");
+          }
           return JSON.stringify(res, null, 2);
         }
         if (args.action === "remove") {
