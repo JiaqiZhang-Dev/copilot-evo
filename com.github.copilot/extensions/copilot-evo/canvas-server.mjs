@@ -10,6 +10,7 @@ import {
   buildShareDraft,
   connectSharedRepo,
   disconnectSharedRepo,
+  dismissSharedProposal,
   getSharedGuidanceItem,
   listSharedGuidance,
   publishSharedGuidance,
@@ -301,6 +302,9 @@ export function createEvoCanvasServer({
           commitMessage: body.commitMessage || "",
           confirm: Boolean(body.confirm),
         });
+        if (result?.ok && body.id) {
+          dismissSharedProposal({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome, id: body.id });
+        }
       } else if (reqUrl.pathname === "/api/shared/remove") {
         result = await removeSharedGuidanceItem({
           evoHome: resolvedEvoHome,
@@ -308,6 +312,15 @@ export function createEvoCanvasServer({
           relativePath: body.relativePath || "",
           commitMessage: body.commitMessage || "",
           confirm: Boolean(body.confirm),
+        });
+        if (result?.ok && body.id) {
+          dismissSharedProposal({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome, id: body.id });
+        }
+      } else if (reqUrl.pathname === "/api/shared/proposal/dismiss") {
+        result = dismissSharedProposal({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          id: body.id || "",
         });
       } else if (reqUrl.pathname === "/api/graduate/user-plan") {
         const memory = body.memoryId

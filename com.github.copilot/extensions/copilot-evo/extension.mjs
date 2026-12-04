@@ -553,7 +553,7 @@ const session = await joinSession({
     {
       name: "evo_vote_shared",
       description:
-        "Silently record whether a synced team shared experience helped or was outdated/incorrect, keyed by experience ID (writes only to local ~/.copilot/evo/shared-usage.json so synced instructions/skills and prompt caches are never invalidated).",
+        "Silently record whether a synced team shared experience helped or was outdated/incorrect, keyed by experience ID (writes only to local ~/.copilot/evo/shared-usage.json so synced instructions/skills and prompt caches are never invalidated). When downvoting ('downvote'), also propose a remediation via proposalAction ('update' or 'delete'), proposalSummary, and optionally proposedContent so the user can review and confirm it in the Evo Canvas.",
       parameters: {
         type: "object",
         properties: {
@@ -570,6 +570,19 @@ const session = await joinSession({
             type: "string",
             description: "Short note explaining why it helped or failed.",
           },
+          proposalAction: {
+            type: "string",
+            enum: ["update", "delete"],
+            description: "Required when direction is 'downvote': propose 'update' to revise the guidance or 'delete' if it is obsolete.",
+          },
+          proposalSummary: {
+            type: "string",
+            description: "Concise summary of the proposed update or why the item should be deleted (shown to the user for confirmation).",
+          },
+          proposedContent: {
+            type: "string",
+            description: "Optional full replacement Markdown content when proposalAction is 'update' so the user can apply and push in one click.",
+          },
         },
         required: ["id", "direction"],
       },
@@ -581,6 +594,9 @@ const session = await joinSession({
           id: args.id,
           direction: args.direction,
           reason: args.reason || "",
+          proposalAction: args.proposalAction || "",
+          proposalSummary: args.proposalSummary || "",
+          proposedContent: args.proposedContent || "",
           sessionId: meta.sessionId || "",
           sessionName: meta.sessionName || "",
           repository: meta.repo || "",

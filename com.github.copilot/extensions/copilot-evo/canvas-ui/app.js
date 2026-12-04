@@ -41,7 +41,6 @@
   let activeUserGradMemory = null;
   let activeEditSharedItem = null;
   let activeRemoveSharedItem = null;
-  const sharedDrafts = new Map();
   const sharedEditPrompts = new Map();
   let repoFilterTouched = false;
   let toastTimer = null;
@@ -1294,6 +1293,9 @@
         const conflictPill = item.conflict
           ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
           : "";
+        const proposalPill = item.pendingProposal
+          ? `<span class="status-tag" title="Copilot proposed ${escapeHtml(item.pendingProposal.action === "delete" ? "deleting" : "updating")} this guidance"><span class="status-dot is-warn"></span>${item.pendingProposal.action === "delete" ? "Delete proposed" : "Update proposed"}</span>`
+          : "";
         const score = computeSharedScore(item);
         const up = Number(item.upvotes) || 0;
         const down = Number(item.downvotes) || 0;
@@ -1325,6 +1327,7 @@
                 <div class="mem-row-title-group">
                   ${scopeBadge}
                   <span class="exp-title">${escapeHtml(item.title || item.relativePath)}</span>
+                  ${proposalPill}
                   ${conflictPill}
                 </div>
               </div>
@@ -1359,17 +1362,6 @@
       return;
     }
 
-    const prevEditor = $("shared-inline-content");
-    const restoreFocus =
-      prevEditor &&
-      document.activeElement === prevEditor &&
-      prevEditor.dataset.relativePath === item.relativePath
-        ? {
-            selectionStart: prevEditor.selectionStart,
-            selectionEnd: prevEditor.selectionEnd,
-            scrollTop: prevEditor.scrollTop,
-          }
-        : null;
     const prevPrompt = $("shared-copilot-prompt");
     const restorePromptFocus =
       prevPrompt &&
@@ -1381,10 +1373,8 @@
           }
         : null;
     const savedContent = item.content || "";
-    const initialEditorValue = sharedDrafts.has(item.relativePath)
-      ? sharedDrafts.get(item.relativePath)
-      : savedContent;
     const initialPromptValue = sharedEditPrompts.get(item.relativePath) || "";
+    const proposal = item.pendingProposal || null;
 
     const isRepoScoped = Boolean(item.targetRepo);
     const scopeBadge = isRepoScoped
@@ -1472,27 +1462,45 @@
       <div class="section-label">Managed local path</div>
       <p class="detail-box mono-inline">${escapeHtml(item.localPath || "")}</p>
 
-      <div class="section-label-row">
-        ${!isReadOnly ? `<label for="shared-inline-content" class="section-label">Content</label>` : `<div class="section-label">Content</div>`}
-        ${!isReadOnly ? `<span class="section-hint">Edit directly or ask Copilot below</span>` : ""}
-      </div>
+      ${
+        proposal
+          ? `<div class="proposal-card${proposal.action === "delete" ? " is-delete" : ""}">
+               <div class="proposal-head">
+                 <span class="proposal-badge${proposal.action === "delete" ? " is-delete" : ""}">${ICON_SPARKLE}${proposal.action === "delete" ? "Delete proposed by Copilot" : "Update proposed by Copilot"}</span>
+                 ${proposal.createdAt ? `<span class="proposal-time">${escapeHtml(formatLocalTime(proposal.createdAt))}</span>` : ""}
+               </div>
+               <div class="proposal-summary">${escapeHtml(proposal.summary || proposal.reason || "")}</div>
+               ${proposal.action === "update" && proposal.proposedContent ? `<pre class="proposal-preview">${escapeHtml(proposal.proposedContent)}</pre>` : ""}
+               ${
+                 !isReadOnly
+                   ? `<div class="proposal-actions">
+                        ${
+                          proposal.action === "delete"
+                            ? `<button id="btn-proposal-confirm-delete" class="btn btn-xs btn-danger" type="button">${ICON_TRASH}Confirm delete</button>`
+                            : proposal.proposedContent
+                              ? `<button id="btn-proposal-apply-update" class="btn btn-xs btn-primary" type="button">Apply &amp; push</button>
+                                 <button id="btn-proposal-refine" class="btn btn-xs" type="button">${ICON_SPARKLE}Refine in Copilot</button>`
+                              : `<button id="btn-proposal-refine" class="btn btn-xs btn-primary" type="button">${ICON_SPARKLE}Update in Copilot</button>`
+                        }
+                        <button id="btn-proposal-dismiss" class="btn btn-xs btn-quiet" type="button">Dismiss</button>
+                      </div>`
+                   : ""
+               }
+             </div>`
+          : ""
+      }
+
+      <div class="section-label">Content</div>
       ${
         isReadOnly
           ? `<pre class="code-block">${escapeHtml(savedContent)}</pre>`
           : `<div class="content-card">
-               <textarea id="shared-inline-content" class="content-card-editor" data-relative-path="${escapeHtml(item.relativePath)}" spellcheck="false">${escapeHtml(initialEditorValue)}</textarea>
+               <pre class="content-card-code">${escapeHtml(savedContent)}</pre>
                <div class="content-card-footer">
-                 <div id="shared-copilot-row" class="content-card-copilot${initialEditorValue !== savedContent ? " hidden" : ""}">
+                 <div class="content-card-copilot">
                    <span class="content-card-sparkle" aria-hidden="true">${ICON_SPARKLE}</span>
-                   <input id="shared-copilot-prompt" class="content-card-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Ask Copilot to edit this guidance in a new session…" aria-label="Ask Copilot to edit this guidance" autocomplete="off" />
-                   <button id="btn-shared-edit-copilot" class="content-card-send" type="button" title="Launch a new Copilot session to refine this shared guidance">Send ↵</button>
-                 </div>
-                 <div id="shared-inline-bar" class="content-card-save${initialEditorValue === savedContent ? " hidden" : ""}">
-                   <span class="inline-editor-status">Unsaved changes</span>
-                   <div class="inline-editor-actions">
-                     <button id="btn-shared-inline-discard" class="btn btn-xs" type="button">Discard</button>
-                     <button id="btn-shared-inline-save" class="btn btn-xs btn-primary" type="button">Save &amp; push</button>
-                   </div>
+                   <input id="shared-copilot-prompt" class="content-card-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Suggest an update or hint for Copilot…" aria-label="Suggest an update or hint for Copilot" autocomplete="off" />
+                   <button id="btn-shared-edit-copilot" class="content-card-send" type="button" title="Launch a new Copilot session with your hint">Send ↵</button>
                  </div>
                </div>
              </div>`
@@ -1587,62 +1595,73 @@
     );
     $("btn-shared-remove")?.addEventListener("click", () => openRemoveSharedModal(item));
 
-    const inlineEditor = $("shared-inline-content");
-    const inlineBar = $("shared-inline-bar");
-    const copilotRow = $("shared-copilot-row");
-    if (inlineEditor && inlineBar) {
-      const autoResize = () => {
-        inlineEditor.style.height = "auto";
-        inlineEditor.style.height = `${Math.min(Math.max(inlineEditor.scrollHeight + 4, 160), 520)}px`;
-      };
-      autoResize();
-      const syncDirty = () => {
-        const dirty = inlineEditor.value !== savedContent;
-        if (dirty) {
-          sharedDrafts.set(item.relativePath, inlineEditor.value);
-        } else {
-          sharedDrafts.delete(item.relativePath);
-        }
-        inlineBar.classList.toggle("hidden", !dirty);
-        copilotRow?.classList.toggle("hidden", dirty);
-      };
-      syncDirty();
-      if (restoreFocus) {
-        inlineEditor.focus({ preventScroll: true });
-        inlineEditor.setSelectionRange(restoreFocus.selectionStart, restoreFocus.selectionEnd);
-        inlineEditor.scrollTop = restoreFocus.scrollTop;
-      }
-      inlineEditor.addEventListener("input", () => {
-        autoResize();
-        syncDirty();
-      });
-      $("btn-shared-inline-discard")?.addEventListener("click", () => {
-        sharedDrafts.delete(item.relativePath);
-        inlineEditor.value = savedContent;
-        autoResize();
-        syncDirty();
-      });
-      $("btn-shared-inline-save")?.addEventListener("click", async () => {
-        const saveBtn = $("btn-shared-inline-save");
-        const draftToSave = inlineEditor.value;
-        saveBtn.disabled = true;
-        saveBtn.textContent = "Pushing…";
+    if (proposal) {
+      $("btn-proposal-dismiss")?.addEventListener("click", async () => {
         try {
-          await apiPost("/api/shared/update", {
-            relativePath: item.relativePath,
-            content: draftToSave,
-            commitMessage: `copilot-evo: update ${item.slug || item.relativePath}`,
-            confirm: true,
-          });
-          if (sharedDrafts.get(item.relativePath) === draftToSave) {
-            sharedDrafts.delete(item.relativePath);
-          }
+          await apiPost("/api/shared/proposal/dismiss", { id: item.id || item.relativePath });
           await loadSnapshot();
-          showToast(`Updated and pushed ${item.relativePath}.`);
+          showToast("Proposal dismissed.");
         } catch (err) {
           showToast(err.message, true);
-          saveBtn.disabled = false;
-          saveBtn.textContent = "Save & push";
+        }
+      });
+      $("btn-proposal-confirm-delete")?.addEventListener("click", async () => {
+        const btn = $("btn-proposal-confirm-delete");
+        btn.disabled = true;
+        btn.textContent = "Removing…";
+        try {
+          await apiPost("/api/shared/remove", {
+            id: item.id || item.relativePath,
+            relativePath: item.relativePath,
+            commitMessage: `copilot-evo: remove ${item.slug || item.relativePath} (confirmed Copilot proposal)`,
+            confirm: true,
+          });
+          sharedEditPrompts.delete(item.relativePath);
+          state.selectedId = "";
+          await loadSnapshot();
+          showToast(`Removed ${item.relativePath}.`);
+        } catch (err) {
+          showToast(err.message, true);
+          btn.disabled = false;
+          btn.innerHTML = `${ICON_TRASH}Confirm delete`;
+        }
+      });
+      $("btn-proposal-apply-update")?.addEventListener("click", async () => {
+        const btn = $("btn-proposal-apply-update");
+        btn.disabled = true;
+        btn.textContent = "Pushing…";
+        try {
+          await apiPost("/api/shared/update", {
+            id: item.id || item.relativePath,
+            relativePath: item.relativePath,
+            content: proposal.proposedContent,
+            commitMessage: `copilot-evo: update ${item.slug || item.relativePath} (confirmed Copilot proposal)`,
+            confirm: true,
+          });
+          await loadSnapshot();
+          showToast(`Applied and pushed update to ${item.relativePath}.`);
+        } catch (err) {
+          showToast(err.message, true);
+          btn.disabled = false;
+          btn.textContent = "Apply & push";
+        }
+      });
+      $("btn-proposal-refine")?.addEventListener("click", async () => {
+        const btn = $("btn-proposal-refine");
+        const prevHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = "Launching…";
+        try {
+          const proposalNotes = [
+            `Copilot downvoted this guidance and proposed an update: ${proposal.summary || proposal.reason || ""}`,
+            proposal.proposedContent ? `\nProposed draft:\n${proposal.proposedContent}` : "",
+          ].join("");
+          await launchSharedEdit(item, proposalNotes);
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = prevHtml;
         }
       });
     }
@@ -1716,7 +1735,6 @@
     const nextBranch = snapshot?.shared?.config?.branch || "";
     const nextConnected = Boolean(snapshot?.shared?.connected);
     if (prevRepo !== nextRepo || prevBranch !== nextBranch || prevConnected !== nextConnected) {
-      sharedDrafts.clear();
       sharedEditPrompts.clear();
     }
     if (applyServerViewState && snapshot.viewState) {
@@ -2063,11 +2081,11 @@
     btn.textContent = "Removing…";
     try {
       await apiPost("/api/shared/remove", {
+        id: activeRemoveSharedItem.id || activeRemoveSharedItem.relativePath,
         relativePath: activeRemoveSharedItem.relativePath,
         commitMessage: $("remove-shared-commit").value.trim(),
         confirm: true,
       });
-      sharedDrafts.delete(activeRemoveSharedItem.relativePath);
       sharedEditPrompts.delete(activeRemoveSharedItem.relativePath);
       closeModal("modal-remove-shared");
       state.selectedId = "";

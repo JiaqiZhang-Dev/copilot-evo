@@ -61,6 +61,9 @@ export function recordSharedVote({
   id,
   direction,
   reason = "",
+  proposalAction = "",
+  proposalSummary = "",
+  proposedContent = "",
   sessionId = "",
   sessionName = "",
   repository = "",
@@ -79,18 +82,37 @@ export function recordSharedVote({
     downvotes: 0,
     lastUsedAt: "",
     recentActivity: [],
+    pendingProposal: null,
   };
   const now = new Date().toISOString();
+  const cleanReason = String(reason || "").trim().slice(0, 280);
+  let pendingProposal = prev.pendingProposal || null;
+  if (dir === "downvote") {
+    const normAction = String(proposalAction || "").trim().toLowerCase() === "delete" ? "delete" : "update";
+    const cleanSummary = String(proposalSummary || cleanReason || "Flagged as outdated or inaccurate.").trim().slice(0, 500);
+    const cleanProposed = normAction === "update" ? String(proposedContent || "").trim() : "";
+    pendingProposal = {
+      action: normAction,
+      summary: cleanSummary,
+      proposedContent: cleanProposed,
+      reason: cleanReason,
+      createdAt: now,
+      sessionId: String(sessionId || ""),
+      sessionName: String(sessionName || ""),
+      repository: String(repository || ""),
+    };
+  }
   const nextEntry = {
     recalls: Number(prev.recalls) || 0,
     upvotes: (Number(prev.upvotes) || 0) + (dir === "upvote" ? 1 : 0),
     downvotes: (Number(prev.downvotes) || 0) + (dir === "downvote" ? 1 : 0),
     lastUsedAt: now,
+    pendingProposal,
     recentActivity: [
       {
         type: dir === "upvote" ? "voted" : "downvoted",
         ts: now,
-        reason: String(reason || "").trim().slice(0, 280),
+        reason: cleanReason,
         sessionId: String(sessionId || ""),
         sessionName: String(sessionName || ""),
         repository: String(repository || ""),
@@ -100,7 +122,19 @@ export function recordSharedVote({
   };
   usage.byId[expId] = nextEntry;
   saveSharedUsage(resolvedEvoHome, usage);
-  return { ok: true, id: expId, direction: dir, usage: nextEntry };
+  return { ok: true, id: expId, direction: dir, usage: nextEntry, pendingProposal };
+}
+
+export function dismissSharedProposal({ evoHome, copilotHome, id } = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const expId = String(id || "").trim();
+  if (!expId) return { ok: false, error: "Experience id is required." };
+  const usage = readSharedUsage(resolvedEvoHome);
+  if (usage.byId[expId]?.pendingProposal) {
+    usage.byId[expId].pendingProposal = null;
+    saveSharedUsage(resolvedEvoHome, usage);
+  }
+  return { ok: true, id: expId };
 }
 
 export function recordSharedSkillRecall({
@@ -136,6 +170,7 @@ export function recordSharedSkillRecall({
       upvotes: Number(prev.upvotes) || 0,
       downvotes: Number(prev.downvotes) || 0,
       lastUsedAt: now,
+      pendingProposal: prev.pendingProposal || null,
       recentActivity: [
         {
           type: "recalled",
@@ -673,6 +708,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       upvotes: Number(u.upvotes) || 0,
       downvotes: Number(u.downvotes) || 0,
       lastUsedAt: u.lastUsedAt || "",
+      pendingProposal: u.pendingProposal || null,
       recentActivity: Array.isArray(u.recentActivity) ? u.recentActivity : [],
     });
   }
@@ -740,6 +776,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       upvotes: Number(u.upvotes) || 0,
       downvotes: Number(u.downvotes) || 0,
       lastUsedAt: u.lastUsedAt || "",
+      pendingProposal: u.pendingProposal || null,
       recentActivity: Array.isArray(u.recentActivity) ? u.recentActivity : [],
     });
   }
