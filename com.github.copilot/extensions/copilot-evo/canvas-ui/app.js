@@ -1440,7 +1440,7 @@
          <p class="empty-note">${recalls || up || down ? `Historical totals: ${recalls} recalls, ${up} voted, ${down} downvoted. New local recalls and silent votes will appear here.` : "No recall or vote events recorded yet."}</p>`;
 
     pane.innerHTML = `
-      <div class="detail-top${!isReadOnly ? " has-action-bar" : ""}">
+      <div class="detail-top${isRepoScoped ? " has-action-bar" : ""}">
         <div class="detail-title-row">
           ${renderScoreRing(score.total, score.tooltip)}
           <div class="detail-head-main">
@@ -1453,18 +1453,17 @@
           </div>
         </div>
         <div class="detail-top-actions">
-          ${isRepoScoped ? `<button id="btn-shared-grad-repo" class="btn btn-xs" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate</button>` : ""}
           ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost btn-xs" type="button" title="Remove from shared repository">${ICON_TRASH}Remove</button>` : ""}
           <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
         </div>
       </div>
 
       ${
-        !isReadOnly
+        isRepoScoped
           ? `<div class="detail-action-bar">
-               <div class="inline-copilot-bar">
-                 <input id="shared-copilot-prompt" class="inline-copilot-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Ask Copilot to edit this guidance…" aria-label="Ask Copilot to edit this guidance" autocomplete="off" />
-                 <button id="btn-shared-edit-copilot" class="btn btn-primary" type="button" title="Launch a new Copilot session to refine this shared guidance">${ICON_SPARKLE}Edit in Copilot</button>
+               <div class="detail-action-group">
+                 <button id="btn-shared-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate to repo</button>
+                 <span class="action-bar-hint">Open a PR in <code>${escapeHtml(item.targetRepo)}</code></span>
                </div>
              </div>`
           : ""
@@ -1475,18 +1474,25 @@
 
       <div class="section-label-row">
         ${!isReadOnly ? `<label for="shared-inline-content" class="section-label">Content</label>` : `<div class="section-label">Content</div>`}
-        ${!isReadOnly ? `<span class="section-hint">Edit directly below</span>` : ""}
+        ${!isReadOnly ? `<span class="section-hint">Edit directly or ask Copilot below</span>` : ""}
       </div>
       ${
         isReadOnly
           ? `<pre class="code-block">${escapeHtml(savedContent)}</pre>`
-          : `<div class="inline-editor-wrap">
-               <textarea id="shared-inline-content" class="inline-content-editor" data-relative-path="${escapeHtml(item.relativePath)}" spellcheck="false">${escapeHtml(initialEditorValue)}</textarea>
-               <div id="shared-inline-bar" class="inline-editor-bar${initialEditorValue === savedContent ? " hidden" : ""}">
-                 <span class="inline-editor-status">Unsaved changes</span>
-                 <div class="inline-editor-actions">
-                   <button id="btn-shared-inline-discard" class="btn btn-xs" type="button">Discard</button>
-                   <button id="btn-shared-inline-save" class="btn btn-xs btn-primary" type="button">Save &amp; push</button>
+          : `<div class="content-card">
+               <textarea id="shared-inline-content" class="content-card-editor" data-relative-path="${escapeHtml(item.relativePath)}" spellcheck="false">${escapeHtml(initialEditorValue)}</textarea>
+               <div class="content-card-footer">
+                 <div id="shared-copilot-row" class="content-card-copilot${initialEditorValue !== savedContent ? " hidden" : ""}">
+                   <span class="content-card-sparkle" aria-hidden="true">${ICON_SPARKLE}</span>
+                   <input id="shared-copilot-prompt" class="content-card-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Ask Copilot to edit this guidance in a new session…" aria-label="Ask Copilot to edit this guidance" autocomplete="off" />
+                   <button id="btn-shared-edit-copilot" class="content-card-send" type="button" title="Launch a new Copilot session to refine this shared guidance">Send ↵</button>
+                 </div>
+                 <div id="shared-inline-bar" class="content-card-save${initialEditorValue === savedContent ? " hidden" : ""}">
+                   <span class="inline-editor-status">Unsaved changes</span>
+                   <div class="inline-editor-actions">
+                     <button id="btn-shared-inline-discard" class="btn btn-xs" type="button">Discard</button>
+                     <button id="btn-shared-inline-save" class="btn btn-xs btn-primary" type="button">Save &amp; push</button>
+                   </div>
                  </div>
                </div>
              </div>`
@@ -1583,6 +1589,7 @@
 
     const inlineEditor = $("shared-inline-content");
     const inlineBar = $("shared-inline-bar");
+    const copilotRow = $("shared-copilot-row");
     if (inlineEditor && inlineBar) {
       const autoResize = () => {
         inlineEditor.style.height = "auto";
@@ -1597,6 +1604,7 @@
           sharedDrafts.delete(item.relativePath);
         }
         inlineBar.classList.toggle("hidden", !dirty);
+        copilotRow?.classList.toggle("hidden", dirty);
       };
       syncDirty();
       if (restoreFocus) {
