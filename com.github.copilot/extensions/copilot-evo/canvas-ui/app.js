@@ -414,7 +414,7 @@
       if (state.sharedKind === "skill" && item.kind !== "skill") return false;
       if (state.artifactType !== "all" && item.artifactType !== state.artifactType) return false;
       if (!q) return true;
-      const hay = `${item.id || ""} ${item.title} ${item.slug || ""} ${item.relativePath} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.content}`.toLowerCase();
+      const hay = `${item.id || ""} ${item.title} ${item.author || ""} ${item.slug || ""} ${item.relativePath} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.content}`.toLowerCase();
       return hay.includes(q);
     });
     return filtered.sort((a, b) => {
@@ -1258,8 +1258,10 @@
         });
         const recalls = Number(item.recallCount) || 0;
         const updatedLabel = item.updatedAt ? formatTimePhrase("Updated", item.updatedAt) : "";
+        const authorLabel = item.author ? `by ${item.author}` : "";
         const footParts = [
           `<span class="exp-origin">${escapeHtml(originLabel)}</span>`,
+          authorLabel ? `<span class="exp-time" title="Contributed by ${escapeHtml(item.author)}">${escapeHtml(authorLabel)}</span>` : "",
           updatedLabel ? `<span class="exp-time" title="Updated at ${escapeHtml(formatLocalTime(item.updatedAt))}">${escapeHtml(updatedLabel)}</span>` : "",
           recalls > 0 ? `<span class="exp-time" title="Recalled ${recalls} time${recalls === 1 ? "" : "s"}">${recalls} ${recalls === 1 ? "recall" : "recalls"}</span>` : "",
         ].filter(Boolean);
@@ -1331,6 +1333,7 @@
       down ? `<span>${down} downvoted</span>` : "",
       recalls ? `<span>${recalls} ${recalls === 1 ? "recall" : "recalls"}</span>` : "",
       `<span>${escapeHtml(originLabel)}</span>`,
+      item.author ? `<span>by ${escapeHtml(item.author)}</span>` : "",
       lastUsedRel ? `<span>Last used ${escapeHtml(lastUsedRel)}</span>` : "",
       item.updatedAt ? `<span>${escapeHtml(formatTimePhrase("Updated", item.updatedAt))}</span>` : "",
     ].filter(Boolean);

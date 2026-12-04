@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import {
   getCopilotHome,
   getEvoHome,
@@ -787,9 +788,36 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
   const usageItems = usage.byId || {};
   const items = [];
 
-  // 1. Instructions (v2 native Markdown)
+  // Resolve last git commit author per file once when native v2 files exist
   const instrRoot = path.join(config.repoPath, "instructions");
-  for (const rel of listInstructionRelPaths(instrRoot)) {
+  const srcSkillsRoot = path.join(config.repoPath, "skills");
+  const nativeInstrPaths = listInstructionRelPaths(instrRoot);
+  const nativeSkillDirs = listSkillDirNames(srcSkillsRoot);
+  const gitAuthorByRel = new Map();
+  if (nativeInstrPaths.length > 0 || nativeSkillDirs.length > 0) {
+    try {
+      const logOut = execFileSync(
+        "git",
+        ["-C", config.repoPath, "log", "--format=__AUTHOR__%an", "--name-only", "--", "instructions", "skills"],
+        { encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }
+      );
+      let currentAuthor = "";
+      for (const rawLine of logOut.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (line.startsWith("__AUTHOR__")) {
+          currentAuthor = line.slice("__AUTHOR__".length).trim();
+        } else if (currentAuthor && !gitAuthorByRel.has(line)) {
+          gitAuthorByRel.set(line, currentAuthor);
+        }
+      }
+    } catch {
+      // Ignore git log failures (e.g. non-git temp dir)
+    }
+  }
+
+  // 1. Instructions (v2 native Markdown)
+  for (const rel of nativeInstrPaths) {
     const fullPath = safeResolveInside(instrRoot, rel);
     if (!fullPath) continue;
     let content = "";
@@ -817,6 +845,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       description: frontmatter.description || "",
       applyTo: applyTo || "**",
       targetRepo: "",
+      author: String(frontmatter.author || frontmatter.contributor || gitAuthorByRel.get(relativePath) || "").trim(),
       relativePath,
       localPath,
       synced: fs.existsSync(localPath),
@@ -834,8 +863,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
   }
 
   // 2. Skills (v2 native Markdown)
-  const srcSkillsRoot = path.join(config.repoPath, "skills");
-  for (const dirName of listSkillDirNames(srcSkillsRoot)) {
+  for (const dirName of nativeSkillDirs) {
     const skillDir = safeResolveInside(srcSkillsRoot, dirName);
     if (!skillDir) continue;
     const skillFile = path.join(skillDir, "SKILL.md");
@@ -884,6 +912,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       description: frontmatter.description || "",
       applyTo: "",
       targetRepo,
+      author: String(frontmatter.author || frontmatter.contributor || gitAuthorByRel.get(relativePath) || "").trim(),
       relativePath,
       localPath: path.join(localDir, "SKILL.md"),
       synced: !conflict && fs.existsSync(path.join(localDir, "SKILL.md")),
