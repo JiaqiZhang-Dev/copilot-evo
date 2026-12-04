@@ -1263,7 +1263,6 @@
           `<span class="exp-origin">${escapeHtml(originLabel)}</span>`,
           authorLabel ? `<span class="exp-time" title="Contributed by ${escapeHtml(item.author)}">${escapeHtml(authorLabel)}</span>` : "",
           updatedLabel ? `<span class="exp-time" title="Updated at ${escapeHtml(formatLocalTime(item.updatedAt))}">${escapeHtml(updatedLabel)}</span>` : "",
-          recalls > 0 ? `<span class="exp-time" title="Recalled ${recalls} time${recalls === 1 ? "" : "s"}">${recalls} ${recalls === 1 ? "recall" : "recalls"}</span>` : "",
         ].filter(Boolean);
         const footHtml = footParts.length
           ? `<div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>`
@@ -1272,9 +1271,13 @@
           idx === 0
             ? `<span class="exp-rank is-top" title="Rank #1">${trophySvg}</span>`
             : `<span class="exp-rank" title="Rank #${idx + 1}">${idx + 1}</span>`;
+        const recallCell =
+          recalls > 0
+            ? `<span class="exp-recalls" title="Recalled ${recalls} time${recalls === 1 ? "" : "s"}">${recalls}</span>`
+            : `<span class="exp-recalls seen-label" title="No recalls yet">—</span>`;
 
         return `
-          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
+          <div class="mem-row is-shared${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
             ${rankCell}
             <div class="mem-row-body">
               <div class="mem-row-top">
@@ -1289,6 +1292,7 @@
             </div>
             <div class="mem-row-metrics">
               <span class="exp-score" title="${escapeHtml(score.tooltip)}">${escapeHtml(score.text)}</span>
+              ${recallCell}
               ${voteHtml || `<span class="seen-label" title="No votes yet">—</span>`}
             </div>
           </div>
@@ -1297,10 +1301,11 @@
       .join("");
 
     const headHtml = `
-      <div class="list-head list-head-memories" aria-hidden="true">
+      <div class="list-head list-head-shared" aria-hidden="true">
         <span class="list-head-rank">#</span>
         <span class="list-head-main">Shared guidance</span>
         <span class="list-head-num">Score</span>
+        <span class="list-head-num">Recalls</span>
         <span class="list-head-votes">Voted / Downvoted</span>
       </div>
     `;
