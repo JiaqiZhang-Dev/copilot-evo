@@ -31,6 +31,7 @@
     sort: "score", // votes | graduation | newest | subject
     sharedScope: "all", // all | cross-repo | repo
     sharedRepo: "all",
+    sharedSignal: "all", // all | recalled | voted | downvoted
     sharedSort: "score", // score | recalls | votes | newest
     eventKind: "all",
     search: "",
@@ -419,14 +420,24 @@
     return sorted;
   }
 
-  function getFilteredShared() {
+  function getScopedSharedBase() {
     const list = snapshot?.shared?.items || [];
-    const q = state.search.trim().toLowerCase();
-    const filtered = list.filter((item) => {
+    return list.filter((item) => {
       const isRepo = Boolean(item.targetRepo);
       if (state.sharedScope === "cross-repo" && isRepo) return false;
       if (state.sharedScope === "repo" && !isRepo) return false;
       if (state.sharedRepo !== "all" && (item.targetRepo || "") !== state.sharedRepo) return false;
+      return true;
+    });
+  }
+
+  function getFilteredShared() {
+    const list = getScopedSharedBase();
+    const q = state.search.trim().toLowerCase();
+    const filtered = list.filter((item) => {
+      if (state.sharedSignal === "recalled" && (Number(item.recallCount) || 0) <= 0) return false;
+      if (state.sharedSignal === "voted" && (Number(item.upvotes) || 0) <= 0 && (Number(item.downvotes) || 0) <= 0) return false;
+      if (state.sharedSignal === "downvoted" && (Number(item.downvotes) || 0) <= 0) return false;
       if (!q) return true;
       const hay = `${item.id || ""} ${item.title} ${item.author || ""} ${item.slug || ""} ${item.relativePath} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.content}`.toLowerCase();
       return hay.includes(q);
@@ -461,6 +472,7 @@
   }
 
   function renderSharedSubbar() {
+    const left = $("shared-subbar-left");
     const repoSelect = $("shared-repo-filter");
     const allShared = snapshot?.shared?.items || [];
     const repoCounts = new Map();
@@ -478,6 +490,32 @@
     repoSelect.classList.toggle("is-filtered", state.sharedRepo !== "all");
     repoSelect.classList.toggle("hidden", repoEntries.length === 0 || state.sharedScope === "cross-repo");
     $("shared-sort").value = state.sharedSort;
+
+    const base = getScopedSharedBase();
+    const recalledCount = base.filter((i) => (Number(i.recallCount) || 0) > 0).length;
+    const votedCount = base.filter((i) => (Number(i.upvotes) || 0) > 0 || (Number(i.downvotes) || 0) > 0).length;
+    const downvotedCount = base.filter((i) => (Number(i.downvotes) || 0) > 0).length;
+
+    if (state.sharedSignal === "downvoted" && downvotedCount === 0) state.sharedSignal = "all";
+
+    const chips = [
+      `<button class="chip${state.sharedSignal === "all" ? " active" : ""}" type="button" data-shared-signal="all">All</button>`,
+      `<button class="chip${state.sharedSignal === "recalled" ? " active" : ""}" type="button" data-shared-signal="recalled" title="Show shared items recalled by Copilot locally">Recalled <span class="chip-count">${recalledCount}</span></button>`,
+      `<button class="chip${state.sharedSignal === "voted" ? " active" : ""}" type="button" data-shared-signal="voted" title="Show shared items with local votes">Voted <span class="chip-count">${votedCount}</span></button>`,
+    ];
+    if (downvotedCount > 0 || state.sharedSignal === "downvoted") {
+      chips.push(
+        `<button class="chip${state.sharedSignal === "downvoted" ? " active" : ""}" type="button" data-shared-signal="downvoted" title="Show shared items downvoted locally">Downvoted <span class="chip-count">${downvotedCount}</span></button>`
+      );
+    }
+    left.innerHTML = chips.join("");
+    left.querySelectorAll("[data-shared-signal]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.sharedSignal = btn.dataset.sharedSignal;
+        state.selectedId = "";
+        render();
+      });
+    });
   }
 
   function getGraduationsForMemory(memoryId) {
