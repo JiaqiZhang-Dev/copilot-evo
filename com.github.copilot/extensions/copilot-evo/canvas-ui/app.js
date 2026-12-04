@@ -354,6 +354,7 @@
     return (snapshot?.proposals || []).find((p) => p.memoryId === memoryId && p.status === "open") || null;
   }
 
+  // Ready to graduate is driven by open AI proposals recorded on vote_memory upvotes.
   function isGraduationProposal(memory) {
     if (isMemoryGraduatedOrPending(memory)) return false;
     const p = getOpenProposalForMemory(memory.id);

@@ -328,6 +328,7 @@ const session = await joinSession({
             const proposals = loadMemoryProposals(evoHome).records;
             const existingProposal = proposals.find((p) => p.memoryId === memoryId);
 
+            // Skip nudging on upvote if already graduated/pending or if any proposal (open or dismissed) exists.
             if (direction === "upvote" && !alreadyGraduated && !existingProposal) {
               const allowedTargets =
                 scope === "repository"
@@ -343,6 +344,7 @@ const session = await joinSession({
               };
             }
 
+            // Always evaluate downvotes so a new negative signal can supersede any stale graduation proposal.
             if (direction === "downvote") {
               return {
                 additionalContext:

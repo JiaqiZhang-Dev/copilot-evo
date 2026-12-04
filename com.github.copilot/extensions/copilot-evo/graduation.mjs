@@ -110,6 +110,7 @@ export function recordMemoryProposal({
     };
   }
 
+  // Fall back to the observer's canonical hash when vote_memory callers only pass scope + fact.
   let resolvedId = String(memoryId || "").trim();
   if (!resolvedId && fact) {
     const normalizedScope = String(scope || "").trim().toLowerCase() === "repository" ? "repository" : "user";
@@ -154,6 +155,7 @@ export function dismissMemoryProposal({ evoHome, copilotHome, memoryId = "" } = 
   const idx = state.records.findIndex((r) => r.memoryId === id);
   if (idx < 0) return { ok: false, error: `Proposal not found for memory: ${id}` };
 
+  // Keep a dismissed tombstone instead of deleting so future upvotes do not re-propose this memory.
   const updated = {
     ...state.records[idx],
     status: "dismissed",
