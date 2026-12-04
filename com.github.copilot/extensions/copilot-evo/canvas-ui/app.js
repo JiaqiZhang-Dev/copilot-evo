@@ -1428,7 +1428,7 @@
 
       <div class="detail-action-bar">
         <div class="detail-action-group">
-          ${!isReadOnly ? `<button id="btn-shared-edit" class="btn btn-primary" type="button">Edit</button>` : ""}
+          ${!isReadOnly ? `<button id="btn-shared-edit-copilot" class="btn btn-primary" type="button" title="Launch a new Copilot session to refine this shared guidance">${ICON_SPARKLE}Edit in Copilot</button>` : ""}
           <button id="btn-shared-grad-repo" class="btn ${isReadOnly ? "btn-primary" : ""}" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate</button>
         </div>
         ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost" type="button">${ICON_TRASH}Remove</button>` : ""}
@@ -1437,8 +1437,24 @@
       <div class="section-label">Managed local path</div>
       <p class="detail-box mono-inline">${escapeHtml(item.localPath || "")}</p>
 
-      <div class="section-label">Content</div>
-      <pre class="code-block">${escapeHtml(item.content || "")}</pre>
+      <div class="section-label-row">
+        <div class="section-label">Content</div>
+        ${!isReadOnly ? `<span class="section-hint">Edit directly below</span>` : ""}
+      </div>
+      ${
+        isReadOnly
+          ? `<pre class="code-block">${escapeHtml(item.content || "")}</pre>`
+          : `<div class="inline-editor-wrap">
+               <textarea id="shared-inline-content" class="inline-content-editor" spellcheck="false">${escapeHtml(item.content || "")}</textarea>
+               <div id="shared-inline-bar" class="inline-editor-bar hidden">
+                 <span class="inline-editor-status">Unsaved changes</span>
+                 <div class="inline-editor-actions">
+                   <button id="btn-shared-inline-discard" class="btn btn-xs" type="button">Discard</button>
+                   <button id="btn-shared-inline-save" class="btn btn-xs btn-primary" type="button">Save &amp; push</button>
+                 </div>
+               </div>
+             </div>`
+      }
 
       ${activitySectionHtml}
 
@@ -1488,11 +1504,57 @@
       state.selectedId = "";
       render();
     });
-    $("btn-shared-edit")?.addEventListener("click", () => openEditSharedModal(item));
+    $("btn-shared-edit-copilot")?.addEventListener("click", () =>
+      openCopilotLaunchModal({ mode: "edit-shared", item })
+    );
     $("btn-shared-grad-repo")?.addEventListener("click", () =>
       openCopilotLaunchModal({ mode: "grad-repo", sourceType: "shared", item })
     );
     $("btn-shared-remove")?.addEventListener("click", () => openRemoveSharedModal(item));
+
+    const inlineEditor = $("shared-inline-content");
+    const inlineBar = $("shared-inline-bar");
+    if (inlineEditor && inlineBar) {
+      const originalContent = item.content || "";
+      const autoResize = () => {
+        inlineEditor.style.height = "auto";
+        inlineEditor.style.height = `${Math.min(Math.max(inlineEditor.scrollHeight + 4, 160), 520)}px`;
+      };
+      autoResize();
+      const syncDirty = () => {
+        const dirty = inlineEditor.value !== originalContent;
+        inlineBar.classList.toggle("hidden", !dirty);
+      };
+      inlineEditor.addEventListener("input", () => {
+        autoResize();
+        syncDirty();
+      });
+      $("btn-shared-inline-discard")?.addEventListener("click", () => {
+        inlineEditor.value = originalContent;
+        autoResize();
+        syncDirty();
+      });
+      $("btn-shared-inline-save")?.addEventListener("click", async () => {
+        const saveBtn = $("btn-shared-inline-save");
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Pushing…";
+        try {
+          await apiPost("/api/shared/update", {
+            relativePath: item.relativePath,
+            content: inlineEditor.value,
+            commitMessage: `copilot-evo: update ${item.slug || item.relativePath}`,
+            confirm: true,
+          });
+          await loadSnapshot();
+          showToast(`Updated and pushed ${item.relativePath}.`);
+        } catch (err) {
+          showToast(err.message, true);
+          saveBtn.disabled = false;
+          saveBtn.textContent = "Save & push";
+        }
+      });
+    }
+
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
       btn.addEventListener("click", () => refreshPrStatus(btn.dataset.refreshPr));
     });
@@ -1962,6 +2024,14 @@
       ctxEl.innerHTML = `<strong>${escapeHtml(config.memory.subject)}</strong> · Team repo: <code>${escapeHtml(repoLabel)}</code>`;
       notesEl.placeholder = 'e.g. "Apply only to TypeScript repos", "Merge into our PR review skill", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Share with team`;
+    } else if (config.mode === "edit-shared") {
+      const repoLabel = snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
+      titleEl.textContent = "Edit in new Copilot session";
+      descEl.textContent =
+        "Copilot will start a new session to refine this shared guidance, show a diff preview, and confirm before committing and pushing.";
+      ctxEl.innerHTML = `<strong>${escapeHtml(config.item.title || config.item.relativePath)}</strong> · <code>${escapeHtml(config.item.relativePath)}</code> (${escapeHtml(repoLabel)})`;
+      notesEl.placeholder = 'e.g. "Tighten the rules for TypeScript", "Add a concrete example", or leave blank…';
+      submitBtn.innerHTML = `${SPARKLE_SVG}Edit in Copilot`;
     } else if (config.mode === "grad-user") {
       titleEl.textContent = "Graduate to instructions / skills";
       descEl.textContent =
@@ -1994,6 +2064,8 @@
     try {
       if (pendingCopilotLaunch.mode === "share") {
         await launchShareWithTeam(pendingCopilotLaunch.memory, userNotes);
+      } else if (pendingCopilotLaunch.mode === "edit-shared") {
+        await launchSharedEdit(pendingCopilotLaunch.item, userNotes);
       } else if (pendingCopilotLaunch.mode === "grad-user") {
         await launchUserGraduation(pendingCopilotLaunch.memory, userNotes);
       } else {
@@ -2015,6 +2087,14 @@
       userNotes,
     });
     showToast("Requested dedicated Copilot session to share with your team.");
+  }
+
+  async function launchSharedEdit(item, userNotes = "") {
+    await apiPost("/api/shared/edit-launch", {
+      relativePath: item.relativePath,
+      userNotes,
+    });
+    showToast("Requested dedicated Copilot session to edit shared guidance.");
   }
 
   async function launchUserGraduation(memory, userNotes = "") {

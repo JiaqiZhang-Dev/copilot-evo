@@ -86,6 +86,7 @@ export function createEvoCanvasServer({
   onUserGraduateRequest = null,
   onRepoGraduateRequest = null,
   onShareLaunchRequest = null,
+  onSharedEditLaunchRequest = null,
   onMineRequest = null,
   idleCloseDelayMs = 15_000,
 } = {}) {
@@ -405,6 +406,32 @@ export function createEvoCanvasServer({
             } else {
               await onShareLaunchRequest({
                 memory,
+                sharedRepoUrl: sharedConfig.repo,
+                sharedBranch: sharedConfig.branch || "",
+                userNotes: String(body.userNotes || "").trim(),
+              });
+              result = { ok: true, launched: true };
+            }
+          }
+        }
+      } else if (reqUrl.pathname === "/api/shared/edit-launch") {
+        if (typeof onSharedEditLaunchRequest !== "function") {
+          result = { ok: false, error: "Copilot session bridge is unavailable." };
+        } else {
+          const sharedConfig = readSharedConfig(resolvedEvoHome);
+          if (!sharedConfig?.repo) {
+            result = { ok: false, error: "Connect a private shared guidance repository first." };
+          } else {
+            const item = getSharedGuidanceItem({
+              evoHome: resolvedEvoHome,
+              copilotHome: resolvedCopilotHome,
+              relativePath: String(body.relativePath || ""),
+            });
+            if (!item) {
+              result = { ok: false, error: "Shared guidance item not found." };
+            } else {
+              await onSharedEditLaunchRequest({
+                item,
                 sharedRepoUrl: sharedConfig.repo,
                 sharedBranch: sharedConfig.branch || "",
                 userNotes: String(body.userNotes || "").trim(),

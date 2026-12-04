@@ -756,6 +756,10 @@ code {
   grid-template-columns: 24px minmax(0, 1fr) 48px 136px;
 }
 
+.list-head-shared .list-head-votes {
+  text-align: center;
+}
+
 .list-head-rank {
   text-align: center;
 }
@@ -783,6 +787,17 @@ code {
 
 .mem-row.is-shared {
   grid-template-columns: 24px minmax(0, 1fr) 48px 136px;
+}
+
+.mem-row.is-shared .vote-metric,
+.mem-row.is-shared .seen-label {
+  justify-self: center;
+  text-align: center;
+}
+
+.mem-row .seen-label {
+  justify-self: end;
+  text-align: right;
 }
 
 .vm-recalls {
@@ -1525,6 +1540,79 @@ code {
   white-space: pre-wrap;
   word-break: break-word;
   overflow-x: auto;
+}
+
+.section-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  margin-bottom: 6px;
+}
+
+.section-label-row .section-label {
+  margin: 0;
+}
+
+.section-hint {
+  font-size: 11px;
+  color: var(--muted-soft);
+}
+
+.inline-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inline-content-editor {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  resize: vertical;
+  min-height: 160px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inline-content-editor:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.inline-editor-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt, var(--bg));
+}
+
+.inline-editor-bar.hidden {
+  display: none;
+}
+
+.inline-editor-status {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.inline-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .timeline {
