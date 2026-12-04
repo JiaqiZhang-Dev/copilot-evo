@@ -917,7 +917,7 @@
           ${
             isRepo
               ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into a .github/ instruction or skill PR">${ICON_SPARKLE}Graduate to repo</button>`
-              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into ~/.copilot/ instructions or skills">${ICON_SPARKLE}Graduate</button>`
+              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into ~/.copilot/ instructions or skills">${ICON_SPARKLE}Graduate to local</button>`
           }
           <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Launch a dedicated Copilot session to refine and share this with your team" : "Connect a private shared repo first to share with your team"}"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Share with team</button>
         </div>
