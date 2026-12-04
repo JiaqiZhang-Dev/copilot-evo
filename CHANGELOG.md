@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.21.1] - 2026-12-04
+
+### Changed
+- **Proactive `vote_memory` guidance at session start**: Added a concise `vote_memory` reminder to `SESSION_START_MEMORY_GUIDANCE` so Copilot actively upvotes verified/helpful recalled memories and downvotes outdated or incorrect ones without waiting to be asked.
+
 ## [0.21.0] - 2026-12-04
 
 ### Added
