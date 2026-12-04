@@ -1293,10 +1293,8 @@
           ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
           : "";
         const score = computeSharedScore(item);
-        const voteHtml = renderVoteBadge({
-          observedUpvotes: Number(item.upvotes) || 0,
-          observedDownvotes: Number(item.downvotes) || 0,
-        });
+        const up = Number(item.upvotes) || 0;
+        const down = Number(item.downvotes) || 0;
         const recalls = Number(item.recallCount) || 0;
         const updatedLabel = item.updatedAt ? formatTimePhrase("Updated", item.updatedAt) : "";
         const authorLabel = item.author ? `by ${item.author}` : "";
