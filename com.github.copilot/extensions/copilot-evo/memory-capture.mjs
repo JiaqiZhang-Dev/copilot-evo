@@ -19,6 +19,7 @@ export const SESSION_START_MEMORY_GUIDANCE = [
   "- Use `scope: \"user\"` strictly for cross-repository preferences (style, workflow, communication).",
   "- Use `scope: \"repository\"` for repository-specific build/test commands, architecture conventions, or debugging workarounds.",
   "- Skip one-off task details, temporary states, and secrets.",
+  "- Proactively call `vote_memory` (`upvote` when a recalled memory genuinely helped or was verified, `downvote` when outdated or wrong) as soon as you apply or verify it.",
 ].join("\n");
 
 export const CORRECTION_NUDGE_CONTEXT =
