@@ -589,7 +589,7 @@
     $("shared-count-inst").textContent = String(sharedItems.filter((i) => i.kind === "instruction").length);
     $("shared-count-skill").textContent = String(sharedItems.filter((i) => i.kind === "skill").length);
 
-    $("shared-repo-label").textContent = shared.connected ? "Shared repo" : "Connect repo";
+    $("shared-repo-label").textContent = shared.connected ? "Sync" : "Connect";
     $("shared-repo-caret")?.classList.toggle("hidden", !shared.connected);
 
     // Capture mode & unmined sessions indicator.
