@@ -41,6 +41,7 @@
   let activeUserGradMemory = null;
   let activeEditSharedItem = null;
   let activeRemoveSharedItem = null;
+  const sharedDrafts = new Map();
   let repoFilterTouched = false;
   let toastTimer = null;
 
@@ -1357,6 +1358,22 @@
       return;
     }
 
+    const prevEditor = $("shared-inline-content");
+    const restoreFocus =
+      prevEditor &&
+      document.activeElement === prevEditor &&
+      prevEditor.dataset.relativePath === item.relativePath
+        ? {
+            selectionStart: prevEditor.selectionStart,
+            selectionEnd: prevEditor.selectionEnd,
+            scrollTop: prevEditor.scrollTop,
+          }
+        : null;
+    const savedContent = item.content || "";
+    const initialEditorValue = sharedDrafts.has(item.relativePath)
+      ? sharedDrafts.get(item.relativePath)
+      : savedContent;
+
     const isRepoScoped = Boolean(item.targetRepo);
     const scopeBadge = isRepoScoped
       ? `<span class="row-kind is-repo">Repo</span>`
@@ -1443,10 +1460,10 @@
       </div>
       ${
         isReadOnly
-          ? `<pre class="code-block">${escapeHtml(item.content || "")}</pre>`
+          ? `<pre class="code-block">${escapeHtml(savedContent)}</pre>`
           : `<div class="inline-editor-wrap">
-               <textarea id="shared-inline-content" class="inline-content-editor" spellcheck="false">${escapeHtml(item.content || "")}</textarea>
-               <div id="shared-inline-bar" class="inline-editor-bar hidden">
+               <textarea id="shared-inline-content" class="inline-content-editor" data-relative-path="${escapeHtml(item.relativePath)}" spellcheck="false">${escapeHtml(initialEditorValue)}</textarea>
+               <div id="shared-inline-bar" class="inline-editor-bar${initialEditorValue === savedContent ? " hidden" : ""}">
                  <span class="inline-editor-status">Unsaved changes</span>
                  <div class="inline-editor-actions">
                    <button id="btn-shared-inline-discard" class="btn btn-xs" type="button">Discard</button>
@@ -1515,36 +1532,51 @@
     const inlineEditor = $("shared-inline-content");
     const inlineBar = $("shared-inline-bar");
     if (inlineEditor && inlineBar) {
-      const originalContent = item.content || "";
       const autoResize = () => {
         inlineEditor.style.height = "auto";
         inlineEditor.style.height = `${Math.min(Math.max(inlineEditor.scrollHeight + 4, 160), 520)}px`;
       };
       autoResize();
       const syncDirty = () => {
-        const dirty = inlineEditor.value !== originalContent;
+        const dirty = inlineEditor.value !== savedContent;
+        if (dirty) {
+          sharedDrafts.set(item.relativePath, inlineEditor.value);
+        } else {
+          sharedDrafts.delete(item.relativePath);
+        }
         inlineBar.classList.toggle("hidden", !dirty);
       };
+      syncDirty();
+      if (restoreFocus) {
+        inlineEditor.focus({ preventScroll: true });
+        inlineEditor.setSelectionRange(restoreFocus.selectionStart, restoreFocus.selectionEnd);
+        inlineEditor.scrollTop = restoreFocus.scrollTop;
+      }
       inlineEditor.addEventListener("input", () => {
         autoResize();
         syncDirty();
       });
       $("btn-shared-inline-discard")?.addEventListener("click", () => {
-        inlineEditor.value = originalContent;
+        sharedDrafts.delete(item.relativePath);
+        inlineEditor.value = savedContent;
         autoResize();
         syncDirty();
       });
       $("btn-shared-inline-save")?.addEventListener("click", async () => {
         const saveBtn = $("btn-shared-inline-save");
+        const draftToSave = inlineEditor.value;
         saveBtn.disabled = true;
         saveBtn.textContent = "Pushing…";
         try {
           await apiPost("/api/shared/update", {
             relativePath: item.relativePath,
-            content: inlineEditor.value,
+            content: draftToSave,
             commitMessage: `copilot-evo: update ${item.slug || item.relativePath}`,
             confirm: true,
           });
+          if (sharedDrafts.get(item.relativePath) === draftToSave) {
+            sharedDrafts.delete(item.relativePath);
+          }
           await loadSnapshot();
           showToast(`Updated and pushed ${item.relativePath}.`);
         } catch (err) {
@@ -1965,6 +1997,7 @@
         commitMessage: $("remove-shared-commit").value.trim(),
         confirm: true,
       });
+      sharedDrafts.delete(activeRemoveSharedItem.relativePath);
       closeModal("modal-remove-shared");
       state.selectedId = "";
       await loadSnapshot();
