@@ -1002,16 +1002,17 @@
       }
 
       ${(() => {
-        const activity = Array.isArray(memory.recentActivity) ? memory.recentActivity : [];
+        const activity = (Array.isArray(memory.recentActivity) ? memory.recentActivity : []).filter(
+          (ev) => ev.type !== "recalled"
+        );
         const labelMap = {
-          recalled: { text: "Recalled", cls: "is-recalled" },
           voted: { text: "Voted", cls: "is-voted" },
           downvoted: { text: "Downvoted", cls: "is-downvoted" },
           stored: { text: "Stored", cls: "" },
         };
         if (!activity.length) {
-          return `<div class="section-label">Recall & activity</div>
-                  <p class="empty-note">No detailed recall or vote events recorded yet.</p>`;
+          return `<div class="section-label">Activity</div>
+                  <p class="empty-note">No vote or save activity recorded yet.</p>`;
         }
         const rowsHtml = activity
           .map((ev) => {
@@ -1036,7 +1037,7 @@
             </div>`;
           })
           .join("");
-        return `<div class="section-label">Recall & activity (${activity.length})</div>
+        return `<div class="section-label">Activity (${activity.length})</div>
                 <div class="detail-box is-structured"><div class="usage-list">${rowsHtml}</div></div>`;
       })()}
 
