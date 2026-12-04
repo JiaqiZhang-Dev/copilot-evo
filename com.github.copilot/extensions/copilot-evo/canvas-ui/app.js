@@ -1243,7 +1243,10 @@
       .map((item, idx) => {
         const key = item.id || item.relativePath;
         const selected = key === state.selectedId ? " selected" : "";
-        const badge = ARTIFACT_SHORT[item.artifactType] || { label: "Item", cls: "is-path" };
+        const isRepoScoped = Boolean(item.targetRepo);
+        const scopeBadge = isRepoScoped
+          ? `<span class="row-kind is-repo" title="Repository-scoped guidance · ${escapeHtml(item.targetRepo)}">Repo</span>`
+          : `<span class="row-kind is-user" title="Cross-repo guidance — applies across all repositories">Cross-repo</span>`;
         const originLabel = item.targetRepo || (item.applyTo && item.applyTo !== "**" ? item.applyTo : "Cross-repo");
         const conflictPill = item.conflict
           ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
@@ -1274,7 +1277,7 @@
             <div class="mem-row-body">
               <div class="mem-row-top">
                 <div class="mem-row-title-group">
-                  <span class="row-kind ${badge.cls}">${escapeHtml(badge.label)}</span>
+                  ${scopeBadge}
                   <span class="exp-title">${escapeHtml(item.title || item.relativePath)}</span>
                   ${conflictPill}
                 </div>
@@ -1310,7 +1313,10 @@
       return;
     }
 
-    const badge = ARTIFACT_SHORT[item.artifactType] || { label: "Item", cls: "is-path" };
+    const isRepoScoped = Boolean(item.targetRepo);
+    const scopeBadge = isRepoScoped
+      ? `<span class="row-kind is-repo">Repo</span>`
+      : `<span class="row-kind is-user">Cross-repo</span>`;
     const grads = getGraduationsForShared(item.id || item.relativePath);
     const refs = item.references || [];
     const isReadOnly = Boolean(item.readOnly);
@@ -1365,7 +1371,7 @@
           ${renderScoreRing(score.total, score.tooltip)}
           <div class="detail-head-main">
             <div class="detail-title-heading">
-              <span class="row-kind ${badge.cls}">${escapeHtml(badge.label)}</span>
+              ${scopeBadge}
               <h2>${escapeHtml(item.title || item.relativePath)}</h2>
               <span class="detail-id-sub" title="${escapeHtml(displayId)}">${escapeHtml(displayId)}</span>
             </div>
