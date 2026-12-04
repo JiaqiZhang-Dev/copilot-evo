@@ -1,31 +1,30 @@
 ---
 name: copilot-evo
-description: Use copilot-evo to proactively discover reusable Knowledge, Rules, and Fixes, automatically call evo_solidify, and prompt the user before sharing to the team repository.
+description: Use copilot-evo to observe GitHub Copilot Memory, sync private Git team guidance into managed ~/.copilot/ paths, mine local sessions into Copilot Memory, and graduate proven memories into deterministic ~/.copilot/ or repository .github/ customizations.
 metadata:
-  version: "0.11.0"
+  version: "0.20.0"
 ---
 
-# Copilot Evo (Self-Evolving Experiences)
+# Copilot Evo
 
-Use `copilot-evo` to turn debugging insights, verified bug fixes (`Fix`), domain/architecture facts (`Knowledge`), and cross-project workflow conventions (`Rule`) into reusable experiences.
+Copilot Evo complements native GitHub Copilot loading across three tiers without maintaining a parallel personal experience store or custom recall engine:
 
-## Proactive Workflow
+1. **GitHub Copilot Memory (Tier 1)**: Native personal preferences (`user`) and day-to-day repository facts (`repository`) managed by Copilot. Use `evo_memories` for a read-only local observation reconstructed from session logs (including locally observed `vote_memory` counts), and direct users to GitHub Copilot Memory settings (`https://github.com/settings/copilot/memory`) for authoritative inventory and deletion.
+2. **Private Shared Guidance (Tier 2)**: Team-curated Markdown instructions and skills stored in a private Git repository and synced passively into Evo-managed paths (`~/.copilot/instructions/evo-shared/` and manifest-tracked `~/.copilot/skills/<name>/`) so Copilot loads them natively without overwriting user-authored files. Use `evo_shared_sync` to connect or sync and `evo_shared_guidance` to list, copy-and-sanitize (`action: "draft"`), publish, update, or remove items.
+3. **Reviewed Repository Guidance (Tier 3)**: Durable repository-wide conventions graduated into target repository `.github/` files (`copilot-instructions.md`, `AGENTS.md`, `.github/instructions/*.instructions.md`, `.github/prompts/*.prompt.md`, `.github/skills/*/SKILL.md`) via pull requests.
 
-1. **Recall first (`evo_search`)**: Check local and team-synced experiences when hitting an unfamiliar failure or starting a recurring task. Recall respects `repoScope` (`*` for global, `owner/repo` for repo-specific items) and ranks items by score.
-2. **Auto-solidify atomically locally in English (`evo_solidify`)**: Proactively call `evo_solidify` with `scope: "local"` without waiting to be asked. Choose the matching category:
-   - `kind: "Knowledge"`: Domain, architecture, service-coupling, or platform quirks (e.g., how a runtime or CI trigger behaves).
-   - `kind: "Rule"`: Actionable conventions, review checklists, and step-by-step workflows.
-   - `kind: "Fix"`: Verified troubleshooting and concrete bug fixes after resolving a non-obvious failure.
-   Keep each experience **atomic** (one focused topic, 2-4 signals, 1-3 concise takeaways/steps)—split distinct concerns into separate `evo_solidify` calls instead of bundling them into one mega-entry. Attach verified public `https://` `references` (PR, issue, commit, or official docs URLs) as evidence when available. Always write `title`, `summary`, `signals`, `strategy`, and `solution` in clear English (translate non-English conversations). Set `repoScope: "current"` when it applies only to the active repository, and link `ruleId` / `parentId` / `supersedes` when extending or replacing an earlier experience. Skip trivial one-off typos.
-3. **Preview & ask via `ask_user` before sharing to team (`evo_manage_asset`, `evo_sync_repo`)**: Immediately after `evo_solidify` succeeds with `scope: "local"`, show the concise English preview (`id`, `repoScope`, `title`, `summary`, `signals`, `strategy`/`solution`) to the user, then MUST call `ask_user` with choices `["Keep local", "Share with team", "Refine this experience"]` if native UI selection did not already run. Only call `evo_manage_asset({ action: "promote_team", id })` and `evo_sync_repo({ action: "push" })` after explicit user confirmation. Never assign `scope: "team"` without explicit user confirmation.
-4. **Explicit attribution & proactive quality audit**:
-   - Only call `evo_manage_asset({ action: "upvote", id })` for recalled experiences that genuinely helped solve or guide the task, and `downvote` any that were misleading.
-   - When a recalled experience is wrong, unhelpful, or has an overly broad/misleading `kind`, `signals`, or `repoScope`, proactively flag it to the user with a concise comparison (current `id`, `kind`, `repoScope`, `signals`, `summary` vs. proposed change or deletion reason) and call `ask_user` with choices `["Update experience", "Delete experience", "Downvote only", "Keep as-is"]`.
-   - On confirmation, run `evo_solidify` (passing the same `id` to update in place, or `supersedes`) or `evo_manage_asset({ action: "delete" | "downvote", id })`. If a `team`-scoped experience was updated or deleted, prompt/confirm before pushing via `evo_sync_repo({ action: "push" })`.
-5. **Browse & manage (`/evo-list`, `/evo-canvas`, `evo_status`, `evo_manage_asset`)**: Use `/evo-list` for an in-chat preview, `/evo-canvas` (or `open_canvas` with `canvasId: "evo-dashboard"`) for the side-panel dashboard (**Experiences**, **Local**, **Relationships**, **Events**), and `evo_manage_asset` to inspect or delete entries.
+## Core Workflows
 
-## Privacy & Safety Rules
+1. **Share a sanitized copy with the team (`evo_shared_guidance`)**: Sharing is always non-destructive—it never modifies or deletes the original Copilot Memory entry. Call `evo_shared_guidance({ action: "draft", memoryId, artifactType })` choosing among `path-scoped-instruction` (preferred for file-pattern rules), `always-on-instruction` (only for concise universal rules), `cross-repo-skill` (multi-step workflows), or `repo-targeted-skill` (`SKILL.md` plus `references/<topic>.md` for private team guidance targeting a specific repository). Show the sanitized draft and any redaction or leak warnings to the user, ask for explicit confirmation via `ask_user`, and only call `publish`, `update`, or `remove` with `confirm: true` after approval.
+2. **Mine local session history (`evo_mine_history`)**: Run session mining in a dedicated session rather than interrupting active coding work. Call `evo_mine_history({ action: "scan", days })` to read only new turns and checkpoints since each session's local watermark in `~/.copilot/evo/mine-state.json`. Distill concise, durable candidates while enforcing strict scope boundaries (`user` for cross-repository preferences without a repository field; `repository` with an explicit `owner/repo` for repository-specific facts). Ask the user via `ask_user` which candidates to import via `evo_mine_history({ action: "import", candidates, confirm: true })` (optionally previewing with `dryRun: true`) or share with the team, and mark reviewed sessions mined via `evo_mine_history({ action: "mark_mined", watermarks })`. If `copilot memories import` is unavailable, report that clearly instead of writing to an alternative store.
+3. **Graduate proven memories (`evo_graduate`)**:
+   - **Local personal graduation (`path: "local-user"`)**: For proven `user` memories, call `evo_graduate({ path: "local-user", action: "plan", memoryId, targetType })` to inspect existing `~/.copilot/` files for duplicates and managed-shared conflicts, confirm with the user, then apply with `confirm: true`.
+   - **Repository PR graduation (`path: "repository-pr"`)**: Run in a dedicated session in the target repository checkout. Inspect `.github/` and `AGENTS.md` via `evo_graduate({ path: "repository-pr", action: "plan", ... })`, confirm with the user, write the file on a new branch, open a PR, and record the PR via `action: "apply", confirm: true`. Keep open or draft PRs `pending` until merged (refresh state with `action: "refresh_pr"`).
+4. **Dashboard & status (`/evo-canvas`, `/evo-list`, `/evo-mine`, `/evo-status`)**: Open the side-panel **Memories** and **Shared** dashboard via `open_canvas({ canvasId: "evo-dashboard", instanceId: "copilot-evo-dashboard", input: {} })`, or call `evo_status` for an overview of observed memories, shared sync status, conflicts, mining watermarks, and graduation records.
 
-1. Keep raw session logs and unverified notes local (`scope: "local"`). Only mark generalizable, secret-free experiences as `scope: "team"`.
-2. Never include real tokens, passwords, internal hostnames/IPs, emails, or personal home-directory paths in any experience. Use placeholders such as `<repo-root>` or `process.env.TOKEN_NAME`.
-3. Every `team`-scoped write and `evo_sync_repo` push automatically runs pattern redaction and secret environment variable leak detection; if a leak is detected, fix the payload before retrying.
+## Privacy & Consent Rules
+
+- Passive inbound sync reads from the connected private shared Git repo into Evo-managed `~/.copilot/` paths only. Outbound writes (`publish`, `update`, `remove`, `import`, and graduation writes/PRs) always require explicit user confirmation.
+- Never include tokens, passwords, private keys, internal IPs, emails, or personal filesystem paths in shared guidance. `evo_shared_guidance` redacts patterns and blocks publishing if leaks remain.
+- Keep `~/.copilot/evo/mine-state.json`, `shared-config.json`, `shared-manifest.json`, and `graduations.json` strictly local; never commit them to the shared repository.
+

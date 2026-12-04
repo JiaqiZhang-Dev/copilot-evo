@@ -1,41 +1,46 @@
-# Privacy, Sanitization, and Team Sync
+# Privacy, Sanitization, and Shared Guidance Sync
 
-`copilot-evo` is built local-first so raw session errors, local filesystem paths, and credentials never leave your machine automatically.
+`copilot-evo` enforces strict local-first boundaries so raw session logs, local filesystem paths, personal memories, and credentials never leave your machine without explicit review and confirmation.
 
-## Storage Layout
+## Local State Layout
 
-All runtime data lives locally under `~/.copilot/evo/` (or `$COPILOT_EVO_HOME`):
+Plugin operational metadata lives locally under `~/.copilot/evo/` (or `$COPILOT_EVO_HOME`) and is never committed to Git:
 
-| File | Purpose | Shared with Team? |
+| Path | Purpose | Synced to Git? |
 | --- | --- | --- |
-| `knowledge.json` | Local, starter, and pulled team `Knowledge` entries | Only `scope: "team"` items sync |
-| `rules.json` | Local, starter, and pulled team `Rule` entries | Only `scope: "team"` items sync |
-| `fixes.json` | Local and pulled team `Fix` entries | Only `scope: "team"` items sync |
-| `events.jsonl` | Sanitized local audit log of tool failures, recoveries, solidifications, and syncs | Never shared |
-| `config.json` | Sync repository path/slug, guardrail mode, and last auto-pull timestamp | Never shared |
-| `sync-repo/` | Local Git clone used for background pulls and explicit team pushes | Synced via Git |
+| `~/.copilot/evo/shared-config.json` | Connected private shared guidance repo slug/URL, clone path, and last sync metadata | Never shared |
+| `~/.copilot/evo/shared-manifest.json` | Ownership manifest tracking Evo-managed instruction and skill paths plus conflict warnings | Never shared |
+| `~/.copilot/evo/mine-state.json` | Incremental per-session mining watermarks (`turnOffset`, `lastTimestamp`) and imported external IDs | Never shared |
+| `~/.copilot/evo/graduations.json` | History of local `~/.copilot/` and repository PR graduations (`pending` until merged) | Never shared |
+| `~/.copilot/evo/shared-repo/` | Local Git clone of the connected private shared guidance repository | Synced via Git |
 
-## Consent Boundary
+## Managed `~/.copilot/` Isolation
 
-1. **Local by default**: Automatic captures and `evo_solidify` calls default to `scope: "local"`.
-2. **Explicit share confirmation**: When an experience is saved locally, `evo_solidify` prompts through `session.ui.select` (falling back to `ask_user` on hosts without elicitation) before promoting to `scope: "team"` or pushing to Git.
-3. **Background score-delta sync**: Only numeric `pendingSuccessDelta` / `pendingFailureDelta` counters on already-shared `team` experiences sync automatically; unshared `local` experiences are never uploaded by score sync.
+When pulling from a connected private shared guidance repository, Copilot Evo reconciles files exclusively inside Evo-managed locations:
+
+- **Shared instructions**: `instructions/*.instructions.md` from the shared repo sync strictly into `~/.copilot/instructions/evo-shared/`. Personal files directly in `~/.copilot/instructions/` and `~/.copilot/copilot-instructions.md` are never modified or deleted by sync.
+- **Shared skills**: `skills/<name>/` directories from the shared repo sync into `~/.copilot/skills/<name>/` and are recorded in `shared-manifest.json`. If a directory with the same name already exists and is not tracked in the manifest, sync preserves the user-authored directory untouched and records a non-blocking conflict warning in the Canvas and `evo_status`.
+- **Clean disconnect**: Disconnecting a shared repository removes only manifest-tracked Evo-managed copies (when requested) and leaves all user-authored files intact.
+
+## Consent Boundaries
+
+1. **Passive inbound sync only**: On `onSessionStart`, Copilot Evo performs a throttled read-only pull from the connected shared repository into Evo-managed paths.
+2. **Non-destructive sharing**: **Share with team** prepares a sanitized, editable copy of a Copilot Memory without modifying or deleting the original memory entry.
+3. **Explicit outbound confirmation**: Publishing, updating, or removing shared guidance, running `copilot memories import`, writing local `~/.copilot/` graduations, and opening repository `.github/` graduation PRs all require explicit user confirmation (`confirm: true`).
+4. **Push-failure rollback**: If pushing a shared guidance commit fails (for example due to branch protection or permission errors), Copilot Evo resets the local clone back to its pre-commit state and keeps the local managed files consistent with the remote.
 
 ## Redaction & Leak Detection (`sanitize.mjs`)
 
-Every payload written to `events.jsonl`, promoted to `team`, exported to a bundle, or pushed via Git passes through multi-stage sanitization:
+Every draft prepared for sharing and every publish or update to the shared repository passes through multi-stage sanitization:
 
 - **Pattern Redaction (`redactString`)**: Masks Bearer tokens, OpenAI/Anthropic keys, GitHub PATs (`ghp_`, `gho_`, `github_pat_`), AWS access keys, npm/Slack tokens, JWTs, Azure connection secrets, private key blocks, URL basic-auth credentials, user home paths (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`), email addresses (preserving `noreply@` / `@users.noreply.github.com`), and `.env*` file references.
-- **Active Leak Scanning (`fullLeakCheck`)**: Blocks `promote_team`, `exportBundle`, and `syncRepoPush` if any literal secret pattern, internal RFC-1918 IP address (`10.x`, `172.16-31.x`, `192.168.x`), or live secret environment variable value is detected. Non-secret toolchain variables (`npm_*`, `GIT_CONFIG_*`, `VSCODE_*`, `COPILOT_*`, `ELECTRON_*`) are excluded to prevent false positives, while secret-named or high-entropy opaque env values remain strictly guarded.
-- **Validation Command Whitelist (`isValidationCommandAllowed`)**: Permits only safe verification commands (`node`, `npm`, `npx`, `pytest`, `python`, `dotnet`, `cargo`, `go`) without shell chaining or command substitution (`&&`, `||`, `;`, `|`, `` ` ``, `$()`, redirects).
-- **Evidence URL Safety (`normalizeEvidenceLink`)**: Permits only public `https://` URLs without embedded credentials or local/private hosts (`localhost`, `127.0.0.1`, RFC-1918 IPs, `.local`) and strips sensitive query parameters (`token`, `pat`, `key`, `secret`, `sig`, `auth`).
+- **Active Leak Scanning (`fullLeakCheck`)**: Blocks publishing or updating shared guidance if any literal secret pattern, internal RFC-1918 IP address (`10.x`, `172.16-31.x`, `192.168.x`), or live secret environment variable value remains in the payload.
+- **Validation Command Allowlist (`isValidationCommandAllowed`)**: Permits only safe verification commands (`node`, `npm`, `npx`, `pytest`, `python`, `dotnet`, `cargo`, `go`) without shell chaining or command substitution.
+- **Evidence URL Safety (`normalizeEvidenceLink`)**: Permits only public `https://` URLs without embedded credentials or private hosts (`localhost`, `127.0.0.1`, RFC-1918 IPs, `.local`) and strips sensitive query parameters (`token`, `pat`, `key`, `secret`, `sig`, `auth`).
 
-## Team Sync & Access Control
+## Shared Repository Setup
 
-Each team stores its shared `assets/experiences/team-knowledge.json`, `assets/experiences/team-rules.json`, and `assets/experiences/team-fixes.json` in its own private Git repository, synced directly on `main` (no pull-request overhead) using `git pull --rebase --autostash` and numeric delta merging.
+Each team stores shared `instructions/*.instructions.md` and `skills/<name>/SKILL.md` (with optional `references/*.md` files for private repo-targeted skills) in its own private Git repository:
 
-### Repository Access Options
-
-1. **One-Click Canvas Setup (Recommended)**: Open `/evo-canvas`, click **Connect Team Repo**, and either connect an existing private repo (`https://github.com/owner/copilot-evo-data`) or click **Create Private Repo** to provision and initialize one automatically via `gh`.
-2. **Agent / Environment Override**: Call `evo_sync_repo` with `action: "configure"` and `repo: "https://github.com/owner/copilot-evo-data"` (add `createPrivate: true` to create a new private repo), or set `COPILOT_EVO_SYNC_REPO` to a local clone path.
-3. **Offline Bundle Exchange**: Use `evo_sync_repo` with `action: "export"` and `action: "import"` to exchange sanitized `.evopack.json` bundles without Git remote access.
+1. **Canvas Setup (Recommended)**: Open `/evo-canvas`, click **Connect repo**, enter your private repository (`owner/repo` or Git URL), and connect an existing repo or check **Create a new private GitHub repository** to initialize one via `gh`.
+2. **Tool Setup**: Call `evo_shared_sync` with `action: "connect"` or `action: "create_private"` and `repo: "my-org/team-copilot-guidance"`.

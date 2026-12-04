@@ -3,289 +3,303 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { createEvoCanvasServer } from "../com.github.copilot/extensions/copilot-evo/canvas-server.mjs";
-import { initStore, solidifyAsset } from "../com.github.copilot/extensions/copilot-evo/store.mjs";
 
-test("evo canvas server serves UI, state snapshot, and enforces token on mutations", async () => {
-  const evoHome = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-"));
-  const refineCalls = [];
-  const graduateCalls = [];
-  const mineCalls = [];
+function writeObservedSession(sessionStateDir, sessionId, events) {
+  const dir = path.join(sessionStateDir, sessionId);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "workspace.yaml"),
+    `id: ${sessionId}\nrepository: acme/web-app\n`,
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(dir, "events.jsonl"),
+    `${events.map((e) => JSON.stringify(e)).join("\n")}\n`,
+    "utf8"
+  );
+}
+
+function createBareSharedRemote(tmpRoot) {
+  const remoteDir = path.join(tmpRoot, "remote-shared.git");
+  const seedDir = path.join(tmpRoot, "seed-shared");
+  fs.mkdirSync(remoteDir, { recursive: true });
+  fs.mkdirSync(seedDir, { recursive: true });
+  execFileSync("git", ["init", "--bare", remoteDir], { stdio: "pipe" });
+  execFileSync("git", ["clone", remoteDir, seedDir], { stdio: "pipe" });
+  execFileSync("git", ["-C", seedDir, "config", "user.email", "test@example.com"], { stdio: "pipe" });
+  execFileSync("git", ["-C", seedDir, "config", "user.name", "Test User"], { stdio: "pipe" });
+  fs.writeFileSync(path.join(seedDir, "README.md"), "# Team Guidance\n", "utf8");
+  execFileSync("git", ["-C", seedDir, "add", "."], { stdio: "pipe" });
+  execFileSync("git", ["-C", seedDir, "commit", "-m", "init"], { stdio: "pipe" });
+  execFileSync("git", ["-C", seedDir, "push", "origin", "HEAD"], { stdio: "pipe" });
+  return remoteDir;
+}
+
+test("v2 evo canvas server serves two-view UI, enforces security, and supports share, user graduation, and session launches", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-v2-canvas-"));
+  const copilotHome = path.join(tmpRoot, ".copilot");
+  const evoHome = path.join(copilotHome, "evo");
+  const sessionStateDir = path.join(copilotHome, "session-state");
+  const remoteDir = createBareSharedRemote(tmpRoot);
+
+  writeObservedSession(sessionStateDir, "sess-canvas-1", [
+    {
+      type: "tool.execution_start",
+      timestamp: "2026-04-10T10:00:00Z",
+      data: {
+        toolCallId: "tc-user-1",
+        toolName: "store_memory",
+        arguments: {
+          scope: "user",
+          subject: "markdown formatting",
+          fact: "Do not hard-wrap lines in Markdown documentation.",
+          reason: "Prevents noisy line diffs.",
+          citations: 'User input: "never hard-wrap markdown"',
+        },
+      },
+    },
+    {
+      type: "tool.execution_complete",
+      timestamp: "2026-04-10T10:00:01Z",
+      data: { toolCallId: "tc-user-1", success: true },
+    },
+    {
+      type: "tool.execution_start",
+      timestamp: "2026-04-10T10:00:02Z",
+      data: {
+        toolCallId: "tc-repo-1",
+        toolName: "store_memory",
+        arguments: {
+          scope: "repository",
+          subject: "test command",
+          fact: "Run npm test -- --run before pushing changes.",
+          reason: "Prevents watch-mode hangs in CI.",
+          citations: "package.json:10",
+        },
+      },
+    },
+    {
+      type: "tool.execution_complete",
+      timestamp: "2026-04-10T10:00:03Z",
+      data: { toolCallId: "tc-repo-1", success: true },
+    },
+  ]);
+
+  const mineLaunches = [];
+  const userGradLaunches = [];
+  const repoGradLaunches = [];
+  const shareLaunches = [];
   const server = createEvoCanvasServer({
     evoHome,
+    copilotHome,
+    sessionStateDir,
+    getCurrentRepo: () => "acme/web-app",
+    onMineRequest: async (payload) => mineLaunches.push(payload),
+    onUserGraduateRequest: async (payload) => userGradLaunches.push(payload),
+    onRepoGraduateRequest: async (payload) => repoGradLaunches.push(payload),
+    onShareLaunchRequest: async (payload) => shareLaunches.push(payload),
     idleCloseDelayMs: 0,
-    onRefineRequest: async (payload) => {
-      refineCalls.push(payload);
-    },
-    onGraduateRequest: async (payload) => {
-      graduateCalls.push(payload);
-    },
-    onMineHistoryRequest: async (payload) => {
-      mineCalls.push(payload);
-    },
   });
 
   try {
-    initStore({ evoHome });
-    solidifyAsset(
-      {
-        kind: "Rule",
-        id: "exp-canvas-preview",
-        title: "Previewable rule",
-        summary: "Verify canvas snapshot exposes stored rules.",
-        signals: ["preview"],
-        scope: "team",
-      },
-      { evoHome }
-    );
-
     const openResult = await server.openInstance({
-      instanceId: "test-panel-1",
-      input: { tab: "assets", filter: "team" },
+      instanceId: "v2-panel-1",
+      input: { tab: "memories", scope: "all" },
     });
     assert.ok(openResult.url.startsWith("http://127.0.0.1:"));
-
     const baseUrl = new URL(openResult.url).origin;
+
+    // 1. HTML + strict CSP + zero inline handlers.
     const htmlRes = await fetch(`${baseUrl}/`);
     assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers.get("content-security-policy") || "", /script-src 'self'/);
     const html = await htmlRes.text();
-    assert.match(html, /Copilot Evo/);
-    assert.match(html, /data-tab="contributors" hidden/);
-    assert.match(html, /btn-team-repo/);
-    assert.match(html, /repo-modal/);
-    assert.match(html, /repo-modal-link/);
-    assert.match(html, /data-kind="Knowledge"/);
-    assert.match(html, /chip-repo-only/);
-    assert.match(html, /sort-select/);
-    assert.match(html, /loading-overlay/);
-    assert.doesNotMatch(html, /data-tab="arena"/);
-    assert.doesNotMatch(html, /id="rel-toolbar"/);
+    assert.match(html, /id="tab-memories"/);
+    assert.match(html, /id="tab-shared"/);
+    assert.doesNotMatch(html, /\sonclick=/i);
+    assert.doesNotMatch(html, /<script>[^<]/i);
 
-    const stateRes = await fetch(`${baseUrl}/api/state`);
-    assert.equal(stateRes.status, 200);
-    const state = await stateRes.json();
-    assert.ok(state.rules.some((r) => r.id === "exp-canvas-preview"));
-    assert.ok(Array.isArray(state.knowledge));
-    assert.equal(state.viewState.filter, "team");
+    // 2. Snapshot contains observed memories and zero legacy store fields.
+    const snap = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(snap.counts.memories, 2);
+    assert.equal(snap.counts.userMemories, 1);
+    assert.equal(snap.counts.repositoryMemories, 1);
+    assert.equal(snap.shared.connected, false);
+    const userMem = snap.observedMemories.memories.find((m) => m.scope === "user");
+    const repoMem = snap.observedMemories.memories.find((m) => m.scope === "repository");
+    assert.ok(userMem && repoMem);
 
-    const unauthDelete = await fetch(`${baseUrl}/api/assets/delete`, {
+    // 3. Token enforcement on mutations.
+    const unauth = await fetch(`${baseUrl}/api/shared/sync`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: "exp-canvas-preview" }),
+      body: JSON.stringify({}),
     });
-    assert.equal(unauthDelete.status, 403);
+    assert.equal(unauth.status, 403);
 
-    const cfgRes = await fetch(`${baseUrl}/api/config`);
-    const { canvasToken } = await cfgRes.json();
+    const { canvasToken } = await (await fetch(`${baseUrl}/api/config`)).json();
+    const post = (endpoint, body = {}) =>
+      fetch(`${baseUrl}${endpoint}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Evo-Token": canvasToken,
+        },
+        body: JSON.stringify(body),
+      });
 
-    const authDelete = await fetch(`${baseUrl}/api/assets/delete`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ id: "exp-canvas-preview" }),
+    // 4. Connect shared repo, build sanitized draft, enforce confirm gate, publish, edit, remove.
+    const connectRes = await post("/api/shared/connect", { repo: remoteDir });
+    assert.equal(connectRes.status, 200);
+    assert.equal((await connectRes.json()).ok, true);
+
+    const draftRes = await post("/api/shared/draft", {
+      memoryId: userMem.id,
+      artifactType: "path-scoped-instruction",
+      slug: "markdown-wrapping",
+      applyTo: "**/*.md",
     });
-    assert.equal(authDelete.status, 200);
-    const delBody = await authDelete.json();
-    assert.equal(delBody.ok, true);
+    assert.equal(draftRes.status, 200);
+    const { draft } = await draftRes.json();
+    assert.equal(draft.relativePath, "instructions/markdown-wrapping.instructions.md");
+    assert.equal(draft.hasLeaks, false);
 
-    solidifyAsset(
-      {
-        kind: "Fix",
-        id: "exp-local-promote",
-        title: "Local fix to promote",
-        summary: "Verify promote-team upgrades clean local experiences.",
-        signals: ["test_failure"],
-        scope: "local",
-      },
-      { evoHome }
-    );
-    const promoteTeam = await fetch(`${baseUrl}/api/assets/promote-team`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ id: "exp-local-promote", push: false }),
+    // Without confirm: true, publish must fail.
+    const unconfirmedPub = await post("/api/shared/publish", {
+      relativePath: draft.relativePath,
+      content: draft.content,
+      confirm: false,
     });
-    assert.equal(promoteTeam.status, 200);
-    const promoteBody = await promoteTeam.json();
-    assert.equal(promoteBody.asset.scope, "team");
+    assert.equal(unconfirmedPub.status, 400);
 
-    const feedbackRes = await fetch(`${baseUrl}/api/assets/feedback`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ id: "exp-local-promote", action: "pin" }),
+    const confirmedPub = await post("/api/shared/publish", {
+      relativePath: draft.relativePath,
+      content: draft.content,
+      commitMessage: "test: publish markdown wrapping",
+      confirm: true,
     });
-    assert.equal(feedbackRes.status, 200);
-    const feedbackBody = await feedbackRes.json();
-    assert.equal(feedbackBody.asset.pinned, true);
-    assert.ok(feedbackBody.gdiScore > 0);
+    assert.equal(confirmedPub.status, 200);
 
-    const refineRes = await fetch(`${baseUrl}/api/assets/refine`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ id: "exp-local-promote", feedback: "Keep scope strict" }),
-    });
-    assert.equal(refineRes.status, 200);
-    assert.equal(refineCalls.length, 1);
-    assert.equal(refineCalls[0].feedback, "Keep scope strict");
+    const afterPubSnap = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(afterPubSnap.counts.shared, 1);
 
-    const invalidCfgRes = await fetch(`${baseUrl}/api/sync/configure`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ repo: "not a valid repo!!!" }),
+    const updateRes = await post("/api/shared/update", {
+      relativePath: draft.relativePath,
+      content: `${draft.content}\nExtra guidance line.\n`,
+      commitMessage: "test: update markdown wrapping",
+      confirm: true,
     });
-    assert.equal(invalidCfgRes.status, 400);
-    const invalidCfgBody = await invalidCfgRes.json();
-    assert.equal(invalidCfgBody.ok, false);
+    assert.equal(updateRes.status, 200);
 
-    const gradPreviewRes = await fetch(`${baseUrl}/api/assets/graduate-preview`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ id: "exp-local-promote", targetType: "copilot-instructions" }),
+    const removeRes = await post("/api/shared/remove", {
+      relativePath: draft.relativePath,
+      commitMessage: "test: remove markdown wrapping",
+      confirm: true,
     });
-    assert.equal(gradPreviewRes.status, 200);
-    const gradPreviewBody = await gradPreviewRes.json();
-    assert.equal(gradPreviewBody.ok, true);
-    assert.equal(gradPreviewBody.preview, true);
-    assert.equal(gradPreviewBody.targetPath, ".github/copilot-instructions.md");
+    assert.equal(removeRes.status, 200);
+    assert.equal((await (await fetch(`${baseUrl}/api/state`)).json()).counts.shared, 0);
 
-    const docPreviewRes = await fetch(`${baseUrl}/api/assets/graduate-preview`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({
-        id: "exp-local-promote",
-        targetType: "doc",
-        targetPath: "README.md",
-        section: "Notes",
-      }),
+    // 5. Local user graduation (Path 4a): plan + apply.
+    const uPlanRes = await post("/api/graduate/user-plan", {
+      memoryId: userMem.id,
+      targetType: "copilot-instructions",
     });
-    assert.equal(docPreviewRes.status, 200);
-    const docPreviewBody = await docPreviewRes.json();
-    assert.equal(docPreviewBody.ok, true);
-    assert.equal(docPreviewBody.targetType, "doc");
-    assert.equal(docPreviewBody.targetPath, "README.md");
-    assert.equal(docPreviewBody.section, "Notes");
+    assert.equal(uPlanRes.status, 200);
+    const uPlan = await uPlanRes.json();
+    assert.equal(uPlan.ok, true);
 
-    const gradReqRes = await fetch(`${baseUrl}/api/assets/graduate-request`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ id: "exp-local-promote" }),
+    const uApplyRes = await post("/api/graduate/user-apply", {
+      memoryId: userMem.id,
+      targetType: "copilot-instructions",
+      confirm: true,
     });
-    assert.equal(gradReqRes.status, 200);
-    assert.equal(graduateCalls.length, 1);
-    assert.equal(graduateCalls[0].asset.id, "exp-local-promote");
+    assert.equal(uApplyRes.status, 200);
+    assert.ok(fs.existsSync(path.join(copilotHome, "copilot-instructions.md")));
 
-    const mineReqRes = await fetch(`${baseUrl}/api/mine/request`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ days: 14, repo: "JiaqiZhang-Dev/copilot-evo" }),
-    });
-    assert.equal(mineReqRes.status, 200);
-    assert.equal(mineCalls.length, 1);
-    assert.equal(mineCalls[0].mode, "now");
-    assert.equal(mineCalls[0].days, 14);
-    assert.equal(mineCalls[0].repo, "JiaqiZhang-Dev/copilot-evo");
+    // 6. Dedicated session launch bridges (mining + repo PR graduation).
+    const mineRes = await post("/api/mine/launch", { mode: "now", days: 14, repo: "acme/web-app" });
+    assert.equal(mineRes.status, 200);
+    assert.equal(mineLaunches.length, 1);
+    assert.equal(mineLaunches[0].days, 14);
 
-    const mineScheduleRes = await fetch(`${baseUrl}/api/mine/request`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ mode: "schedule", days: 7 }),
+    const userGradRes = await post("/api/graduate/user-launch", {
+      id: userMem.id,
+      userNotes: "Turn into a short bullet in my markdown instructions",
     });
-    assert.equal(mineScheduleRes.status, 200);
-    assert.equal(mineCalls.length, 2);
-    assert.equal(mineCalls[1].mode, "schedule");
+    assert.equal(userGradRes.status, 200);
+    assert.equal(userGradLaunches.length, 1);
+    assert.equal(userGradLaunches[0].memory.id, userMem.id);
+    assert.equal(userGradLaunches[0].userNotes, "Turn into a short bullet in my markdown instructions");
 
-    const disconnectCfgRes = await fetch(`${baseUrl}/api/sync/configure`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Evo-Token": canvasToken,
-      },
-      body: JSON.stringify({ repo: "" }),
+    const repoGradRes = await post("/api/graduate/repo-launch", {
+      sourceType: "repository-memory",
+      id: repoMem.id,
+      userNotes: "Scope to package.json scripts",
     });
-    assert.equal(disconnectCfgRes.status, 200);
-    const disconnectCfgBody = await disconnectCfgRes.json();
-    assert.equal(disconnectCfgBody.ok, true);
-    assert.equal(disconnectCfgBody.disconnected, true);
+    assert.equal(repoGradRes.status, 200);
+    assert.equal(repoGradLaunches.length, 1);
+    assert.equal(repoGradLaunches[0].item.id, repoMem.id);
+    assert.equal(repoGradLaunches[0].userNotes, "Scope to package.json scripts");
+
+    const shareLaunchRes = await post("/api/shared/launch", {
+      id: userMem.id,
+      userNotes: "Generalize for all team markdown repos",
+    });
+    assert.equal(shareLaunchRes.status, 200);
+    assert.equal(shareLaunches.length, 1);
+    assert.equal(shareLaunches[0].memory.id, userMem.id);
+    assert.equal(shareLaunches[0].userNotes, "Generalize for all team markdown repos");
   } finally {
-    await server.closeInstance({ instanceId: "test-panel-1" });
-    fs.rmSync(evoHome, { recursive: true, force: true });
+    await server.closeInstance({ instanceId: "v2-panel-1" });
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
 
-test("evo canvas server allows cross-site GET assets, blocks cross-site POST, and reuses port across rapid reopen", async () => {
-  const evoHome = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-resilience-"));
+test("v2 evo canvas server allows cross-site GET, blocks cross-site POST, and reuses port across rapid reopen", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-v2-resilience-"));
+  const copilotHome = path.join(tmpRoot, ".copilot");
+  const evoHome = path.join(copilotHome, "evo");
+  const sessionStateDir = path.join(copilotHome, "session-state");
   const server = createEvoCanvasServer({
     evoHome,
+    copilotHome,
+    sessionStateDir,
     idleCloseDelayMs: 500,
   });
 
   try {
-    initStore({ evoHome });
     const first = await server.openInstance({ instanceId: "panel-a" });
     const baseUrl = new URL(first.url).origin;
 
-    const healthRes = await fetch(`${baseUrl}/api/health`);
-    assert.equal(healthRes.status, 200);
-    assert.deepEqual(await healthRes.json(), { ok: true });
+    assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
+    assert.equal(
+      (await fetch(`${baseUrl}/app.js`, { headers: { "Sec-Fetch-Site": "cross-site" } })).status,
+      200
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/api/state`, { headers: { "Sec-Fetch-Site": "cross-site" } })).status,
+      200
+    );
 
-    // Embedded WebViews may send Sec-Fetch-Site: cross-site for GET assets/state.
-    const jsRes = await fetch(`${baseUrl}/app.js`, {
-      headers: { "Sec-Fetch-Site": "cross-site" },
-    });
-    assert.equal(jsRes.status, 200);
-
-    const stateRes = await fetch(`${baseUrl}/api/state`, {
-      headers: { "Sec-Fetch-Site": "cross-site" },
-    });
-    assert.equal(stateRes.status, 200);
-
-    // Mutating POST requests must still reject cross-site callers even with a valid token.
     const { canvasToken } = await (await fetch(`${baseUrl}/api/config`)).json();
-    const crossPost = await fetch(`${baseUrl}/api/assets/delete`, {
+    const crossPost = await fetch(`${baseUrl}/api/shared/sync`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-Evo-Token": canvasToken,
         "Sec-Fetch-Site": "cross-site",
       },
-      body: JSON.stringify({ id: "missing" }),
+      body: JSON.stringify({}),
     });
     assert.equal(crossPost.status, 403);
 
-    // Closing and immediately reopening reuses the same HTTP server port.
     await server.closeInstance({ instanceId: "panel-a" });
     const second = await server.openInstance({ instanceId: "panel-b" });
     assert.equal(new URL(second.url).origin, baseUrl);
   } finally {
     await server.close();
-    fs.rmSync(evoHome, { recursive: true, force: true });
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

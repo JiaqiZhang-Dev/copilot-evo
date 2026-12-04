@@ -1,61 +1,29 @@
 # Architecture
 
-`copilot-evo` is a closed-loop self-evolving Experience engine (`Knowledge`, `Rule`, and `Fix`) built on the `@github/copilot-sdk/extension` runtime and inspired by the [CoALA](https://arxiv.org/abs/2309.02427) agent memory taxonomy (semantic, procedural, and episodic). It captures architecture facts, conventions, and verified fixes automatically, recalls high-scoring matches across sessions, scores outcomes from real execution loops, and visualizes the knowledge base in a loopback Canvas web app.
+`copilot-evo` is a zero-dependency Node.js (`>= 18.0.0`, ES modules) plugin built on `@github/copilot-sdk/extension` and a loopback Canvas dashboard. Rather than maintaining a parallel personal experience store or prompt-time recall engine, Copilot Evo integrates directly with native GitHub Copilot loading across three tiers: GitHub Copilot Memory, Evo-managed shared guidance under `~/.copilot/`, and reviewed `.github/` repository assets.
 
-## Closed-Loop Lifecycle
+## Runtime Modules
 
-```mermaid
-flowchart LR
-  S[Session Start / User Prompt] -->|Signals + repoScope| R[Recall Top Experiences]
-  F[Tool Failure] -->|Extract Signals| R
-  R -->|Inject Context| W[Agent Execution]
-  W -->|Recovery or Rule Cue| E[evo_solidify - Atomic Local]
-  E -->|Native UI Prompt| C{Share to Team?}
-  C -->|Keep local| L[(~/.copilot/evo/ Local Store)]
-  C -->|Share to Team| P[Sanitize & Leak Scan]
-  P --> G[(Private Git Repo: team-rules / team-fixes)]
-  W -->|Verified Recovery / Validation| O[Auto-Score Delta]
-  O -->|Background Sync| G
-```
+- **`extension.mjs`**: Registers the Copilot SDK hooks (`onSessionStart`, `onPostToolUse`), the `session.idle` grouped memory cue, six agent tools (`evo_memories`, `evo_shared_sync`, `evo_shared_guidance`, `evo_mine_history`, `evo_graduate`, `evo_status`), and the `evo-dashboard` Canvas surface.
+- **`common.mjs`**: Provides shared `~/.copilot/` and `~/.copilot/evo/` path resolution, safe JSON read/write, YAML frontmatter and `workspace.yaml` parsing, path-traversal-safe resolution (`safeResolveInside`), non-interactive subprocess execution (`runExecFile`), HTML entity decoding, and Git repository slug detection.
+- **`memory-observer.mjs`**: Reconstructs a read-only view of locally observed GitHub Copilot memories by parsing `<memories>` XML blocks, confirmed `store_memory` tool calls, and confirmed `vote_memory` calls across `~/.copilot/session-state/*/events.jsonl` with mtime/size-keyed per-session caching, explicit observation caveats, and a link to GitHub's memory settings. Also provides `createTurnMemoryTracker` for the grouped `session.idle` cue.
+- **`shared-guidance.mjs`**: Manages a private team Git repository (`~/.copilot/evo/shared-repo/`), passively reconciles synced Markdown files into Evo-managed paths (`~/.copilot/instructions/evo-shared/` and manifest-tracked `~/.copilot/skills/<name>/`) while protecting user-authored files from overwrites, builds non-destructive sanitized share drafts across four artifact types (`path-scoped-instruction`, `always-on-instruction`, `cross-repo-skill`, and `repo-targeted-skill` with `references/*.md`), and executes confirmed publish, update, and remove operations with push-failure rollback.
+- **`mining.mjs`**: Incrementally scans local Copilot session history using per-session `turnOffset` and `lastTimestamp` watermarks in `~/.copilot/evo/mine-state.json`, filters runtime prompt metadata, extracts workflow and error-recovery cues, validates strict `user` vs. `repository` scope boundaries, builds `copilot memories import` JSONL v1 payloads, and runs dry-run or confirmed imports with partial-failure tracking and non-silent CLI-unavailability reporting.
+- **`graduation.mjs`**: Implements two graduation paths—Path 4a (`planUserGraduation` / `applyUserGraduation`) for promoting proven `user` memories into `~/.copilot/copilot-instructions.md`, `~/.copilot/instructions/*.instructions.md`, or `~/.copilot/skills/*/SKILL.md` after duplicate and managed-shared conflict checks, and Path 4b (`planRepoGraduation` / `applyRepoGraduation` / `refreshRepoGraduationPrStatus`) for graduating repository memories or shared items into `.github/` or `AGENTS.md` pull requests that remain `pending` until merged.
+- **`sanitize.mjs`**: Provides pattern redaction (`redactString`), active leak scanning (`fullLeakCheck` including live secret environment variables and RFC-1918 IPs), safe validation command filtering, and public evidence URL normalization.
+- **`canvas-server.mjs` & `canvas-ui/`**: Serves the two-view (**Memories** and **Shared**) side-panel UI over a loopback HTTP + SSE server with live `fs.watch` updates and dedicated-session launch bridges for mining and repository graduation.
 
-## Runtime Hooks (`extension.mjs`)
+## Session Hooks
 
-- **`onSessionStart`**: Initializes `~/.copilot/evo/`, triggers a throttled background `maybeAutoPull` from the configured sync repository, detects the active repository slug (`owner/repo`), and injects the active protocol plus matching starter/team/local experiences.
-- **`onUserPromptSubmitted`**: Extracts intent signals and strategy cues from each user prompt, recalls top matching experiences filtered by `repoScope` (automatically including repo-scoped rules during PR reviews), and watches for negative feedback cues to support automated downvoting or superseding.
-- **`onSubagentStart`**: Injects matching repository and review experiences (or parent-turn active rules) into delegated subagents such as `code-review`, recording subagent recall events.
-- **`onPreToolUse`**: Evaluates `guardrail` patterns (such as Windows heredoc safety warnings) against tool arguments before execution.
-- **`onPostToolUseFailure`**: Filters trivial editor/file-lookup errors and 10-second duplicate bursts, appends a sanitized `tool_failure` event tagged with session metadata, and recalls relevant `Fix` or `Rule` experiences.
-- **`onPostToolUse`**: Detects recovery transitions after failures, tracks cross-turn revisions, emits silent `additionalContext` capture and attribution checks on substantive mutating turns (skipping read-only queries), and bridges `store_memory` saves into `evo_solidify` so durable preferences also enter the Experience store.
-- **`onSessionEnd`**: Flushes remaining pending score deltas (`successCount`, `failureCount`, and `recallCount`) on team experiences and appends a `session_summary` event when failures or solidifications occurred.
-
-## Data Model & Scoring (`store.mjs`)
-
-Experiences are organized into three orthogonal categories stored in `knowledge.json`, `rules.json`, and `fixes.json`:
-
-- **`Knowledge`** (`knowledge.json` · Semantic memory): Domain, architecture, service-coupling, or platform behaviors and quirks (how a system works).
-- **`Rule`** (`rules.json` · Procedural memory): Actionable conventions, review checklists, guardrails, and step-by-step workflows (what to do).
-- **`Fix`** (`fixes.json` · Episodic troubleshooting): Concrete error symptoms, root causes, and verified resolutions (how to fix a failure).
-
-- **Scope (`scope`)**: `starter` (bundled read-only defaults), `local` (machine-local unshared entries), or `team` (sanitized entries shared via Git).
-- **Repository Scope (`repoScope`)**: `"*"` (`Cross-repo`) or `"owner/repo"` (normalized from `git remote.origin.url`). Repo-specific experiences receive a relevance boost in matching repositories and are filtered out of unrelated repositories.
-- **Provenance**: `sourceProject` (`owner/repo`, `local-git`, or `chat`), `author` (resolved from `COPILOT_EVO_AUTHOR`, local GitHub CLI login in `hosts.yml`, or `git config user.name`), and `updatedAt`.
-- **Lineage & Evidence**: `ruleId` (links a `Fix` to the `Rule` it applied), `parentId` (refinement chain), `supersedes` (hides outdated entries from default recall), `references` (sanitized `https://` PR, issue, commit, or docs links proving correctness), and pre-write `findSimilarAssets` similarity detection (warns and returns `similarCandidates` before creating near-duplicate entries without an explicit `id` or `allowDuplicate`).
-
-Each experience is automatically ranked by a composite `0–100` score across four weighted dimensions (`computeGdiBreakdown`):
-
-| Dimension | Weight | Signals Evaluated |
-| --- | --- | --- |
-| **Quality** | `35%` | Title clarity, summary depth, signal count, actionable steps/solution, and validation commands |
-| **Reliability** | `30%` | Logarithmic helpful uses (`successCount` from `upvote`/validation), pass rate (`success / totalRuns`), priority, and failure penalties (separate from `recallCount`) |
-| **Lineage** | `20%` | Team promotion, `ruleId` / `parentId` / `supersedes` connections, derived children, and pin status |
-| **Freshness** | `15%` | Recency decay based on `updatedAt` |
+- **`onSessionStart`**: Tracks the active working directory and triggers a non-blocking, 5-minute throttled inbound `syncSharedGuidance` pull from the connected private shared repository into Evo-managed `~/.copilot/` paths.
+- **`onPostToolUse`**: Records confirmed `store_memory` saves in the current turn via `turnMemoryTracker` without mutating or intercepting Copilot's native memory flow.
+- **`session.idle`**: Flushes any confirmed `store_memory` saves from the finished turn into a single grouped, non-blocking `session.log` notice and notifies open Canvas dashboards via SSE.
 
 ## Loopback Canvas Server (`canvas-server.mjs`)
 
-The **Copilot Evo** side panel (`evo-dashboard`) is served over an ephemeral loopback HTTP server bound exclusively to `127.0.0.1:0` with:
+The **Copilot Evo** side panel (`evo-dashboard`) runs on an ephemeral loopback HTTP server bound exclusively to `127.0.0.1:0` with:
 
-- Strict `Host`, `Origin`, and `Sec-Fetch-Site` validation on every request.
-- Per-process 256-bit `X-Evo-Token` authentication (`timingSafeEqual`) required on all `POST` mutations.
-- Strict Content Security Policy (`default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'`).
-- Server-Sent Events (`/api/events`) paired with `fs.watch` on `~/.copilot/evo/` for real-time cross-session updates.
-- Direct Copilot chat bridge (`POST /api/assets/refine` → `activeSession.send`) for inline experience refinement.
+- Strict `Host` and `Origin` validation on every request, permitting cross-site `GET`/`HEAD` asset loads for embedded WebViews while blocking cross-site `POST` mutations.
+- Per-process 256-bit `X-Evo-Token` validation (`timingSafeEqual`) required on all `POST /api/*` endpoints.
+- Strict Content Security Policy (`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'`) with zero inline scripts or inline event handlers.
+- Path-traversal protection (`safeUiFilePath`), `no-store`/`nosniff`/`no-referrer` headers, 15-second idle teardown delay for seamless close/reopen port reuse, and Server-Sent Events (`/api/events`) backed by `fs.watch` on `~/.copilot/evo/`.

@@ -1,7 +1,8 @@
 ---
-description: Inspect copilot-evo local store, active Experiences (Knowledge, Rules, and Fixes), and private Git sync status.
+description: Inspect Copilot Evo observed memories, shared guidance sync status, mining watermarks, and graduation records.
 ---
 
-# Evolution Status
+# Copilot Evo Status
 
-Call `evo_status` to inspect the current `copilot-evo` store, recent session signals, and sync repository configuration, then summarize the results concisely for the user.
+Call `evo_status` and present a concise summary covering observed Copilot Memory counts, connected shared guidance repository status (and any managed-path conflicts), incremental mining watermark stats, and local or repository PR graduation counts.
+

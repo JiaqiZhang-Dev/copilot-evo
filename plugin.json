@@ -1,18 +1,18 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "copilot-evo",
-  "description": "Self-evolving Experience (Knowledge, Rules & Fixes) memory and private Git-synced team sharing plugin for GitHub Copilot.",
-  "version": "0.19.0",
+  "description": "Native-loading companion for GitHub Copilot Memory, private Git-synced shared guidance under ~/.copilot/, incremental session mining, and dual graduation workflows.",
+  "version": "0.20.0",
   "author": {
     "name": "JiaqiZhang-Dev",
     "url": "https://github.com/JiaqiZhang-Dev"
   },
   "keywords": [
-    "self-evolution",
-    "experiences",
-    "rules",
-    "fixes",
-    "memory",
+    "copilot-memory",
+    "shared-guidance",
+    "instructions",
+    "skills",
+    "session-mining",
     "copilot-plugin"
   ],
   "extensions": {

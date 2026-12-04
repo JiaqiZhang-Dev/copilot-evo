@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Copilot Evo · EXP</title>
+    <title>Copilot Evo</title>
     <link rel="stylesheet" href="/app.css" />
   </head>
   <body>
@@ -11,172 +11,416 @@
       <header class="topbar">
         <div class="brand">
           <div class="brand-badge" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <defs>
-                <linearGradient id="helixBack" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#54aeff"/>
-                  <stop offset="100%" stop-color="#0969da"/>
-                </linearGradient>
-                <linearGradient id="helixFront" x1="20" y1="4" x2="4" y2="20" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#0550ae"/>
-                  <stop offset="100%" stop-color="#218bff"/>
-                </linearGradient>
-              </defs>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
               <g transform="rotate(35 12 12)">
-                <path d="M8.5 3.5C8.5 8.5 15.5 9.5 15.5 12C15.5 14.5 8.5 15.5 8.5 20.5" stroke="url(#helixBack)" stroke-width="2.5" stroke-linecap="round"/>
-                <path d="M15.5 3.5C15.5 8.5 8.5 9.5 8.5 12C8.5 14.5 15.5 15.5 15.5 20.5" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round"/>
-                <path d="M15.5 3.5C15.5 8.5 8.5 9.5 8.5 12C8.5 14.5 15.5 15.5 15.5 20.5" stroke="url(#helixFront)" stroke-width="2.5" stroke-linecap="round"/>
+                <path d="M8.5 3.5C8.5 8.5 15.5 9.5 15.5 12C15.5 14.5 8.5 15.5 8.5 20.5" stroke="currentColor" stroke-opacity="0.34" stroke-width="2.2" stroke-linecap="round" />
+                <path d="M15.5 3.5C15.5 8.5 8.5 9.5 8.5 12C8.5 14.5 15.5 15.5 15.5 20.5" stroke="var(--bg-subtle)" stroke-width="4.2" stroke-linecap="round" />
+                <path d="M15.5 3.5C15.5 8.5 8.5 9.5 8.5 12C8.5 14.5 15.5 15.5 15.5 20.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
               </g>
             </svg>
           </div>
           <div class="brand-meta">
             <h1>Copilot Evo</h1>
-            <p id="telemetry-line" class="telemetry" title="Loading store...">Loading...</p>
+            <p id="telemetry-line" class="telemetry">Loading…</p>
           </div>
         </div>
         <div class="actions">
-          <div class="mine-menu-wrap">
-            <button id="btn-mine-history" class="btn btn-quiet btn-icon" type="button" aria-haspopup="menu" aria-expanded="false" title="Mine recent sessions or schedule recurring mining">
+          <div class="menu-wrap">
+            <button id="btn-capture-menu" class="btn btn-quiet btn-icon" type="button" aria-haspopup="menu" aria-expanded="false" title="Configure proactive Copilot memory capture frequency">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M8 2.2v2.1M8 11.7v2.1M2.2 8h2.1M11.7 8h2.1M3.9 3.9l1.5 1.5M10.6 10.6l1.5 1.5M12.1 3.9l-1.5 1.5M5.4 10.6l-1.5 1.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+                <path d="M8.7 1.8 3.6 9h4l-.4 5.2L12.4 7h-4l.3-5.2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
               </svg>
-              <span>Mine</span>
+              <span id="capture-mode-label">Capture: Balanced</span>
               <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
-            <div id="mine-menu" class="mine-menu hidden" role="menu" aria-label="History mining actions">
-              <button id="btn-mine-now" class="mine-menu-item" type="button" role="menuitem">
-                <span class="mine-menu-title">Mine now (last 7 days)</span>
-                <span class="mine-menu-desc">Scan unmined Copilot sessions in chat</span>
+            <div id="capture-menu" class="dropdown-menu hidden" role="menu" aria-label="Memory capture mode">
+              <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="passive" aria-checked="false">
+                <span class="dropdown-title">Passive</span>
+                <span class="dropdown-desc">Native Copilot only</span>
               </button>
-              <button id="btn-mine-schedule" class="mine-menu-item" type="button" role="menuitem">
-                <span class="mine-menu-title">Schedule automation</span>
-                <span class="mine-menu-desc">Set up or manage recurring /evo-mine</span>
+              <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="balanced" aria-checked="true">
+                <span class="dropdown-title">Balanced · Recommended</span>
+                <span class="dropdown-desc">Live nudges, no extra turns</span>
+              </button>
+              <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="aggressive" aria-checked="false">
+                <span class="dropdown-title">Aggressive</span>
+                <span class="dropdown-desc">Adds end-of-task reflection</span>
               </button>
             </div>
           </div>
-          <button id="btn-team-repo" class="btn btn-quiet btn-icon" type="button" title="Configure private Git repository for team sharing">
+          <div class="menu-wrap">
+            <button id="btn-mine-menu" class="btn btn-quiet btn-icon" type="button" aria-haspopup="menu" aria-expanded="false" title="Mine local Copilot sessions in a dedicated session">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 2.2v2.1M8 11.7v2.1M2.2 8h2.1M11.7 8h2.1M3.9 3.9l1.5 1.5M10.6 10.6l1.5 1.5M12.1 3.9l-1.5 1.5M5.4 10.6l-1.5 1.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+              </svg>
+              <span>Mine</span>
+              <span id="mine-unmined-badge" class="mine-badge hidden">0</span>
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div id="mine-menu" class="dropdown-menu hidden" role="menu" aria-label="Session mining actions">
+              <button id="btn-mine-7d" class="dropdown-item" type="button" role="menuitem">
+                <span class="dropdown-title">Mine now (last 7 days)</span>
+                <span id="mine-7d-desc" class="dropdown-desc">Launch a dedicated session for unmined turns</span>
+              </button>
+              <button id="btn-mine-30d" class="dropdown-item" type="button" role="menuitem">
+                <span class="dropdown-title">Mine now (last 30 days)</span>
+                <span class="dropdown-desc">Wider lookback in a dedicated session</span>
+              </button>
+              <button id="btn-mine-schedule" class="dropdown-item" type="button" role="menuitem">
+                <span class="dropdown-title">Schedule recurring mining</span>
+                <span class="dropdown-desc">Create or review a personal automation</span>
+              </button>
+            </div>
+          </div>
+          <button id="btn-shared-repo" class="btn btn-quiet btn-icon" type="button" title="Connect or manage private shared guidance Git repository">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M5.5 11.5a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm0-7a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm6 3.5a2 2 0 1 1 0-4 2 2 0 0 1 0 4ZM5.5 4.5v3m0 0a3 3 0 0 0 3 3h1" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+              <path d="M4.5 3.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm7-5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM4.5 6.5V10m0-3.5c0 1.8 7 .5 7 0" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
             </svg>
-            <span id="team-repo-label">Connect Team Repo</span>
+            <span id="shared-repo-label">Shared repo</span>
           </button>
-          <button id="btn-pull" class="btn btn-quiet btn-icon hidden" type="button" title="Pull latest team experiences">
+          <button id="btn-sync-now" class="btn btn-quiet btn-icon hidden" type="button" title="Pull latest shared guidance into managed ~/.copilot/ paths">
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M8 2.4v8.2m0 0L5 7.6m3 3 3-3M3 10.6v2.1a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M13 7.5A5 5 0 0 0 4.3 4.2M3 8.5a5 5 0 0 0 8.7 3.3M4 2.2v2.3h2.3M12 13.8v-2.3H9.7" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             <span>Sync</span>
           </button>
         </div>
       </header>
 
-      <div id="banner" class="banner hidden"></div>
-      <div id="repo-modal" class="repo-modal hidden" role="dialog" aria-modal="true" aria-labelledby="repo-modal-title">
-        <div class="repo-modal-card">
-          <div class="repo-modal-head">
-            <h2 id="repo-modal-title">Private Team Repository</h2>
-            <button id="btn-repo-close" class="btn btn-close" type="button" title="Close">✕</button>
-          </div>
-          <p class="repo-modal-desc">Connect a dedicated private GitHub repository to share sanitized experiences with your team.</p>
-          <input id="repo-modal-input" class="repo-modal-input" type="url" placeholder="https://github.com/owner/copilot-evo-data" />
-          <div id="repo-modal-meta" class="repo-modal-meta hidden">
-            <span>Connected:</span>
-            <a id="repo-modal-link" class="repo-modal-link" href="#" target="_blank" rel="noopener noreferrer"></a>
-          </div>
-          <div id="repo-modal-loading" class="repo-modal-loading hidden">
-            <span class="loading-spinner" aria-hidden="true"></span>
-            <span id="repo-modal-loading-text">Connecting team repo...</span>
-          </div>
-          <div id="repo-modal-error" class="repo-modal-error hidden"></div>
-          <div class="repo-modal-actions">
-            <button id="btn-repo-connect" class="btn btn-primary" type="button">Connect Existing</button>
-            <button id="btn-repo-create" class="btn" type="button">Create Private Repo</button>
-            <button id="btn-repo-disconnect" class="btn btn-danger hidden" type="button">Disconnect</button>
-          </div>
+      <nav class="tabs-bar" aria-label="Primary views">
+        <div class="tabs" role="tablist">
+          <button id="tab-memories" class="tab active" type="button" role="tab" aria-selected="true">
+            Memories <span id="count-memories" class="tab-pill">0</span>
+          </button>
+          <button id="tab-local" class="tab" type="button" role="tab" aria-selected="false">
+            Instructions &amp; Skills <span id="count-local" class="tab-pill">0</span>
+          </button>
+          <button id="tab-shared" class="tab" type="button" role="tab" aria-selected="false">
+            Shared <span id="count-shared" class="tab-pill">0</span>
+            <span id="conflict-dot" class="conflict-dot hidden" title="Local managed-path conflict detected"></span>
+          </button>
+          <button id="tab-events" class="tab" type="button" role="tab" aria-selected="false">
+            Events <span id="count-events" class="tab-pill">0</span>
+          </button>
         </div>
-      </div>
-      <div id="loading-overlay" class="loading-overlay hidden" role="status" aria-live="polite" aria-busy="true">
-        <div class="loading-card">
-          <span class="loading-spinner" aria-hidden="true"></span>
-          <span id="loading-text" class="loading-text">Working...</span>
-        </div>
-      </div>
-      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-
-      <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="assets" type="button">Experiences <span id="count-assets" class="pill">0</span></button>
-        <button class="tab" data-tab="local" type="button">Local <span id="count-local" class="pill">0</span></button>
-        <button class="tab hidden" data-tab="contributors" hidden type="button">Leaderboard <span id="count-contributors" class="pill">0</span></button>
-        <button class="tab" data-tab="relationships" type="button">Relationships <span id="count-links" class="pill">0</span></button>
-        <button class="tab" data-tab="events" type="button">Events <span id="count-events" class="pill">0</span></button>
+        <a id="github-settings-link" class="tabs-meta-link" href="https://github.com/settings/copilot/memory" target="_blank" rel="noopener noreferrer" title="Read-only view observed from local Copilot session logs. Manage or delete memories in GitHub Copilot Memory settings.">
+          <span id="sessions-scanned-label">Local logs</span> · Manage on GitHub ↗
+        </a>
       </nav>
 
-      <section id="assets-toolbar" class="toolbar">
+      <div id="banner-slot" class="banner-slot hidden"></div>
+
+      <section class="toolbar" aria-label="Search and filters">
         <div class="search-row">
-          <input id="search-input" class="search" type="search" placeholder="Search experiences by title, summary, or signal..." />
-          <div class="kind-switch" role="group" aria-label="Experience kind">
-            <button class="seg active" data-kind="all" type="button">All</button>
-            <button class="seg" data-kind="Knowledge" type="button">Knowledge</button>
-            <button class="seg" data-kind="Rule" type="button">Rules</button>
-            <button class="seg" data-kind="Fix" type="button">Fixes</button>
+          <div id="memories-scope-switch" class="kind-switch" role="group" aria-label="Memory scope">
+            <button class="seg active" type="button" data-scope="all">All <span id="scope-count-all" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-scope="user">User <span id="scope-count-user" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-scope="repository">Repo <span id="scope-count-repo" class="seg-count">0</span></button>
+          </div>
+          <div id="local-scope-switch" class="kind-switch hidden" role="group" aria-label="Instructions and skills scope">
+            <button class="seg active" type="button" data-local-scope="all">All <span id="local-count-all" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-local-scope="user">User <span id="local-count-user" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-local-scope="repo">Repo <span id="local-count-repo" class="seg-count">0</span></button>
+          </div>
+          <div id="shared-kind-switch" class="kind-switch hidden" role="group" aria-label="Shared guidance kind">
+            <button class="seg active" type="button" data-shared-kind="all">All <span id="shared-count-all" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-shared-kind="instruction">Instructions <span id="shared-count-inst" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-shared-kind="skill">Skills <span id="shared-count-skill" class="seg-count">0</span></button>
+          </div>
+          <input id="search-input" class="search" type="search" placeholder="Search subject, fact, or repo…" aria-label="Filter items" />
+        </div>
+
+        <div id="local-filters" class="subbar hidden">
+          <div class="subbar-left">
+            <button class="chip active" type="button" data-local-kind="all">All types</button>
+            <button class="chip" type="button" data-local-kind="instruction">Instructions</button>
+            <button class="chip" type="button" data-local-kind="skill">Skills</button>
+          </div>
+          <div class="subbar-right">
+            <span id="local-shown-count" class="shown-count"></span>
           </div>
         </div>
-        <div class="filters-bar">
-          <div class="filters" id="scope-filters">
-            <button class="chip active" data-filter="all" type="button" id="chip-all">All</button>
-            <button class="chip" data-filter="team" type="button" id="chip-team">Team</button>
-            <button class="chip" data-filter="starter" type="button" id="chip-starter">Built-in</button>
+
+        <div id="events-filters" class="subbar hidden">
+          <div class="subbar-left">
+            <button class="chip active" type="button" data-event-kind="all">All events</button>
+            <button class="chip" type="button" data-event-kind="saved">Saved</button>
+            <button class="chip" type="button" data-event-kind="upvoted">Voted</button>
+            <button class="chip" type="button" data-event-kind="downvoted">Downvoted</button>
+            <button class="chip" type="button" data-event-kind="graduated">Graduated</button>
+            <button class="chip" type="button" data-event-kind="mined">Mined</button>
           </div>
-          <div class="filters filters-right">
-            <button class="chip chip-scope" id="chip-cross-repo" type="button">Cross-repo</button>
-            <button class="chip chip-scope" id="chip-repo-only" type="button">Repo-scoped</button>
-            <select id="sort-select" class="sort-select" aria-label="Sort experiences">
-              <option value="score">Sort: Score</option>
-              <option value="helpful">Sort: Helpful</option>
-              <option value="recalled">Sort: Recalled</option>
-              <option value="recent">Sort: Recent</option>
-              <option value="graduation">Sort: Graduate Ready</option>
+          <div class="subbar-right">
+            <span id="events-shown-count" class="shown-count"></span>
+          </div>
+        </div>
+
+        <div id="memories-subbar" class="subbar">
+          <div id="memories-subbar-left" class="subbar-left"></div>
+          <div id="memories-subbar-right" class="subbar-right">
+            <select id="repo-filter" class="compact-select hidden" aria-label="Filter by repository">
+              <option value="all">All repos</option>
             </select>
+            <select id="memories-sort" class="compact-select" aria-label="Sort observed memories" title="Order memories">
+              <option value="score">Highest score</option>
+              <option value="votes">Most voted</option>
+              <option value="graduation">Ready to graduate</option>
+              <option value="newest">Newest</option>
+              <option value="subject">Subject A–Z</option>
+            </select>
+            <span id="memories-shown-count" class="shown-count"></span>
+          </div>
+        </div>
+
+        <div id="shared-filters" class="subbar hidden">
+          <div class="subbar-left">
+            <button class="chip active" type="button" data-artifact="all">All types</button>
+            <button class="chip" type="button" data-artifact="path-scoped-instruction">Path</button>
+            <button class="chip" type="button" data-artifact="always-on-instruction">Always-on</button>
+            <button class="chip" type="button" data-artifact="cross-repo-skill">Cross-repo skill</button>
+            <button class="chip" type="button" data-artifact="repo-targeted-skill">Repo skill</button>
+          </div>
+          <div class="subbar-right">
+            <span id="shared-shown-count" class="shown-count"></span>
           </div>
         </div>
       </section>
 
-      <section id="contributors-toolbar" class="toolbar hidden">
-        <div class="contrib-bar">
-          <div class="kind-switch" role="group" aria-label="Group contributors by">
-            <button class="seg active" data-contrib-mode="author" type="button">By Author</button>
-            <button class="seg" data-contrib-mode="source" type="button">By Source</button>
-          </div>
-          <span class="muted">Team-shared only · Ranked by avg quality</span>
-        </div>
-      </section>
-
-      <section id="events-toolbar" class="toolbar hidden">
-        <div class="search-row">
-          <input id="event-search-input" class="search" type="search" placeholder="Search events by session, repo, experience, or signal..." />
-        </div>
-        <div class="filters-bar">
-          <div class="filters">
-            <button class="chip active" data-event-filter="all" type="button">All</button>
-            <button class="chip" data-event-filter="reuses" type="button">Applied</button>
-            <button class="chip" data-event-filter="evolution" type="button">Changes</button>
-            <button class="chip" data-event-filter="signals" type="button">Failures</button>
-          </div>
-          <button id="chip-event-session" class="chip chip-repo" data-event-session="current" type="button">This Session</button>
-        </div>
-      </section>
-
-      <main id="content" class="content">
-        <div id="list-pane" class="list-pane"></div>
-        <div id="pane-splitter" class="pane-splitter" role="separator" aria-orientation="horizontal" title="Drag to resize">
+      <main id="content" class="content single-pane">
+        <section id="list-pane" class="list-pane" aria-label="Items list">
+          <div id="item-list" class="item-list"></div>
+        </section>
+        <div id="pane-splitter" class="pane-splitter hidden" role="separator" aria-orientation="horizontal" title="Drag to resize">
           <span class="splitter-grip" aria-hidden="true"></span>
         </div>
-        <aside id="detail-pane" class="detail-pane">
-          <div class="empty">Select an Experience to inspect its signals, steps, and validation evidence.</div>
+        <aside id="detail-pane" class="detail-pane hidden" aria-label="Item details">
+          <div id="detail-content" class="detail-content"></div>
         </aside>
       </main>
     </div>
-    <script type="module" src="/app.js"></script>
+
+    <!-- Shared Repo Modal -->
+    <div id="modal-repo" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-repo-title">
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="modal-repo-title">Private Shared Guidance Repository</h2>
+          <button class="btn-close" type="button" data-close-modal="modal-repo" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="help-text">
+            Sync team instructions and skills from a private Git repository into Evo-managed paths under <code>~/.copilot/</code>. User-authored files are never overwritten.
+          </p>
+          <div id="repo-connected-summary" class="info-box hidden"></div>
+          <div id="repo-modal-error" class="safety-box safety-danger hidden"></div>
+          <label class="field">
+            <span>GitHub repository (<code>owner/repo</code>) or Git URL</span>
+            <input id="input-repo-slug" class="text-input" type="text" placeholder="my-org/team-copilot-guidance" />
+          </label>
+          <label class="checkbox-row">
+            <input id="input-repo-create" type="checkbox" />
+            <span>Create a new private GitHub repository if it does not exist (uses <code>gh</code>)</span>
+          </label>
+          <div id="repo-disconnect-row" class="disconnect-box hidden">
+            <label class="checkbox-row">
+              <input id="input-remove-managed" type="checkbox" checked />
+              <span>Remove Evo-managed copies from <code>~/.copilot/</code> on disconnect</span>
+            </label>
+            <button id="btn-repo-disconnect" class="btn btn-danger-quiet" type="button">Disconnect repository</button>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-quiet" type="button" data-close-modal="modal-repo">Cancel</button>
+          <button id="btn-repo-connect" class="btn btn-primary" type="button">Connect &amp; Sync</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Share with Team Modal -->
+    <div id="modal-share" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-share-title">
+      <div class="modal modal-wide">
+        <div class="modal-head">
+          <h2 id="modal-share-title">Share Sanitized Copy to Team</h2>
+          <button class="btn-close" type="button" data-close-modal="modal-share" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="help-text">
+            Creates a sanitized copy in your connected shared guidance repository. Your original Copilot memory is never modified or deleted.
+          </p>
+          <div id="share-modal-error" class="safety-box safety-danger hidden"></div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Artifact format</span>
+              <select id="share-artifact-type" class="text-input">
+                <option value="path-scoped-instruction">Path-scoped instruction (applyTo)</option>
+                <option value="always-on-instruction">Always-on instruction (concise rule)</option>
+                <option value="cross-repo-skill">Cross-repo skill (SKILL.md)</option>
+                <option value="repo-targeted-skill">Repo-targeted skill (SKILL.md + references)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Slug / name</span>
+              <input id="share-slug" class="text-input" type="text" placeholder="my-guidance-slug" />
+            </label>
+          </div>
+          <div class="form-grid">
+            <label id="share-applyto-field" class="field">
+              <span>applyTo glob</span>
+              <input id="share-applyto" class="text-input" type="text" placeholder="**/*.ts" />
+            </label>
+            <label id="share-targetrepo-field" class="field hidden">
+              <span>Target repository (<code>owner/repo</code>)</span>
+              <input id="share-targetrepo" class="text-input" type="text" placeholder="owner/repo" />
+            </label>
+            <label class="field">
+              <span>Commit message</span>
+              <input id="share-commit-msg" class="text-input" type="text" placeholder="copilot-evo: share guidance" />
+            </label>
+          </div>
+          <div class="preview-toolbar">
+            <span id="share-target-path" class="mono-path"></span>
+            <button id="btn-share-refresh" class="btn btn-quiet btn-xs" type="button">Regenerate sanitized draft</button>
+          </div>
+          <div id="share-safety-box" class="safety-box hidden"></div>
+          <label class="field">
+            <span>Review &amp; edit sanitized Markdown before publishing</span>
+            <textarea id="share-content" class="code-textarea" rows="11"></textarea>
+          </label>
+          <div id="share-extra-files" class="extra-files hidden"></div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-quiet" type="button" data-close-modal="modal-share">Cancel</button>
+          <button id="btn-share-publish" class="btn btn-primary" type="button">Confirm &amp; Publish to Shared Repo</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Local User Graduation Modal (Path 4a) -->
+    <div id="modal-user-grad" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-user-grad-title">
+      <div class="modal modal-wide">
+        <div class="modal-head">
+          <h2 id="modal-user-grad-title">Graduate User Memory to ~/.copilot/</h2>
+          <button class="btn-close" type="button" data-close-modal="modal-user-grad" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="help-text">
+            Promotes this personal user memory directly into your local Copilot customization files so Copilot loads it deterministically across repositories.
+          </p>
+          <div id="ugrad-modal-error" class="safety-box safety-danger hidden"></div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Target asset</span>
+              <select id="ugrad-target-type" class="text-input">
+                <option value="copilot-instructions">~/.copilot/copilot-instructions.md (append)</option>
+                <option value="instructions-file">~/.copilot/instructions/&lt;slug&gt;.instructions.md</option>
+                <option value="skill">~/.copilot/skills/&lt;slug&gt;/SKILL.md</option>
+              </select>
+            </label>
+            <label id="ugrad-slug-field" class="field">
+              <span>Slug / name</span>
+              <input id="ugrad-slug" class="text-input" type="text" placeholder="my-rule" />
+            </label>
+            <label id="ugrad-applyto-field" class="field hidden">
+              <span>applyTo glob</span>
+              <input id="ugrad-applyto" class="text-input" type="text" placeholder="**/*" />
+            </label>
+          </div>
+          <div class="preview-toolbar">
+            <span id="ugrad-target-path" class="mono-path"></span>
+            <button id="btn-ugrad-refresh" class="btn btn-quiet btn-xs" type="button">Check duplicates &amp; preview</button>
+          </div>
+          <div id="ugrad-warnings-box" class="safety-box hidden"></div>
+          <label class="field">
+            <span>Review &amp; edit content to write</span>
+            <textarea id="ugrad-content" class="code-textarea" rows="10"></textarea>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-quiet" type="button" data-close-modal="modal-user-grad">Cancel</button>
+          <button id="btn-ugrad-apply" class="btn btn-primary" type="button">Confirm &amp; Write to ~/.copilot/</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Edit Shared Item Modal -->
+    <div id="modal-edit-shared" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-edit-title">
+      <div class="modal modal-wide">
+        <div class="modal-head">
+          <h2 id="modal-edit-title">Edit Shared Guidance</h2>
+          <button class="btn-close" type="button" data-close-modal="modal-edit-shared" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <div id="edit-modal-error" class="safety-box safety-danger hidden"></div>
+          <p id="edit-shared-path" class="mono-path"></p>
+          <label class="field">
+            <span>Markdown content</span>
+            <textarea id="edit-shared-content" class="code-textarea" rows="13"></textarea>
+          </label>
+          <label class="field">
+            <span>Commit message</span>
+            <input id="edit-shared-commit" class="text-input" type="text" placeholder="copilot-evo: update guidance" />
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-quiet" type="button" data-close-modal="modal-edit-shared">Cancel</button>
+          <button id="btn-edit-shared-save" class="btn btn-primary" type="button">Confirm, Commit &amp; Push</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Remove Shared Item Modal -->
+    <div id="modal-remove-shared" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-remove-title">
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="modal-remove-title">Remove Shared Guidance</h2>
+          <button class="btn-close" type="button" data-close-modal="modal-remove-shared" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <div id="remove-modal-error" class="safety-box safety-danger hidden"></div>
+          <p class="help-text">
+            This will remove <strong id="remove-shared-path" class="mono-inline"></strong> from the connected shared Git repository, push the removal commit, and remove its Evo-managed copy under <code>~/.copilot/</code>.
+          </p>
+          <label class="field">
+            <span>Commit message</span>
+            <input id="remove-shared-commit" class="text-input" type="text" placeholder="copilot-evo: remove guidance" />
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-quiet" type="button" data-close-modal="modal-remove-shared">Cancel</button>
+          <button id="btn-remove-shared-confirm" class="btn btn-danger" type="button">Confirm &amp; Remove</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Copilot Launch (Graduate / Share with Team) Modal -->
+    <div id="modal-copilot-launch" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="copilot-launch-title">
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="copilot-launch-title">Graduate</h2>
+          <button class="btn-close" type="button" data-close-modal="modal-copilot-launch" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <p id="copilot-launch-desc" class="help-text"></p>
+          <div id="copilot-launch-context" class="info-box"></div>
+          <div id="copilot-launch-error" class="safety-box safety-danger hidden"></div>
+          <label class="field">
+            <span>Refinement note <span class="muted">(optional)</span></span>
+            <textarea id="copilot-launch-notes" class="text-input launch-notes-input" rows="3" placeholder="Optional instructions for Copilot…"></textarea>
+            <span class="launch-hint">Leave blank to let Copilot decide scope, target file, and phrasing. Press Ctrl+Enter to launch.</span>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-quiet" type="button" data-close-modal="modal-copilot-launch">Cancel</button>
+          <button id="btn-copilot-launch-submit" class="btn btn-primary" type="button"></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script src="/app.js"></script>
   </body>
 </html>
