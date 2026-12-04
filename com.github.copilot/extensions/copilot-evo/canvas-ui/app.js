@@ -1463,7 +1463,7 @@
         !isReadOnly
           ? `<div class="detail-action-bar">
                <div class="inline-copilot-bar">
-                 <input id="shared-copilot-prompt" class="inline-copilot-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Ask Copilot to edit this guidance…" autocomplete="off" />
+                 <input id="shared-copilot-prompt" class="inline-copilot-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Ask Copilot to edit this guidance…" aria-label="Ask Copilot to edit this guidance" autocomplete="off" />
                  <button id="btn-shared-edit-copilot" class="btn btn-primary" type="button" title="Launch a new Copilot session to refine this shared guidance">${ICON_SPARKLE}Edit in Copilot</button>
                </div>
              </div>`
@@ -1474,7 +1474,7 @@
       <p class="detail-box mono-inline">${escapeHtml(item.localPath || "")}</p>
 
       <div class="section-label-row">
-        <div class="section-label">Content</div>
+        ${!isReadOnly ? `<label for="shared-inline-content" class="section-label">Content</label>` : `<div class="section-label">Content</div>`}
         ${!isReadOnly ? `<span class="section-hint">Edit directly below</span>` : ""}
       </div>
       ${
@@ -1700,7 +1700,17 @@
   }
 
   async function loadSnapshot(applyServerViewState = false) {
+    const prevRepo = snapshot?.shared?.config?.repo || "";
+    const prevBranch = snapshot?.shared?.config?.branch || "";
+    const prevConnected = Boolean(snapshot?.shared?.connected);
     snapshot = await apiGet("/api/state");
+    const nextRepo = snapshot?.shared?.config?.repo || "";
+    const nextBranch = snapshot?.shared?.config?.branch || "";
+    const nextConnected = Boolean(snapshot?.shared?.connected);
+    if (prevRepo !== nextRepo || prevBranch !== nextBranch || prevConnected !== nextConnected) {
+      sharedDrafts.clear();
+      sharedEditPrompts.clear();
+    }
     if (applyServerViewState && snapshot.viewState) {
       state.tab = snapshot.viewState.tab === "shared" ? "shared" : "memories";
       if (snapshot.viewState.scope) state.scope = snapshot.viewState.scope;
