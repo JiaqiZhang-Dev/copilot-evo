@@ -14,6 +14,9 @@
   };
 
   const ICON_SPARKLE = `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>`;
+  const ICON_FOLDER = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 4.25A1 1 0 0 1 3.25 3.25h3.1l1.3 1.5h5.1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1v-7.5Z"/></svg>`;
+  const ICON_GIT_PR = `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z"/></svg>`;
+  const ICON_PEOPLE = `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 5.5a3.5 3.5 0 1 1 5.898 2.549 5.508 5.508 0 0 1 3.034 4.084.75.75 0 1 1-1.482.235 4 4 0 0 0-7.9 0 .75.75 0 0 1-1.482-.236A5.507 5.507 0 0 1 3.102 8.05 3.493 3.493 0 0 1 2 5.5ZM11 4a3.001 3.001 0 0 1 2.22 5.018 5.01 5.01 0 0 1 2.56 3.012.749.749 0 0 1-.885.954.752.752 0 0 1-.549-.514 3.507 3.507 0 0 0-2.522-2.372.75.75 0 0 1-.574-.73v-.352a.75.75 0 0 1 .416-.672A1.5 1.5 0 0 0 11 5.5.75.75 0 0 1 11 4Zm-5.5-.5a2 2 0 1 0-.001 3.999A2 2 0 0 0 5.5 3.5Z"/></svg>`;
   const ICON_TRASH = `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 1 1 1.492-.15ZM6.5 1.75V3h3V1.75a.25.25 0 0 0-.25-.25h-2.5a.25.25 0 0 0-.25.25Z"></path></svg>`;
   const ICON_THUMB_UP = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 7.2V13.5H3a.8.8 0 0 1-.8-.8V8a.8.8 0 0 1 .8-.8h2.5Zm0 0 2.3-4.6a1.1 1.1 0 0 1 1.9.7V6h3.2a1.1 1.1 0 0 1 1.1 1.3l-.9 5.1a1.2 1.2 0 0 1-1.2 1.1H5.5"/></svg>`;
   const ICON_THUMB_DOWN = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8.8V2.5H3a.8.8 0 0 0-.8.8V8a.8.8 0 0 0 .8.8h2.5Zm0 0 2.3 4.6a1.1 1.1 0 0 0 1.9-.7V10h3.2a1.1 1.1 0 0 0 1.1-1.3l-.9-5.1a1.2 1.2 0 0 0-1.2-1.1H5.5"/></svg>`;
@@ -26,10 +29,10 @@
     repo: "all",
     signal: "all", // all | graduate | voted | downvoted | graduated
     sort: "score", // votes | graduation | newest | subject
-    sharedKind: "all",
-    artifactType: "all",
-    localScope: "all",
-    localKind: "all",
+    sharedScope: "all", // all | cross-repo | repo
+    sharedRepo: "all",
+    sharedSignal: "all", // all | voted | downvoted
+    sharedSort: "score", // score | votes | newest
     eventKind: "all",
     search: "",
     selectedId: "",
@@ -39,8 +42,8 @@
   let activeShareExtraFiles = [];
   let activeShareBlocked = false;
   let activeUserGradMemory = null;
-  let activeEditSharedItem = null;
   let activeRemoveSharedItem = null;
+  const sharedEditPrompts = new Map();
   let repoFilterTouched = false;
   let toastTimer = null;
 
@@ -296,9 +299,6 @@
             Math.min(100, Math.round(((up + 0.5) / (up + down + 1)) * 75 + Math.min(25, up * 2.5) - down * 12)),
           );
 
-    const recalls = Number(item.recallCount) || 0;
-    const recall = recalls > 0 ? Math.min(100, Math.round(Math.log2(recalls + 1) * 28)) : 10;
-
     const bodyLen = String(item.body || item.description || "").trim().length;
     const hasTitle = String(item.title || "").trim().length >= 3;
     const hasScope = Boolean(item.targetRepo || item.applyTo);
@@ -313,13 +313,12 @@
       }
     }
 
-    const total = Number((reliability * 0.45 + recall * 0.25 + clarity * 0.15 + freshness * 0.15).toFixed(1));
+    const total = Number((reliability * 0.6 + clarity * 0.2 + freshness * 0.2).toFixed(1));
     const tooltip = [
       `Score ${total.toFixed(1)}`,
-      `• Verification ${reliability} × 45% (${(reliability * 0.45).toFixed(1)})`,
-      `• Recall ${recall} × 25% (${(recall * 0.25).toFixed(1)})`,
-      `• Clarity ${clarity} × 15% (${(clarity * 0.15).toFixed(1)})`,
-      `• Freshness ${freshness} × 15% (${(freshness * 0.15).toFixed(1)})`,
+      `• Verification ${reliability} × 60% (${(reliability * 0.6).toFixed(1)})`,
+      `• Clarity ${clarity} × 20% (${(clarity * 0.2).toFixed(1)})`,
+      `• Freshness ${freshness} × 20% (${(freshness * 0.2).toFixed(1)})`,
     ].join("\n");
 
     return { total, text: total.toFixed(1), tooltip };
@@ -416,21 +415,92 @@
     return sorted;
   }
 
-  function getFilteredShared() {
+  function getScopedSharedBase() {
     const list = snapshot?.shared?.items || [];
+    return list.filter((item) => {
+      const isRepo = Boolean(item.targetRepo);
+      if (state.sharedScope === "cross-repo" && isRepo) return false;
+      if (state.sharedScope === "repo" && !isRepo) return false;
+      if (state.sharedRepo !== "all" && (item.targetRepo || "") !== state.sharedRepo) return false;
+      return true;
+    });
+  }
+
+  function getFilteredShared() {
+    const list = getScopedSharedBase();
     const q = state.search.trim().toLowerCase();
     const filtered = list.filter((item) => {
-      if (state.sharedKind === "instruction" && item.kind !== "instruction") return false;
-      if (state.sharedKind === "skill" && item.kind !== "skill") return false;
-      if (state.artifactType !== "all" && item.artifactType !== state.artifactType) return false;
+      if (state.sharedSignal === "voted" && (Number(item.upvotes) || 0) <= 0 && (Number(item.downvotes) || 0) <= 0) return false;
+      if (state.sharedSignal === "downvoted" && (Number(item.downvotes) || 0) <= 0) return false;
       if (!q) return true;
       const hay = `${item.id || ""} ${item.title} ${item.author || ""} ${item.slug || ""} ${item.relativePath} ${item.description} ${item.applyTo} ${item.targetRepo} ${item.content}`.toLowerCase();
       return hay.includes(q);
     });
-    return filtered.sort((a, b) => {
-      const diff = computeSharedScore(b).total - computeSharedScore(a).total;
-      if (diff !== 0) return diff;
-      return (a.title || a.relativePath).localeCompare(b.title || b.relativePath);
+    const sorted = [...filtered];
+    if (state.sharedSort === "votes") {
+      sorted.sort((a, b) => {
+        const diff = (Number(b.upvotes) || 0) - (Number(a.upvotes) || 0);
+        if (diff !== 0) return diff;
+        return computeSharedScore(b).total - computeSharedScore(a).total;
+      });
+    } else if (state.sharedSort === "newest") {
+      sorted.sort((a, b) => {
+        const diff = tsMs(b.updatedAt) - tsMs(a.updatedAt);
+        if (diff !== 0) return diff;
+        return cmpText(a.title || a.relativePath, b.title || b.relativePath);
+      });
+    } else {
+      sorted.sort((a, b) => {
+        const diff = computeSharedScore(b).total - computeSharedScore(a).total;
+        if (diff !== 0) return diff;
+        return (a.title || a.relativePath).localeCompare(b.title || b.relativePath);
+      });
+    }
+    return sorted;
+  }
+
+  function renderSharedSubbar() {
+    const left = $("shared-subbar-left");
+    const repoSelect = $("shared-repo-filter");
+    const allShared = snapshot?.shared?.items || [];
+    const repoCounts = new Map();
+    for (const item of allShared) {
+      if (!item.targetRepo) continue;
+      repoCounts.set(item.targetRepo, (repoCounts.get(item.targetRepo) || 0) + 1);
+    }
+    const repoEntries = Array.from(repoCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    repoSelect.innerHTML = `<option value="all">All repos (${repoEntries.length})</option>${repoEntries
+      .map(([repo, count]) => `<option value="${escapeHtml(repo)}">${escapeHtml(shortRepoName(repo))} (${count})</option>`)
+      .join("")}`;
+    const validRepo = repoEntries.some(([r]) => r === state.sharedRepo);
+    if (!validRepo) state.sharedRepo = "all";
+    repoSelect.value = state.sharedRepo;
+    repoSelect.classList.toggle("is-filtered", state.sharedRepo !== "all");
+    repoSelect.classList.toggle("hidden", repoEntries.length === 0 || state.sharedScope === "cross-repo");
+    $("shared-sort").value = state.sharedSort;
+
+    const base = getScopedSharedBase();
+    const votedCount = base.filter((i) => (Number(i.upvotes) || 0) > 0 || (Number(i.downvotes) || 0) > 0).length;
+    const downvotedCount = base.filter((i) => (Number(i.downvotes) || 0) > 0).length;
+
+    if (state.sharedSignal === "downvoted" && downvotedCount === 0) state.sharedSignal = "all";
+
+    const chips = [
+      `<button class="chip${state.sharedSignal === "all" ? " active" : ""}" type="button" data-shared-signal="all">All</button>`,
+      `<button class="chip${state.sharedSignal === "voted" ? " active" : ""}" type="button" data-shared-signal="voted" title="Show shared items with local votes">Voted <span class="chip-count">${votedCount}</span></button>`,
+    ];
+    if (downvotedCount > 0 || state.sharedSignal === "downvoted") {
+      chips.push(
+        `<button class="chip${state.sharedSignal === "downvoted" ? " active" : ""}" type="button" data-shared-signal="downvoted" title="Show shared items downvoted locally">Downvoted <span class="chip-count">${downvotedCount}</span></button>`
+      );
+    }
+    left.innerHTML = chips.join("");
+    left.querySelectorAll("[data-shared-signal]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.sharedSignal = btn.dataset.sharedSignal;
+        state.selectedId = "";
+        render();
+      });
     });
   }
 
@@ -563,7 +633,6 @@
     telemetry.title = telemetry.textContent;
 
     $("count-memories").textContent = String(counts.memories);
-    $("count-local").textContent = String(counts.localAssets || 0);
     $("count-shared").textContent = String(counts.shared);
     $("count-events").textContent = String(counts.events || 0);
     $("conflict-dot").classList.toggle("hidden", !(counts.conflicts > 0));
@@ -579,15 +648,12 @@
     $("scope-count-user").textContent = String(userMemCount);
     $("scope-count-repo").textContent = String(repoMemCount);
 
-    const localItems = snapshot.localAssets || [];
-    $("local-count-all").textContent = String(localItems.length);
-    $("local-count-user").textContent = String(localItems.filter((i) => i.scope === "user").length);
-    $("local-count-repo").textContent = String(localItems.filter((i) => i.scope === "repo").length);
-
     const sharedItems = snapshot.shared?.items || [];
+    const crossSharedCount = sharedItems.filter((i) => !i.targetRepo).length;
+    const repoSharedCount = sharedItems.filter((i) => Boolean(i.targetRepo)).length;
     $("shared-count-all").textContent = String(sharedItems.length);
-    $("shared-count-inst").textContent = String(sharedItems.filter((i) => i.kind === "instruction").length);
-    $("shared-count-skill").textContent = String(sharedItems.filter((i) => i.kind === "skill").length);
+    $("shared-count-cross").textContent = String(crossSharedCount);
+    $("shared-count-repo").textContent = String(repoSharedCount);
 
     $("shared-repo-label").textContent = shared.connected ? "Sync" : "Connect";
     $("shared-repo-caret")?.classList.toggle("hidden", !shared.connected);
@@ -624,8 +690,6 @@
 
     $("tab-memories").classList.toggle("active", state.tab === "memories");
     $("tab-memories").setAttribute("aria-selected", String(state.tab === "memories"));
-    $("tab-local").classList.toggle("active", state.tab === "local");
-    $("tab-local").setAttribute("aria-selected", String(state.tab === "local"));
     $("tab-shared").classList.toggle("active", state.tab === "shared");
     $("tab-shared").setAttribute("aria-selected", String(state.tab === "shared"));
     $("tab-events").classList.toggle("active", state.tab === "events");
@@ -634,36 +698,23 @@
     $("memories-scope-switch").classList.toggle("hidden", state.tab !== "memories");
     $("memories-sort").classList.toggle("hidden", state.tab !== "memories");
     $("memories-subbar").classList.toggle("hidden", state.tab !== "memories");
-    $("local-scope-switch").classList.toggle("hidden", state.tab !== "local");
-    $("local-filters").classList.toggle("hidden", state.tab !== "local");
-    $("shared-kind-switch").classList.toggle("hidden", state.tab !== "shared");
-    $("shared-filters").classList.toggle("hidden", state.tab !== "shared");
+    $("shared-scope-switch").classList.toggle("hidden", state.tab !== "shared");
+    $("shared-subbar").classList.toggle("hidden", state.tab !== "shared");
     $("events-filters").classList.toggle("hidden", state.tab !== "events");
     $("search-input").placeholder =
       state.tab === "memories"
         ? "Search subject, fact, or repo…"
-        : state.tab === "local"
-          ? "Search instructions, skills, or paths…"
-          : state.tab === "events"
-            ? "Search events by subject, action, or repo…"
-            : "Search shared instructions and skills…";
+        : state.tab === "events"
+          ? "Search events by subject, action, or repo…"
+          : "Search shared guidance, repo, or author…";
 
     $("memories-sort").value = state.sort;
 
     document.querySelectorAll("#memories-scope-switch .seg").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.scope === state.scope);
     });
-    document.querySelectorAll("#local-scope-switch .seg").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.localScope === state.localScope);
-    });
-    document.querySelectorAll("#local-filters .chip").forEach((chip) => {
-      chip.classList.toggle("active", chip.dataset.localKind === state.localKind);
-    });
-    document.querySelectorAll("#shared-kind-switch .seg").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.sharedKind === state.sharedKind);
-    });
-    document.querySelectorAll("#shared-filters .chip").forEach((chip) => {
-      chip.classList.toggle("active", chip.dataset.artifact === state.artifactType);
+    document.querySelectorAll("#shared-scope-switch .seg").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.sharedScope === state.sharedScope);
     });
     document.querySelectorAll("#events-filters .chip").forEach((chip) => {
       chip.classList.toggle("active", chip.dataset.eventKind === state.eventKind);
@@ -671,6 +722,8 @@
 
     if (state.tab === "memories") {
       renderMemoriesSubbar();
+    } else if (state.tab === "shared") {
+      renderSharedSubbar();
     }
   }
 
@@ -870,10 +923,10 @@
         <div class="detail-action-group">
           ${
             isRepo
-              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into a .github/ instruction or skill PR"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Graduate</button>`
-              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into ~/.copilot/ instructions or skills"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Graduate</button>`
+              ? `<button id="btn-detail-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into a .github/ instruction or skill PR">${ICON_GIT_PR}Graduate to repo</button>`
+              : `<button id="btn-detail-grad-user" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this memory into ~/.copilot/ instructions or skills">${ICON_FOLDER}Graduate to local</button>`
           }
-          <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Launch a dedicated Copilot session to refine and share this with your team" : "Connect a private shared repo first to share with your team"}"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>Share with team</button>
+          <button id="btn-detail-share" class="btn" type="button" title="${sharedConnected ? "Launch a dedicated Copilot session to refine and share this with your team" : "Connect a private shared repo first to share with your team"}">${ICON_PEOPLE}Share with team</button>
         </div>
         <a class="btn-danger-ghost" href="${escapeHtml(settingsUrl)}" target="_blank" rel="noopener noreferrer" title="Delete or manage this memory in GitHub Copilot Memory settings"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.575l-.66-6.6a.75.75 0 1 1 1.492-.15ZM6.5 1.75V3h3V1.75a.25.25 0 0 0-.25-.25h-2.5a.25.25 0 0 0-.25.25Z"></path></svg>Delete on GitHub</a>
       </div>
@@ -987,18 +1040,6 @@
     });
   }
 
-  function getFilteredLocalAssets() {
-    const list = snapshot?.localAssets || [];
-    const q = state.search.trim().toLowerCase();
-    return list.filter((item) => {
-      if (state.localScope !== "all" && item.scope !== state.localScope) return false;
-      if (state.localKind !== "all" && item.kind !== state.localKind) return false;
-      if (!q) return true;
-      const hay = `${item.title} ${item.description} ${item.relativePath} ${item.applyTo} ${item.content}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }
-
   function getFilteredEvents() {
     const list = snapshot?.events || [];
     const q = state.search.trim().toLowerCase();
@@ -1007,129 +1048,6 @@
       if (!q) return true;
       const hay = `${ev.title} ${ev.summary} ${ev.meta} ${ev.kind}`.toLowerCase();
       return hay.includes(q);
-    });
-  }
-
-  function renderLocalList(items) {
-    const container = $("item-list");
-    const total = (snapshot?.localAssets || []).length;
-    $("local-shown-count").textContent = items.length === total ? `${items.length}` : `${items.length} of ${total}`;
-
-    if (!items.length) {
-      const hasQuery = Boolean(state.search.trim()) || state.localKind !== "all";
-      const allAssets = snapshot?.localAssets || [];
-      const scopeHasItems =
-        state.localScope === "all"
-          ? allAssets.length > 0
-          : allAssets.some((item) => item.scope === state.localScope);
-
-      let title = "No instructions or skills";
-      let body =
-        "Graduate a memory or author files in <code>~/.copilot/</code> (or <code>.github/</code> inside a repository session) to see them here.";
-
-      if (hasQuery && scopeHasItems) {
-        title = "No matching instructions or skills";
-        body = "Try clearing your search or switching the type filter.";
-      } else if (state.localScope === "repo") {
-        if (!snapshot?.currentRepo) {
-          title = "No repository workspace open";
-          body =
-            "Open Copilot Evo from a repository session to view <code>.github/skills/</code>, <code>.github/instructions/</code>, <code>.github/copilot-instructions.md</code>, and <code>AGENTS.md</code>.";
-        } else {
-          title = `No repository assets in ${escapeHtml(snapshot.currentRepo)}`;
-          body =
-            "Graduate a repository memory or add files in <code>.github/skills/</code>, <code>.github/instructions/</code>, <code>.github/copilot-instructions.md</code>, or <code>AGENTS.md</code>.";
-        }
-      } else if (state.localScope === "user") {
-        title = "No user instructions or skills";
-        body =
-          "Graduate a user memory or add files in <code>~/.copilot/</code> (<code>copilot-instructions.md</code>, <code>instructions/</code>, or <code>skills/</code>).";
-      }
-
-      container.innerHTML = `
-        <div class="empty-state">
-          <h3>${title}</h3>
-          <p>${body}</p>
-        </div>
-      `;
-      return;
-    }
-
-    const headHtml = `
-      <div class="list-head" aria-hidden="true">
-        <span class="list-head-rank">#</span>
-        <span class="list-head-main">Instruction / Skill</span>
-      </div>
-    `;
-
-    container.innerHTML = `${headHtml}${items
-      .map((item, idx) => {
-        const selected = item.id === state.selectedId ? " selected" : "";
-        const scopeTag = item.scope === "repo" ? `<span class="row-kind is-repo">Repo</span>` : `<span class="row-kind is-user">User</span>`;
-        const kindTag = `<span class="row-kind ${item.kind === "skill" ? "is-skill" : "is-instruction"}">${item.kind === "skill" ? "Skill" : "Instruction"}</span>`;
-        const syncedTag = item.managedByShared ? `<span class="status-tag">Synced</span>` : "";
-        const updatedLabel = formatTimePhrase("Updated", item.updatedAt);
-        const footParts = [
-          `<span class="exp-origin">${escapeHtml(item.relativePath)}</span>`,
-          item.applyTo ? `<span class="exp-time">${escapeHtml(item.applyTo)}</span>` : "",
-          updatedLabel ? `<span class="exp-time" title="Updated at ${escapeHtml(formatLocalTime(item.updatedAt))}">${escapeHtml(updatedLabel)}</span>` : "",
-        ].filter(Boolean);
-
-        return `
-          <div class="mem-row no-metrics${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(item.id)}">
-            <span class="exp-rank">${idx + 1}</span>
-            <div class="mem-row-body">
-              <div class="mem-row-top">
-                <div class="mem-row-title-group">
-                  ${scopeTag}
-                  ${kindTag}
-                  <span class="exp-title">${escapeHtml(item.title)}</span>
-                  ${syncedTag}
-                </div>
-              </div>
-              ${item.description ? `<div class="exp-summary">${escapeHtml(item.description)}</div>` : ""}
-              <div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>
-            </div>
-          </div>
-        `;
-      })
-      .join("")}`;
-  }
-
-  function renderLocalDetail(item) {
-    const pane = $("detail-content");
-    if (!item) {
-      pane.innerHTML = "";
-      return;
-    }
-    const scopeLabel = item.scope === "repo" ? "Repository (.github/)" : "Personal (~/.copilot/)";
-    pane.innerHTML = `
-      <div class="detail-top">
-        <div class="detail-head-main">
-          <h2>${escapeHtml(item.title)}</h2>
-          <div class="detail-meta-line">
-            ${[
-              escapeHtml(scopeLabel),
-              item.kind === "skill" ? "Skill" : "Instruction",
-              item.applyTo ? `applyTo: <code>${escapeHtml(item.applyTo)}</code>` : "",
-              item.managedByShared ? "Managed by Shared repo" : "Local file",
-              item.updatedAt ? `Updated at ${escapeHtml(formatShortDate(item.updatedAt))}` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </div>
-        </div>
-        <div class="detail-actions">
-          <button id="btn-close-detail" class="btn btn-xs btn-quiet" type="button">Close</button>
-        </div>
-      </div>
-      <div class="detail-box"><code>${escapeHtml(item.filePath)}</code></div>
-      <div class="section-label">Content</div>
-      <pre class="code-block">${escapeHtml(item.content || "")}</pre>
-    `;
-    $("btn-close-detail")?.addEventListener("click", () => {
-      state.selectedId = "";
-      render();
     });
   }
 
@@ -1293,11 +1211,8 @@
           ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
           : "";
         const score = computeSharedScore(item);
-        const voteHtml = renderVoteBadge({
-          observedUpvotes: Number(item.upvotes) || 0,
-          observedDownvotes: Number(item.downvotes) || 0,
-        });
-        const recalls = Number(item.recallCount) || 0;
+        const up = Number(item.upvotes) || 0;
+        const down = Number(item.downvotes) || 0;
         const updatedLabel = item.updatedAt ? formatTimePhrase("Updated", item.updatedAt) : "";
         const authorLabel = item.author ? `by ${item.author}` : "";
         const footParts = [
@@ -1312,13 +1227,13 @@
           idx === 0
             ? `<span class="exp-rank is-top" title="Rank #1">${trophySvg}</span>`
             : `<span class="exp-rank" title="Rank #${idx + 1}">${idx + 1}</span>`;
-        const recallCell =
-          recalls > 0
-            ? `<span class="exp-recalls" title="Recalled ${recalls} time${recalls === 1 ? "" : "s"}">${recalls}</span>`
-            : `<span class="exp-recalls seen-label" title="No recalls yet">—</span>`;
+        const hasVotes = up > 0 || down > 0;
+        const metricsHtml = hasVotes
+          ? `<span class="vote-stat" title="Voted (up): ${up} · Downvoted: ${down}"><span class="vote-up">${up}</span><span class="meta-dot">/</span><span class="${down > 0 ? "vote-down" : "seen-label"}">${down}</span></span>`
+          : `<span class="seen-label" title="No local votes yet">—</span>`;
 
         return `
-          <div class="mem-row is-shared${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
+          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
             ${rankCell}
             <div class="mem-row-body">
               <div class="mem-row-top">
@@ -1333,8 +1248,7 @@
             </div>
             <div class="mem-row-metrics">
               <span class="exp-score" title="${escapeHtml(score.tooltip)}">${escapeHtml(score.text)}</span>
-              ${recallCell}
-              ${voteHtml || `<span class="seen-label" title="No votes yet">—</span>`}
+              ${metricsHtml}
             </div>
           </div>
         `;
@@ -1342,16 +1256,125 @@
       .join("");
 
     const headHtml = `
-      <div class="list-head list-head-shared" aria-hidden="true">
+      <div class="list-head list-head-memories" aria-hidden="true">
         <span class="list-head-rank">#</span>
         <span class="list-head-main">Shared guidance</span>
         <span class="list-head-num">Score</span>
-        <span class="list-head-num">Recalls</span>
         <span class="list-head-votes">Voted / Downvoted</span>
       </div>
     `;
 
     container.innerHTML = `${headHtml}${rows}`;
+  }
+
+  function formatInlineMarkdown(text) {
+    let html = escapeHtml(text);
+    html = html.replace(/`([^`]+)`/g, `<code class="md-inline-code">$1</code>`);
+    html = html.replace(/\*\*([^*]+)\*\*/g, `<strong>$1</strong>`);
+    return html;
+  }
+
+  function renderSharedBodyHtml(item) {
+    let raw = String(item.body || "");
+    if (!raw && item.content) {
+      raw = String(item.content).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+    }
+    const lines = raw.replace(/\r\n/g, "\n").split("\n");
+    const cleaned = [];
+    let skippedLeadingH1 = false;
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!skippedLeadingH1 && !cleaned.length && /^#\s+/.test(trimmed)) {
+        skippedLeadingH1 = true;
+        continue;
+      }
+      if (/^>\s*.*evo_vote_shared\s*\(/i.test(trimmed)) {
+        continue;
+      }
+      cleaned.push(line);
+    }
+
+    const blocks = [];
+    let i = 0;
+    while (i < cleaned.length) {
+      const line = cleaned[i];
+      const trimmed = line.trim();
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+      if (trimmed.startsWith("```")) {
+        const codeLines = [];
+        i += 1;
+        while (i < cleaned.length && !cleaned[i].trim().startsWith("```")) {
+          codeLines.push(cleaned[i]);
+          i += 1;
+        }
+        if (i < cleaned.length) i += 1;
+        blocks.push({ type: "code", html: `<pre class="md-code">${escapeHtml(codeLines.join("\n"))}</pre>` });
+        continue;
+      }
+      const headingMatch = trimmed.match(/^#{1,6}\s+(.+)$/);
+      if (headingMatch) {
+        blocks.push({ type: "heading", html: `<div class="md-heading">${formatInlineMarkdown(headingMatch[1].trim())}</div>` });
+        i += 1;
+        continue;
+      }
+      if (/^[-*]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < cleaned.length && /^\s*[-*]\s+/.test(cleaned[i])) {
+          items.push(`<li>${formatInlineMarkdown(cleaned[i].replace(/^\s*[-*]\s+/, "").trim())}</li>`);
+          i += 1;
+        }
+        blocks.push({ type: "list", html: `<ul class="md-list">${items.join("")}</ul>` });
+        continue;
+      }
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const items = [];
+        while (i < cleaned.length && /^\s*\d+\.\s+/.test(cleaned[i])) {
+          items.push(`<li>${formatInlineMarkdown(cleaned[i].replace(/^\s*\d+\.\s+/, "").trim())}</li>`);
+          i += 1;
+        }
+        blocks.push({ type: "steps", html: `<ol class="md-steps">${items.join("")}</ol>` });
+        continue;
+      }
+      if (/^>\s?/.test(trimmed)) {
+        const quoteLines = [];
+        while (i < cleaned.length && /^\s*>\s?/.test(cleaned[i])) {
+          quoteLines.push(cleaned[i].replace(/^\s*>\s?/, "").trim());
+          i += 1;
+        }
+        blocks.push({ type: "quote", html: `<blockquote class="md-quote">${formatInlineMarkdown(quoteLines.join(" "))}</blockquote>` });
+        continue;
+      }
+      const paraLines = [];
+      while (
+        i < cleaned.length &&
+        cleaned[i].trim() &&
+        !/^(```|#{1,6}\s+|[-*]\s+|\d+\.\s+|>\s?)/.test(cleaned[i].trim())
+      ) {
+        paraLines.push(cleaned[i].trim());
+        i += 1;
+      }
+      if (paraLines.length) {
+        blocks.push({ type: "para", html: `<p class="md-para">${formatInlineMarkdown(paraLines.join(" "))}</p>` });
+      } else {
+        // Guarantee forward progress even on unexpected block syntax.
+        i += 1;
+      }
+    }
+
+    if (!blocks.length && item.description) {
+      blocks.push({ type: "para", html: `<p class="md-para">${formatInlineMarkdown(item.description)}</p>` });
+    }
+
+    const firstHeadingIdx = blocks.findIndex((b) => b.type === "heading");
+    if (firstHeadingIdx > 0) {
+      const leadHtml = blocks.slice(0, firstHeadingIdx).map((b) => b.html).join("");
+      const restHtml = blocks.slice(firstHeadingIdx).map((b) => b.html).join("");
+      return `<div class="md-lead">${leadHtml}</div>${restHtml}`;
+    }
+    return blocks.map((b) => b.html).join("");
   }
 
   function renderSharedDetail(item) {
@@ -1360,6 +1383,18 @@
       pane.innerHTML = "";
       return;
     }
+
+    const prevPrompt = $("shared-copilot-prompt");
+    const restorePromptFocus =
+      prevPrompt &&
+      document.activeElement === prevPrompt &&
+      prevPrompt.dataset.relativePath === item.relativePath
+        ? {
+            selectionStart: prevPrompt.selectionStart,
+            selectionEnd: prevPrompt.selectionEnd,
+          }
+        : null;
+    const initialPromptValue = sharedEditPrompts.get(item.relativePath) || "";
 
     const isRepoScoped = Boolean(item.targetRepo);
     const scopeBadge = isRepoScoped
@@ -1371,27 +1406,24 @@
     const score = computeSharedScore(item);
     const up = Number(item.upvotes) || 0;
     const down = Number(item.downvotes) || 0;
-    const recalls = Number(item.recallCount) || 0;
     const originLabel = item.targetRepo || (item.applyTo && item.applyTo !== "**" ? `applyTo: ${item.applyTo}` : "Cross-repo");
     const lastUsedRel = item.lastUsedAt ? formatRelativeTime(item.lastUsedAt) : "";
     const metaParts = [
       up ? `<span>${up} voted</span>` : "",
       down ? `<span>${down} downvoted</span>` : "",
-      recalls ? `<span>${recalls} ${recalls === 1 ? "recall" : "recalls"}</span>` : "",
       `<span>${escapeHtml(originLabel)}</span>`,
       item.author ? `<span>by ${escapeHtml(item.author)}</span>` : "",
       lastUsedRel ? `<span>Last used ${escapeHtml(lastUsedRel)}</span>` : "",
       item.updatedAt ? `<span>${escapeHtml(formatTimePhrase("Updated", item.updatedAt))}</span>` : "",
     ].filter(Boolean);
     const displayId = item.id && item.id !== item.relativePath ? item.id : item.relativePath;
-    const activity = Array.isArray(item.recentActivity) ? item.recentActivity : [];
+    const activity = (Array.isArray(item.recentActivity) ? item.recentActivity : []).filter((ev) => ev.type !== "recalled");
     const activityLabelMap = {
-      recalled: { text: "Recalled", cls: "is-recalled" },
       voted: { text: "Voted", cls: "is-voted" },
       downvoted: { text: "Downvoted", cls: "is-downvoted" },
     };
     const activitySectionHtml = activity.length
-      ? `<div class="section-label">Recall &amp; activity (${activity.length})</div>
+      ? `<div class="section-label">Activity (${activity.length})</div>
          <div class="detail-box is-structured"><div class="usage-list">${activity
            .map((ev) => {
              const meta = activityLabelMap[ev.type] || { text: "Observed", cls: "" };
@@ -1411,11 +1443,11 @@
              </div>`;
            })
            .join("")}</div></div>`
-      : `<div class="section-label">Recall &amp; activity</div>
-         <p class="empty-note">${recalls || up || down ? `Historical totals: ${recalls} recalls, ${up} voted, ${down} downvoted. New local recalls and silent votes will appear here.` : "No recall or vote events recorded yet."}</p>`;
+      : `<div class="section-label">Activity</div>
+         <p class="empty-note">${up || down ? `Historical totals: ${up} voted, ${down} downvoted. New local votes will appear here.` : "No vote events recorded yet."}</p>`;
 
     pane.innerHTML = `
-      <div class="detail-top has-action-bar">
+      <div class="detail-top${isRepoScoped ? " has-action-bar" : ""}">
         <div class="detail-title-row">
           ${renderScoreRing(score.total, score.tooltip)}
           <div class="detail-head-main">
@@ -1427,24 +1459,42 @@
             <div class="detail-meta-line">${metaParts.join("")}</div>
           </div>
         </div>
-        <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
+        <div class="detail-top-actions">
+          ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost btn-xs" type="button" title="Remove from shared repository">${ICON_TRASH}Remove</button>` : ""}
+          <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
+        </div>
       </div>
 
-      <div class="detail-action-bar">
-        <div class="detail-action-group">
-          ${!isReadOnly ? `<button id="btn-shared-edit" class="btn btn-primary" type="button">Edit</button>` : ""}
-          <button id="btn-shared-grad-repo" class="btn ${isReadOnly ? "btn-primary" : ""}" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate</button>
-        </div>
-        ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost" type="button">${ICON_TRASH}Remove</button>` : ""}
-      </div>
+      ${
+        isRepoScoped
+          ? `<div class="detail-action-bar">
+               <div class="detail-action-group">
+                 <button id="btn-shared-grad-repo" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_GIT_PR}Graduate to repo</button>
+                 <span class="action-bar-hint">Open a PR in <code>${escapeHtml(item.targetRepo)}</code></span>
+               </div>
+             </div>`
+          : ""
+      }
+
+      ${
+        isReadOnly
+          ? `<div class="content-card"><div class="content-card-body">${renderSharedBodyHtml(item)}</div></div>`
+          : `<div class="content-card">
+               <div class="content-card-body">${renderSharedBodyHtml(item)}</div>
+               <div class="content-card-footer">
+                 <div class="content-card-copilot">
+                   <span class="content-card-sparkle" aria-hidden="true">${ICON_SPARKLE}</span>
+                   <input id="shared-copilot-prompt" class="content-card-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Suggest an update or hint for Copilot…" aria-label="Suggest an update or hint for Copilot" autocomplete="off" />
+                   <button id="btn-shared-edit-copilot" class="content-card-send" type="button" title="Launch a new Copilot session with your hint">Send ↵</button>
+                 </div>
+               </div>
+             </div>`
+      }
+
+      ${activitySectionHtml}
 
       <div class="section-label">Managed local path</div>
       <p class="detail-box mono-inline">${escapeHtml(item.localPath || "")}</p>
-
-      <div class="section-label">Content</div>
-      <pre class="code-block">${escapeHtml(item.content || "")}</pre>
-
-      ${activitySectionHtml}
 
       ${
         refs.length
@@ -1492,11 +1542,47 @@
       state.selectedId = "";
       render();
     });
-    $("btn-shared-edit")?.addEventListener("click", () => openEditSharedModal(item));
+    const copilotPromptInput = $("shared-copilot-prompt");
+    const copilotEditBtn = $("btn-shared-edit-copilot");
+    if (copilotPromptInput && copilotEditBtn) {
+      if (restorePromptFocus) {
+        copilotPromptInput.focus({ preventScroll: true });
+        copilotPromptInput.setSelectionRange(restorePromptFocus.selectionStart, restorePromptFocus.selectionEnd);
+      }
+      copilotPromptInput.addEventListener("input", () => {
+        const val = copilotPromptInput.value;
+        if (val) sharedEditPrompts.set(item.relativePath, val);
+        else sharedEditPrompts.delete(item.relativePath);
+      });
+      const submitInlineCopilotEdit = async () => {
+        const notes = copilotPromptInput.value.trim();
+        const prevHtml = copilotEditBtn.innerHTML;
+        copilotEditBtn.disabled = true;
+        copilotEditBtn.textContent = "Launching…";
+        try {
+          await launchSharedEdit(item, notes);
+          copilotPromptInput.value = "";
+          sharedEditPrompts.delete(item.relativePath);
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          copilotEditBtn.disabled = false;
+          copilotEditBtn.innerHTML = prevHtml;
+        }
+      };
+      copilotEditBtn.addEventListener("click", submitInlineCopilotEdit);
+      copilotPromptInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          submitInlineCopilotEdit();
+        }
+      });
+    }
     $("btn-shared-grad-repo")?.addEventListener("click", () =>
       openCopilotLaunchModal({ mode: "grad-repo", sourceType: "shared", item })
     );
     $("btn-shared-remove")?.addEventListener("click", () => openRemoveSharedModal(item));
+
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
       btn.addEventListener("click", () => refreshPrStatus(btn.dataset.refreshPr));
     });
@@ -1516,12 +1602,6 @@
       if (state.selectedId && !selectedItem) state.selectedId = "";
       renderMemoriesList(currentItems);
       renderMemoryDetail(selectedItem);
-    } else if (state.tab === "local") {
-      currentItems = getFilteredLocalAssets();
-      selectedItem = currentItems.find((i) => i.id === state.selectedId) || null;
-      if (state.selectedId && !selectedItem) state.selectedId = "";
-      renderLocalList(currentItems);
-      renderLocalDetail(selectedItem);
     } else if (state.tab === "events") {
       currentItems = getFilteredEvents();
       selectedItem = currentItems.find((e) => e.id === state.selectedId) || null;
@@ -1558,7 +1638,16 @@
   }
 
   async function loadSnapshot(applyServerViewState = false) {
+    const prevRepo = snapshot?.shared?.config?.repo || "";
+    const prevBranch = snapshot?.shared?.config?.branch || "";
+    const prevConnected = Boolean(snapshot?.shared?.connected);
     snapshot = await apiGet("/api/state");
+    const nextRepo = snapshot?.shared?.config?.repo || "";
+    const nextBranch = snapshot?.shared?.config?.branch || "";
+    const nextConnected = Boolean(snapshot?.shared?.connected);
+    if (prevRepo !== nextRepo || prevBranch !== nextBranch || prevConnected !== nextConnected) {
+      sharedEditPrompts.clear();
+    }
     if (applyServerViewState && snapshot.viewState) {
       state.tab = snapshot.viewState.tab === "shared" ? "shared" : "memories";
       if (snapshot.viewState.scope) state.scope = snapshot.viewState.scope;
@@ -1852,41 +1941,7 @@
     }
   }
 
-  // ---- Edit / Remove Shared Item Modals ----
-  function openEditSharedModal(item) {
-    setModalError("edit-modal-error", "");
-    activeEditSharedItem = item;
-    $("edit-shared-path").textContent = item.relativePath;
-    $("edit-shared-content").value = item.content || "";
-    $("edit-shared-commit").value = `copilot-evo: update ${item.slug || item.relativePath}`;
-    openModal("modal-edit-shared");
-  }
-
-  async function handleEditSharedSave() {
-    if (!activeEditSharedItem) return;
-    setModalError("edit-modal-error", "");
-    const btn = $("btn-edit-shared-save");
-    btn.disabled = true;
-    btn.textContent = "Pushing…";
-    try {
-      await apiPost("/api/shared/update", {
-        relativePath: activeEditSharedItem.relativePath,
-        content: $("edit-shared-content").value,
-        commitMessage: $("edit-shared-commit").value.trim(),
-        confirm: true,
-      });
-      closeModal("modal-edit-shared");
-      await loadSnapshot();
-      showToast(`Updated and pushed ${activeEditSharedItem.relativePath}.`);
-    } catch (err) {
-      setModalError("edit-modal-error", err.message);
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Confirm, Commit & Push";
-    }
-  }
-
+  // ---- Remove Shared Item Modal ----
   function openRemoveSharedModal(item) {
     setModalError("remove-modal-error", "");
     activeRemoveSharedItem = item;
@@ -1903,10 +1958,12 @@
     btn.textContent = "Removing…";
     try {
       await apiPost("/api/shared/remove", {
+        id: activeRemoveSharedItem.id || activeRemoveSharedItem.relativePath,
         relativePath: activeRemoveSharedItem.relativePath,
         commitMessage: $("remove-shared-commit").value.trim(),
         confirm: true,
       });
+      sharedEditPrompts.delete(activeRemoveSharedItem.relativePath);
       closeModal("modal-remove-shared");
       state.selectedId = "";
       await loadSnapshot();
@@ -1966,6 +2023,14 @@
       ctxEl.innerHTML = `<strong>${escapeHtml(config.memory.subject)}</strong> · Team repo: <code>${escapeHtml(repoLabel)}</code>`;
       notesEl.placeholder = 'e.g. "Apply only to TypeScript repos", "Merge into our PR review skill", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Share with team`;
+    } else if (config.mode === "edit-shared") {
+      const repoLabel = snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
+      titleEl.textContent = "Edit in new Copilot session";
+      descEl.textContent =
+        "Copilot will start a new session to refine this shared guidance, show a diff preview, and confirm before committing and pushing.";
+      ctxEl.innerHTML = `<strong>${escapeHtml(config.item.title || config.item.relativePath)}</strong> · <code>${escapeHtml(config.item.relativePath)}</code> (${escapeHtml(repoLabel)})`;
+      notesEl.placeholder = 'e.g. "Tighten the rules for TypeScript", "Add a concrete example", or leave blank…';
+      submitBtn.innerHTML = `${SPARKLE_SVG}Edit in Copilot`;
     } else if (config.mode === "grad-user") {
       titleEl.textContent = "Graduate to instructions / skills";
       descEl.textContent =
@@ -1998,6 +2063,8 @@
     try {
       if (pendingCopilotLaunch.mode === "share") {
         await launchShareWithTeam(pendingCopilotLaunch.memory, userNotes);
+      } else if (pendingCopilotLaunch.mode === "edit-shared") {
+        await launchSharedEdit(pendingCopilotLaunch.item, userNotes);
       } else if (pendingCopilotLaunch.mode === "grad-user") {
         await launchUserGraduation(pendingCopilotLaunch.memory, userNotes);
       } else {
@@ -2019,6 +2086,14 @@
       userNotes,
     });
     showToast("Requested dedicated Copilot session to share with your team.");
+  }
+
+  async function launchSharedEdit(item, userNotes = "") {
+    await apiPost("/api/shared/edit-launch", {
+      relativePath: item.relativePath,
+      userNotes,
+    });
+    showToast("Requested dedicated Copilot session to edit shared guidance.");
   }
 
   async function launchUserGraduation(memory, userNotes = "") {
@@ -2081,11 +2156,6 @@
       state.selectedId = "";
       render();
     });
-    $("tab-local").addEventListener("click", () => {
-      state.tab = "local";
-      state.selectedId = "";
-      render();
-    });
     $("tab-shared").addEventListener("click", () => {
       state.tab = "shared";
       state.selectedId = "";
@@ -2097,20 +2167,6 @@
       render();
     });
 
-    document.querySelectorAll("#local-scope-switch .seg").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.localScope = btn.dataset.localScope;
-        state.selectedId = "";
-        render();
-      });
-    });
-    document.querySelectorAll("#local-filters .chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        state.localKind = chip.dataset.localKind;
-        state.selectedId = "";
-        render();
-      });
-    });
     document.querySelectorAll("#events-filters .chip").forEach((chip) => {
       chip.addEventListener("click", () => {
         state.eventKind = chip.dataset.eventKind;
@@ -2146,20 +2202,26 @@
       render();
     });
 
-    document.querySelectorAll("#shared-kind-switch .seg").forEach((btn) => {
+    document.querySelectorAll("#shared-scope-switch .seg").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.sharedKind = btn.dataset.sharedKind;
-        state.artifactType = "all";
+        state.sharedScope = btn.dataset.sharedScope;
+        if (state.sharedScope === "cross-repo") state.sharedRepo = "all";
+        state.selectedId = "";
         render();
       });
     });
 
-    document.querySelectorAll("#shared-filters .chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        state.artifactType = chip.dataset.artifact;
-        if (state.artifactType !== "all") state.sharedKind = "all";
-        render();
-      });
+    $("shared-repo-filter").addEventListener("change", (e) => {
+      state.sharedRepo = e.target.value;
+      if (state.sharedRepo !== "all" && state.sharedScope === "cross-repo") {
+        state.sharedScope = "repo";
+      }
+      render();
+    });
+
+    $("shared-sort").addEventListener("change", (e) => {
+      state.sharedSort = e.target.value;
+      render();
     });
 
     function closeAllTopbarMenus() {
@@ -2276,7 +2338,6 @@
     $("btn-ugrad-refresh").addEventListener("click", refreshUserGradPlan);
     $("btn-ugrad-apply").addEventListener("click", handleUserGradApply);
 
-    $("btn-edit-shared-save").addEventListener("click", handleEditSharedSave);
     $("btn-remove-shared-confirm").addEventListener("click", handleRemoveSharedConfirm);
     $("btn-copilot-launch-submit").addEventListener("click", handleCopilotLaunchSubmit);
     $("copilot-launch-notes").addEventListener("keydown", (e) => {

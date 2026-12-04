@@ -956,3 +956,32 @@ export function buildDedicatedSharePrompt({ memory, sharedRepoUrl = "", sharedBr
     "5. After confirmation, publish via `evo_shared_guidance` (`action: \"publish\"` or `\"update\"`, `confirm: true`). Never modify or delete the user's original Copilot memory.",
   ].join("\n");
 }
+
+export function buildDedicatedSharedEditPrompt({ item, sharedRepoUrl = "", sharedBranch = "", userNotes = "" } = {}) {
+  const title = item?.title || item?.relativePath || "Shared guidance";
+  const relativePath = item?.relativePath || "";
+  const id = item?.id || "";
+  const scopeLabel = item?.targetRepo ? `repo-targeted skill (${item.targetRepo})` : "cross-repo guidance";
+  const trimmedNotes = String(userNotes || "").trim();
+  const currentContent = String(item?.content || "").trim();
+  return [
+    `Edit and refine the following shared guidance item in the connected team repository (\`${sharedRepoUrl || "(connected shared repo)"}\`${sharedBranch ? ` on branch \`${sharedBranch}\`` : ""}):`,
+    "",
+    `- **Title:** ${title}`,
+    `- **Path:** \`${relativePath}\``,
+    ...(id ? [`- **ID:** \`${id}\``] : []),
+    `- **Scope:** ${scopeLabel}`,
+    ...(trimmedNotes ? ["", "**Requested changes:**", trimmedNotes] : []),
+    "",
+    "**Current content:**",
+    "```markdown",
+    currentContent,
+    "```",
+    "",
+    "Steps:",
+    `1. Review \`${relativePath}\` (and related items via \`evo_shared_guidance\` \`action: "list"\` if helpful) to understand the current guidance and frontmatter.`,
+    "2. Apply the requested edits while preserving valid YAML frontmatter (`id`, `description`, `applyTo`, `author`, etc.) and clean, concise team-ready phrasing.",
+    "3. Show a concise summary/diff of the proposed update and ask for explicit confirmation before committing and pushing.",
+    `4. After confirmation, save via \`evo_shared_guidance\` (\`action: "update"\`, \`relativePath: "${relativePath}"\`, \`content\`, \`commitMessage\`, \`confirm: true\`).`,
+  ].join("\n");
+}

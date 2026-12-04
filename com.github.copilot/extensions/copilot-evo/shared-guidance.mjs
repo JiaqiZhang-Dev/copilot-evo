@@ -81,6 +81,7 @@ export function recordSharedVote({
     recentActivity: [],
   };
   const now = new Date().toISOString();
+  const cleanReason = String(reason || "").trim().slice(0, 280);
   const nextEntry = {
     recalls: Number(prev.recalls) || 0,
     upvotes: (Number(prev.upvotes) || 0) + (dir === "upvote" ? 1 : 0),
@@ -90,7 +91,7 @@ export function recordSharedVote({
       {
         type: dir === "upvote" ? "voted" : "downvoted",
         ts: now,
-        reason: String(reason || "").trim().slice(0, 280),
+        reason: cleanReason,
         sessionId: String(sessionId || ""),
         sessionName: String(sessionName || ""),
         repository: String(repository || ""),
@@ -100,7 +101,12 @@ export function recordSharedVote({
   };
   usage.byId[expId] = nextEntry;
   saveSharedUsage(resolvedEvoHome, usage);
-  return { ok: true, id: expId, direction: dir, usage: nextEntry };
+  const result = { ok: true, id: expId, direction: dir, usage: nextEntry };
+  if (dir === "downvote") {
+    result.nextStep =
+      "Propose a concrete update or deletion for this shared guidance to the user in the current session and ask for their confirmation; if approved, apply it with evo_shared_guidance (action: 'update' or 'remove', confirm: true).";
+  }
+  return result;
 }
 
 export function recordSharedSkillRecall({

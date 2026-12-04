@@ -105,9 +105,6 @@
           <button id="tab-memories" class="tab active" type="button" role="tab" aria-selected="true">
             Memories <span id="count-memories" class="tab-pill">0</span>
           </button>
-          <button id="tab-local" class="tab" type="button" role="tab" aria-selected="false">
-            Instructions &amp; Skills <span id="count-local" class="tab-pill">0</span>
-          </button>
           <button id="tab-shared" class="tab" type="button" role="tab" aria-selected="false">
             Shared <span id="count-shared" class="tab-pill">0</span>
             <span id="conflict-dot" class="conflict-dot hidden" title="Local managed-path conflict detected"></span>
@@ -130,28 +127,12 @@
             <button class="seg" type="button" data-scope="user">User <span id="scope-count-user" class="seg-count">0</span></button>
             <button class="seg" type="button" data-scope="repository">Repo <span id="scope-count-repo" class="seg-count">0</span></button>
           </div>
-          <div id="local-scope-switch" class="kind-switch hidden" role="group" aria-label="Instructions and skills scope">
-            <button class="seg active" type="button" data-local-scope="all">All <span id="local-count-all" class="seg-count">0</span></button>
-            <button class="seg" type="button" data-local-scope="user">User <span id="local-count-user" class="seg-count">0</span></button>
-            <button class="seg" type="button" data-local-scope="repo">Repo <span id="local-count-repo" class="seg-count">0</span></button>
-          </div>
-          <div id="shared-kind-switch" class="kind-switch hidden" role="group" aria-label="Shared guidance kind">
-            <button class="seg active" type="button" data-shared-kind="all">All <span id="shared-count-all" class="seg-count">0</span></button>
-            <button class="seg" type="button" data-shared-kind="instruction">Instructions <span id="shared-count-inst" class="seg-count">0</span></button>
-            <button class="seg" type="button" data-shared-kind="skill">Skills <span id="shared-count-skill" class="seg-count">0</span></button>
+          <div id="shared-scope-switch" class="kind-switch hidden" role="group" aria-label="Shared guidance scope">
+            <button class="seg active" type="button" data-shared-scope="all">All <span id="shared-count-all" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-shared-scope="cross-repo">Cross-repo <span id="shared-count-cross" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-shared-scope="repo">Repo <span id="shared-count-repo" class="seg-count">0</span></button>
           </div>
           <input id="search-input" class="search" type="search" placeholder="Search subject, fact, or repo…" aria-label="Filter items" />
-        </div>
-
-        <div id="local-filters" class="subbar hidden">
-          <div class="subbar-left">
-            <button class="chip active" type="button" data-local-kind="all">All types</button>
-            <button class="chip" type="button" data-local-kind="instruction">Instructions</button>
-            <button class="chip" type="button" data-local-kind="skill">Skills</button>
-          </div>
-          <div class="subbar-right">
-            <span id="local-shown-count" class="shown-count"></span>
-          </div>
         </div>
 
         <div id="events-filters" class="subbar hidden">
@@ -185,15 +166,17 @@
           </div>
         </div>
 
-        <div id="shared-filters" class="subbar hidden">
-          <div class="subbar-left">
-            <button class="chip active" type="button" data-artifact="all">All types</button>
-            <button class="chip" type="button" data-artifact="path-scoped-instruction">Path</button>
-            <button class="chip" type="button" data-artifact="always-on-instruction">Always-on</button>
-            <button class="chip" type="button" data-artifact="cross-repo-skill">Cross-repo skill</button>
-            <button class="chip" type="button" data-artifact="repo-targeted-skill">Repo skill</button>
-          </div>
+        <div id="shared-subbar" class="subbar hidden">
+          <div id="shared-subbar-left" class="subbar-left"></div>
           <div class="subbar-right">
+            <select id="shared-repo-filter" class="compact-select hidden" aria-label="Filter shared guidance by repository">
+              <option value="all">All repos</option>
+            </select>
+            <select id="shared-sort" class="compact-select" aria-label="Sort shared guidance" title="Order shared guidance">
+              <option value="score">Highest score</option>
+              <option value="votes">Most voted</option>
+              <option value="newest">Newest</option>
+            </select>
             <span id="shared-shown-count" class="shown-count"></span>
           </div>
         </div>
@@ -350,32 +333,6 @@
         <div class="modal-foot">
           <button class="btn btn-quiet" type="button" data-close-modal="modal-user-grad">Cancel</button>
           <button id="btn-ugrad-apply" class="btn btn-primary" type="button">Confirm &amp; Write to ~/.copilot/</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Edit Shared Item Modal -->
-    <div id="modal-edit-shared" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-edit-title">
-      <div class="modal modal-wide">
-        <div class="modal-head">
-          <h2 id="modal-edit-title">Edit Shared Guidance</h2>
-          <button class="btn-close" type="button" data-close-modal="modal-edit-shared" aria-label="Close">×</button>
-        </div>
-        <div class="modal-body">
-          <div id="edit-modal-error" class="safety-box safety-danger hidden"></div>
-          <p id="edit-shared-path" class="mono-path"></p>
-          <label class="field">
-            <span>Markdown content</span>
-            <textarea id="edit-shared-content" class="code-textarea" rows="13"></textarea>
-          </label>
-          <label class="field">
-            <span>Commit message</span>
-            <input id="edit-shared-commit" class="text-input" type="text" placeholder="copilot-evo: update guidance" />
-          </label>
-        </div>
-        <div class="modal-foot">
-          <button class="btn btn-quiet" type="button" data-close-modal="modal-edit-shared">Cancel</button>
-          <button id="btn-edit-shared-save" class="btn btn-primary" type="button">Confirm, Commit &amp; Push</button>
         </div>
       </div>
     </div>

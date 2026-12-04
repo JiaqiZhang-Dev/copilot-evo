@@ -468,6 +468,20 @@ test("native v2 shared skills and instructions track per-ID votes and skill reca
     assert.ok(repoItem);
     assert.equal(repoItem.targetRepo, "Azure/typespec-azure");
     assert.equal(repoItem.recallCount, 1);
+
+    // Downvote records count and instructs Copilot to propose update/delete in-session without touching synced Markdown
+    const downRes = recordSharedVote({
+      evoHome,
+      copilotHome,
+      id: "exp-repo-1",
+      direction: "downvote",
+      reason: "Script was removed in v2.",
+    });
+    assert.equal(downRes.ok, true);
+    assert.match(downRes.nextStep || "", /evo_shared_guidance/);
+    const afterDown = listSharedGuidance({ evoHome, copilotHome }).items.find((i) => i.id === "exp-repo-1");
+    assert.equal(afterDown.downvotes, 1);
+    assert.equal(fs.readFileSync(skillPath, "utf8"), skillBefore);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

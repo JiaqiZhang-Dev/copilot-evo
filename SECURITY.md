@@ -1,0 +1,33 @@
+# Security Policy
+
+## Supported Versions
+
+Security fixes are applied to the latest commit on `main`.
+
+| Version | Supported |
+| ------- | --------- |
+| `main` (latest) | Yes |
+| Older commits | No |
+
+## Reporting a Vulnerability
+
+Please **do not** report security vulnerabilities through public GitHub issues.
+
+Instead, report them privately using [GitHub Private Vulnerability Reporting](https://github.com/JiaqiZhang-Dev/copilot-evo/security/advisories/new). Include:
+
+- A description of the vulnerability and its potential impact.
+- Minimal steps to reproduce or a proof of concept.
+- Affected files, endpoints, or configuration (if known).
+
+You can expect an initial acknowledgment within 3 business days and regular updates until a fix is published.
+
+## Security Model & Scope
+
+`copilot-evo` runs locally as a GitHub Copilot CLI / Desktop plugin and is designed around local-first privacy:
+
+- **Local-only Canvas server**: Binds strictly to `127.0.0.1`, requires a per-launch random token, and blocks cross-origin `POST` requests.
+- **No external telemetry or third-party cloud storage**: Memories remain in GitHub Copilot Memory; team sharing syncs only to the user's own private Git repository.
+- **Secret redaction & leak checks**: Outbound shared guidance is sanitized and checked for credentials, tokens, emails, and private paths before publishing.
+- **Explicit confirmation**: Outbound Git pushes, shared updates/removals, and local/repository graduations require explicit user confirmation.
+
+Reports involving secret leakage, path traversal in managed sync paths (`~/.copilot/instructions/evo-shared/` and manifest-tracked `~/.copilot/skills/`), command injection, or Canvas server CSRF/auth bypasses are in scope.

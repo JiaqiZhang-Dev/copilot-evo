@@ -20,7 +20,7 @@ import {
 } from "./shared-guidance.mjs";
 import { countUnminedSessions, DREAMING_NOTE, loadMineState } from "./mining.mjs";
 import { CAPTURE_MODES, readCaptureConfig, saveCaptureConfig } from "./memory-capture.mjs";
-import { collectRecentEvents, listLocalAssets } from "./local-assets.mjs";
+import { collectRecentEvents } from "./local-assets.mjs";
 import {
   applyUserGraduation,
   loadGraduations,
@@ -86,6 +86,7 @@ export function createEvoCanvasServer({
   onUserGraduateRequest = null,
   onRepoGraduateRequest = null,
   onShareLaunchRequest = null,
+  onSharedEditLaunchRequest = null,
   onMineRequest = null,
   idleCloseDelayMs = 15_000,
 } = {}) {
@@ -115,11 +116,6 @@ export function createEvoCanvasServer({
     const graduations = loadGraduations(resolvedEvoHome).records;
     const mineState = loadMineState(resolvedEvoHome);
     const pendingRepoPrs = graduations.filter((g) => g.path === "repository-pr" && g.status === "pending").length;
-    const localAssets = listLocalAssets({
-      copilotHome: resolvedCopilotHome,
-      workingDirectory: getWorkingDirectory(),
-      sharedItems: shared.items,
-    });
     const events = collectRecentEvents({
       observedMemories,
       graduations,
@@ -140,7 +136,6 @@ export function createEvoCanvasServer({
       currentSession: getSessionInfo(),
       observedMemories,
       shared,
-      localAssets,
       events,
       graduations,
       capture,
@@ -155,7 +150,6 @@ export function createEvoCanvasServer({
         userMemories: observedMemories.counts.user,
         repositoryMemories: observedMemories.counts.repository,
         shared: shared.items.length,
-        localAssets: localAssets.length,
         events: events.length,
         conflicts: (shared.conflicts || []).length,
         pendingRepoPrs,
@@ -405,6 +399,32 @@ export function createEvoCanvasServer({
             } else {
               await onShareLaunchRequest({
                 memory,
+                sharedRepoUrl: sharedConfig.repo,
+                sharedBranch: sharedConfig.branch || "",
+                userNotes: String(body.userNotes || "").trim(),
+              });
+              result = { ok: true, launched: true };
+            }
+          }
+        }
+      } else if (reqUrl.pathname === "/api/shared/edit-launch") {
+        if (typeof onSharedEditLaunchRequest !== "function") {
+          result = { ok: false, error: "Copilot session bridge is unavailable." };
+        } else {
+          const sharedConfig = readSharedConfig(resolvedEvoHome);
+          if (!sharedConfig?.repo) {
+            result = { ok: false, error: "Connect a private shared guidance repository first." };
+          } else {
+            const item = getSharedGuidanceItem({
+              evoHome: resolvedEvoHome,
+              copilotHome: resolvedCopilotHome,
+              relativePath: String(body.relativePath || ""),
+            });
+            if (!item) {
+              result = { ok: false, error: "Shared guidance item not found." };
+            } else {
+              await onSharedEditLaunchRequest({
+                item,
                 sharedRepoUrl: sharedConfig.repo,
                 sharedBranch: sharedConfig.branch || "",
                 userNotes: String(body.userNotes || "").trim(),

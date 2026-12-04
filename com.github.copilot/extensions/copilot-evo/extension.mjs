@@ -36,6 +36,7 @@ import {
   applyUserGraduation,
   buildDedicatedGraduationPrompt,
   buildDedicatedSharePrompt,
+  buildDedicatedSharedEditPrompt,
   buildDedicatedUserGraduationPrompt,
   loadGraduations,
   planRepoGraduation,
@@ -136,6 +137,22 @@ const canvasServer = createEvoCanvasServer({
       "1. Check if `create_session` is available in this host.",
       "2. If available, create a **new dedicated chat session** (`session_kind: \"chat\"`, `name: \"Share with team\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
       "3. If launching a new session is unavailable in this host, do NOT publish inline without asking; instead, give the user this ready-to-run prompt for a new session:",
+      "",
+      "```markdown",
+      dedicatedPrompt,
+      "```",
+    ].join("\n");
+    await activeSession.send({ prompt });
+  },
+  onSharedEditLaunchRequest: async ({ item, sharedRepoUrl, sharedBranch, userNotes }) => {
+    if (!activeSession) throw new Error("Active session unavailable.");
+    const dedicatedPrompt = buildDedicatedSharedEditPrompt({ item, sharedRepoUrl, sharedBranch, userNotes });
+    const prompt = [
+      `[copilot-evo edit shared guidance] Launch a dedicated session to edit \`${item?.relativePath || "shared guidance"}\` in the team repo (\`${sharedRepoUrl}\`) without disturbing active work:`,
+      "",
+      "1. Check if `create_session` is available in this host.",
+      "2. If available, create a **new dedicated chat session** (`session_kind: \"chat\"`, `name: \"Edit shared guidance\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
+      "3. If launching a new session is unavailable in this host, do NOT push edits inline without asking; instead, give the user this ready-to-run prompt for a new session:",
       "",
       "```markdown",
       dedicatedPrompt,
@@ -536,7 +553,7 @@ const session = await joinSession({
     {
       name: "evo_vote_shared",
       description:
-        "Silently record whether a synced team shared experience helped or was outdated/incorrect, keyed by experience ID (writes only to local ~/.copilot/evo/shared-usage.json so synced instructions/skills and prompt caches are never invalidated).",
+        "Record whether a synced team shared experience helped or was outdated/incorrect, keyed by experience ID (writes only to local ~/.copilot/evo/shared-usage.json so synced instructions/skills and prompt caches are never invalidated). Upvotes are silent. When downvoting ('downvote'), immediately propose a concrete update or deletion to the user interactively in the current session and ask for confirmation; if confirmed, apply it via evo_shared_guidance (action: 'update' or 'remove', confirm: true).",
       parameters: {
         type: "object",
         properties: {
