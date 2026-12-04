@@ -12,6 +12,7 @@ Plugin operational metadata lives locally under `~/.copilot/evo/` (or `$COPILOT_
 | `~/.copilot/evo/shared-manifest.json` | Ownership manifest tracking Evo-managed instruction and skill paths plus conflict warnings | Never shared |
 | `~/.copilot/evo/mine-state.json` | Incremental per-session mining watermarks (`turnOffset`, `lastTimestamp`) and imported external IDs | Never shared |
 | `~/.copilot/evo/graduations.json` | History of local `~/.copilot/` and repository PR graduations (`pending` until merged) | Never shared |
+| `~/.copilot/evo/proposals.json` | Local AI graduation and revision proposals triggered by `vote_memory` | Never shared |
 | `~/.copilot/evo/shared-repo/` | Local Git clone of the connected private shared guidance repository | Synced via Git |
 
 ## Managed `~/.copilot/` Isolation

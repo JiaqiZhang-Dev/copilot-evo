@@ -11,6 +11,7 @@ import {
   observeCopilotMemories,
   parseMemoriesXmlBlock,
   parseSessionEventsFile,
+  resolveObservedMemoryForVote,
 } from "../com.github.copilot/extensions/copilot-evo/memory-observer.mjs";
 
 function makeTempDir() {
@@ -487,6 +488,177 @@ test("observeCopilotMemories aggregates confirmed vote_memory upvotes and downvo
     assert.equal(userMem.observedUpvotes, 0);
     assert.equal(userMem.observedDownvotes, 1);
     assert.equal(userMem.lastVotedAt, "2026-11-15T09:07:01.000Z");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("observeCopilotMemories preserves vote and store events in recentActivity when recalls exceed the 12-item cap", () => {
+  const root = makeTempDir();
+  try {
+    writeSessionFixture(root, "sess-origin", {
+      workspaceYaml: "repository: octo-org/alpha\nsummary: Origin session\n",
+      events: [
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-01T08:00:00.000Z",
+          data: {
+            toolCallId: "s1",
+            toolName: "store_memory",
+            arguments: { scope: "user", subject: "comments", fact: "Explain why not what." },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-01T08:00:01.000Z",
+          data: { toolCallId: "s1", success: true },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-01T09:00:00.000Z",
+          data: {
+            toolCallId: "v1",
+            toolName: "vote_memory",
+            arguments: { scope: "user", fact: "Explain why not what.", direction: "upvote", reason: "Helped in review" },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-01T09:00:01.000Z",
+          data: { toolCallId: "v1", success: true },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-01T10:00:00.000Z",
+          data: {
+            toolCallId: "v2",
+            toolName: "vote_memory",
+            arguments: { scope: "user", fact: "Explain why not what.", direction: "downvote", reason: "Outdated" },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-01T10:00:01.000Z",
+          data: { toolCallId: "v2", success: true },
+        },
+      ],
+    });
+
+    // Add 15 newer sessions that recall the same memory so recalls alone exceed the 12-item cap.
+    for (let i = 1; i <= 15; i += 1) {
+      const day = String(i + 2).padStart(2, "0");
+      writeSessionFixture(root, `sess-recall-${i}`, {
+        workspaceYaml: `repository: octo-org/alpha\nsummary: Recall ${i}\n`,
+        events: [
+          {
+            type: "system.message",
+            timestamp: `2026-11-${day}T12:00:00.000Z`,
+            data: {
+              content: [
+                "<memories>",
+                "## User memories for @dev",
+                "",
+                "**comments**",
+                "- Fact: Explain why not what.",
+                "</memories>",
+              ].join("\n"),
+            },
+          },
+        ],
+      });
+    }
+
+    const result = observeCopilotMemories({ sessionStateDir: root });
+    assert.equal(result.memories.length, 1);
+    const mem = result.memories[0];
+    assert.equal(mem.recentActivity.length, 12);
+    const types = mem.recentActivity.map((ev) => ev.type);
+    assert.equal(types.filter((t) => t === "voted").length, 1);
+    assert.equal(types.filter((t) => t === "downvoted").length, 1);
+    assert.equal(types.filter((t) => t === "stored").length, 1);
+    assert.equal(types.filter((t) => t === "recalled").length, 9);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("resolveObservedMemoryForVote resolves repo-scoped votes with missing repository and skips ambiguous ones", () => {
+  const root = makeTempDir();
+  try {
+    writeSessionFixture(root, "sess-alpha", {
+      workspaceYaml: "repository: octo-org/alpha\n",
+      events: [
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-10T10:00:00.000Z",
+          data: {
+            toolCallId: "s1",
+            toolName: "store_memory",
+            arguments: { scope: "repository", subject: "unique", fact: "Run alpha build first." },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-10T10:00:01.000Z",
+          data: { toolCallId: "s1", success: true },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-10T10:01:00.000Z",
+          data: {
+            toolCallId: "s2",
+            toolName: "store_memory",
+            arguments: { scope: "repository", subject: "shared", fact: "Run pnpm test before push." },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-10T10:01:01.000Z",
+          data: { toolCallId: "s2", success: true },
+        },
+      ],
+    });
+    writeSessionFixture(root, "sess-beta", {
+      workspaceYaml: "repository: octo-org/beta\n",
+      events: [
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-11-11T10:01:00.000Z",
+          data: {
+            toolCallId: "s3",
+            toolName: "store_memory",
+            arguments: { scope: "repository", subject: "shared", fact: "Run pnpm test before push." },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-11-11T10:01:01.000Z",
+          data: { toolCallId: "s3", success: true },
+        },
+      ],
+    });
+
+    const unique = resolveObservedMemoryForVote({
+      sessionStateDir: root,
+      scope: "repository",
+      repository: "",
+      fact: "Run alpha build first.",
+    });
+    assert.ok(unique);
+    assert.equal(unique.scope, "repository");
+    assert.equal(unique.repository, "octo-org/alpha");
+    assert.equal(
+      unique.memoryId,
+      makeObservedMemoryId({ scope: "repository", repository: "octo-org/alpha", fact: "Run alpha build first." })
+    );
+
+    const ambiguous = resolveObservedMemoryForVote({
+      sessionStateDir: root,
+      scope: "repository",
+      repository: "",
+      fact: "Run pnpm test before push.",
+    });
+    assert.equal(ambiguous, null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

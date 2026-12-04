@@ -1058,6 +1058,13 @@ code {
   font-weight: 600;
 }
 
+.status-tag.is-revise {
+  color: var(--warn-dot);
+  background: var(--warn-muted);
+  border-color: rgba(154, 103, 0, 0.26);
+  font-weight: 600;
+}
+
 .grad-proposal-box {
   margin-top: 10px;
   padding: 10px 12px;
@@ -1066,7 +1073,7 @@ code {
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .grad-proposal-box.is-ready {
@@ -1074,10 +1081,45 @@ code {
   background: rgba(26, 127, 55, 0.06);
 }
 
+.grad-proposal-box.is-revise {
+  border-color: rgba(154, 103, 0, 0.35);
+  background: rgba(154, 103, 0, 0.06);
+}
+
+.grad-proposal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .grad-proposal-title {
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
+}
+
+.grad-proposal-reason {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.grad-proposal-suggested {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.grad-proposal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 .grad-checks {

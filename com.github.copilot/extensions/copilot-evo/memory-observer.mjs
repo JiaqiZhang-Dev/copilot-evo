@@ -492,9 +492,19 @@ function mergeObservedEntries(rawEntries, rawVotes = []) {
       record.recentActivity = [];
       continue;
     }
-    const combined = [...bucket.events, ...bucket.recallsBySession.values()];
+    // Always preserve high-signal vote/store events before filling remaining slots with
+    // per-session recalls, otherwise frequent <memories> injections evict all votes past the cap.
+    const highSignal = [...bucket.events].sort((a, b) => compareIsoTimestamps(b.ts, a.ts)).slice(0, 12);
+    const remainingSlots = Math.max(0, 12 - highSignal.length);
+    const recentRecalls =
+      remainingSlots > 0
+        ? [...bucket.recallsBySession.values()]
+            .sort((a, b) => compareIsoTimestamps(b.ts, a.ts))
+            .slice(0, remainingSlots)
+        : [];
+    const combined = [...highSignal, ...recentRecalls];
     combined.sort((a, b) => compareIsoTimestamps(b.ts, a.ts));
-    record.recentActivity = combined.slice(0, 12);
+    record.recentActivity = combined;
   }
 
   return results;
@@ -730,6 +740,71 @@ export function findObservedMemoryById(id, options = {}) {
   const observed = observeCopilotMemories({ ...options, scope: "all", repository: "", query: "" });
   if (!observed.ok) return null;
   return observed.memories.find((m) => m.id === targetId) || null;
+}
+
+// Resolve a vote_memory call to its canonical observed memory ID and scope,
+// matching scope-less votes with the same fact/repository rules as observeCopilotMemories.
+export function resolveObservedMemoryForVote({
+  sessionStateDir,
+  copilotHome,
+  scope = "",
+  repository = "",
+  fact = "",
+} = {}) {
+  const cleanFact = String(fact || "").trim();
+  if (!cleanFact) return null;
+
+  const rawScope = String(scope || "").trim().toLowerCase();
+  const explicitScope =
+    rawScope === "repository" || rawScope === "repo"
+      ? "repository"
+      : rawScope === "user"
+        ? "user"
+        : "";
+  const normalizedRepo = normalizeRepoSlug(repository || "") || null;
+
+  if (explicitScope === "user") {
+    return {
+      memoryId: makeObservedMemoryId({ scope: "user", repository: null, fact: cleanFact }),
+      scope: "user",
+      repository: null,
+    };
+  }
+  if (explicitScope === "repository" && normalizedRepo) {
+    return {
+      memoryId: makeObservedMemoryId({ scope: "repository", repository: normalizedRepo, fact: cleanFact }),
+      scope: "repository",
+      repository: normalizedRepo,
+    };
+  }
+
+  // Scope-less vote or repository vote with no detectable repo: match observed memories by
+  // normalized fact key and skip unresolved or ambiguous matches instead of hashing a null repo.
+  const observed = observeCopilotMemories({
+    sessionStateDir,
+    copilotHome,
+    scope: explicitScope === "repository" ? "repository" : "all",
+    repository: "",
+    query: "",
+  });
+  if (!observed.ok) return null;
+
+  const factKey = normalizeFactKey(cleanFact);
+  const candidates = observed.memories.filter((m) => normalizeFactKey(m.fact) === factKey);
+  if (candidates.length === 1) {
+    const match = candidates[0];
+    return { memoryId: match.id, scope: match.scope, repository: match.repository || null };
+  }
+  if (candidates.length > 1 && normalizedRepo) {
+    const repoMatches = candidates.filter(
+      (m) => m.scope === "repository" && String(m.repository || "").toLowerCase() === normalizedRepo.toLowerCase()
+    );
+    if (repoMatches.length === 1) {
+      const match = repoMatches[0];
+      return { memoryId: match.id, scope: match.scope, repository: match.repository || null };
+    }
+  }
+  return null;
 }
 
 export function createTurnMemoryTracker() {
