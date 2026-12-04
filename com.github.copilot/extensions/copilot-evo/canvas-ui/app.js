@@ -1440,7 +1440,7 @@
          <p class="empty-note">${recalls || up || down ? `Historical totals: ${recalls} recalls, ${up} voted, ${down} downvoted. New local recalls and silent votes will appear here.` : "No recall or vote events recorded yet."}</p>`;
 
     pane.innerHTML = `
-      <div class="detail-top has-action-bar">
+      <div class="detail-top${!isReadOnly ? " has-action-bar" : ""}">
         <div class="detail-title-row">
           ${renderScoreRing(score.total, score.tooltip)}
           <div class="detail-head-main">
@@ -1452,23 +1452,23 @@
             <div class="detail-meta-line">${metaParts.join("")}</div>
           </div>
         </div>
-        <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
-      </div>
-
-      <div class="detail-action-bar">
-        ${
-          !isReadOnly
-            ? `<div class="inline-copilot-bar">
-                 <input id="shared-copilot-prompt" class="inline-copilot-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Ask Copilot to edit this guidance…" autocomplete="off" />
-                 <button id="btn-shared-edit-copilot" class="btn btn-primary" type="button" title="Launch a new Copilot session to refine this shared guidance">${ICON_SPARKLE}Edit in Copilot</button>
-               </div>`
-            : ""
-        }
-        <div class="detail-action-group">
-          ${isRepoScoped ? `<button id="btn-shared-grad-repo" class="btn ${isReadOnly ? "btn-primary" : ""}" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate</button>` : ""}
-          ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost" type="button">${ICON_TRASH}Remove</button>` : ""}
+        <div class="detail-top-actions">
+          ${isRepoScoped ? `<button id="btn-shared-grad-repo" class="btn btn-xs" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate</button>` : ""}
+          ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost btn-xs" type="button" title="Remove from shared repository">${ICON_TRASH}Remove</button>` : ""}
+          <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
         </div>
       </div>
+
+      ${
+        !isReadOnly
+          ? `<div class="detail-action-bar">
+               <div class="inline-copilot-bar">
+                 <input id="shared-copilot-prompt" class="inline-copilot-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Ask Copilot to edit this guidance…" autocomplete="off" />
+                 <button id="btn-shared-edit-copilot" class="btn btn-primary" type="button" title="Launch a new Copilot session to refine this shared guidance">${ICON_SPARKLE}Edit in Copilot</button>
+               </div>
+             </div>`
+          : ""
+      }
 
       <div class="section-label">Managed local path</div>
       <p class="detail-box mono-inline">${escapeHtml(item.localPath || "")}</p>
