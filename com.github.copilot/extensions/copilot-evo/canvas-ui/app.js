@@ -41,6 +41,7 @@
   let activeUserGradMemory = null;
   let activeEditSharedItem = null;
   let activeRemoveSharedItem = null;
+  let repoFilterTouched = false;
   let toastTimer = null;
 
   const $ = (id) => document.getElementById(id);
@@ -200,6 +201,9 @@
       }
     }
     const currentRepo = snapshot?.currentRepo || "";
+    if (currentRepo && !map.has(currentRepo)) {
+      map.set(currentRepo, 0);
+    }
     return [...map.entries()]
       .sort((a, b) => {
         if (currentRepo && a[0] === currentRepo) return -1;
@@ -213,7 +217,13 @@
     const list = snapshot?.observedMemories?.memories || [];
     return list.filter((m) => {
       if (state.scope !== "all" && m.scope !== state.scope) return false;
-      if (state.scope !== "user" && state.repo !== "all" && (m.repository || "") !== state.repo) return false;
+      if (state.repo !== "all") {
+        if (state.scope === "repository") {
+          if ((m.repository || "") !== state.repo) return false;
+        } else if (state.scope === "all") {
+          if (m.scope === "repository" && (m.repository || "") !== state.repo) return false;
+        }
+      }
       return true;
     });
   }
@@ -530,6 +540,7 @@
 
     left.querySelectorAll("[data-repo-pill]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        repoFilterTouched = true;
         state.repo = btn.dataset.repoPill;
         render();
       });
@@ -558,9 +569,15 @@
     $("conflict-dot").classList.toggle("hidden", !(counts.conflicts > 0));
 
     // Scope & shared kind counts on the left segmented switches.
-    $("scope-count-all").textContent = String(counts.memories || 0);
-    $("scope-count-user").textContent = String(counts.userMemories || 0);
-    $("scope-count-repo").textContent = String(counts.repositoryMemories || 0);
+    const allMemories = snapshot.observedMemories?.memories || [];
+    const userMemCount = allMemories.filter((m) => m.scope === "user").length;
+    const repoMemCount =
+      state.repo !== "all"
+        ? allMemories.filter((m) => m.scope === "repository" && (m.repository || "") === state.repo).length
+        : allMemories.filter((m) => m.scope === "repository").length;
+    $("scope-count-all").textContent = String(userMemCount + repoMemCount);
+    $("scope-count-user").textContent = String(userMemCount);
+    $("scope-count-repo").textContent = String(repoMemCount);
 
     const localItems = snapshot.localAssets || [];
     $("local-count-all").textContent = String(localItems.length);
@@ -1545,8 +1562,14 @@
     if (applyServerViewState && snapshot.viewState) {
       state.tab = snapshot.viewState.tab === "shared" ? "shared" : "memories";
       if (snapshot.viewState.scope) state.scope = snapshot.viewState.scope;
-      if (snapshot.viewState.repo) state.repo = snapshot.viewState.repo;
+      if (snapshot.viewState.repo && snapshot.viewState.repo !== "all") {
+        state.repo = snapshot.viewState.repo;
+        repoFilterTouched = true;
+      }
       state.selectedId = snapshot.viewState.selectedId || "";
+    }
+    if (!repoFilterTouched && snapshot?.currentRepo) {
+      state.repo = snapshot.currentRepo;
     }
     render();
   }
@@ -2104,13 +2127,13 @@
     document.querySelectorAll("#memories-scope-switch .seg").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.scope = btn.dataset.scope;
-        if (state.scope === "user") state.repo = "all";
         state.selectedId = "";
         render();
       });
     });
 
     $("repo-filter").addEventListener("change", (e) => {
+      repoFilterTouched = true;
       state.repo = e.target.value;
       if (state.repo !== "all" && state.scope === "user") {
         state.scope = "repository";
@@ -2157,7 +2180,7 @@
           const res = await apiPost("/api/capture-config", { mode });
           if (res.ok) {
             showToast(`Memory capture mode set to ${mode}.`);
-            await refreshState();
+            await loadSnapshot();
           } else {
             showToast(res.error || "Failed to update capture mode.");
           }
