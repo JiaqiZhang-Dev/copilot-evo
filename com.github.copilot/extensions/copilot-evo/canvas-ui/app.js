@@ -1243,7 +1243,7 @@
             : `<span class="exp-rank" title="Rank #${idx + 1}">${idx + 1}</span>`;
         const hasMetrics = recalls > 0 || up > 0 || down > 0;
         const metricsHtml = hasMetrics
-          ? `<span class="vote-metric" title="Recalls: ${recalls} · Voted: ${up} · Downvoted: ${down}"><span class="vm-recalls">${recalls}</span><span class="vm-sep">/</span><span class="vm-up">${up}</span><span class="vm-sep">/</span><span class="vm-down">${down}</span></span>`
+          ? `<span class="vote-stat" title="Recalls: ${recalls} · Voted: ${up} · Downvoted: ${down}"><span class="${recalls > 0 ? "vote-up" : "seen-label"}">${recalls}</span><span class="meta-dot">/</span><span class="${up > 0 ? "vote-up" : "seen-label"}">${up}</span><span class="meta-dot">/</span><span class="${down > 0 ? "vote-down" : "seen-label"}">${down}</span></span>`
           : `<span class="seen-label" title="No recalls or votes yet">—</span>`;
 
         return `

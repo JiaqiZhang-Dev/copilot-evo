@@ -789,9 +789,10 @@ code {
   grid-template-columns: 24px minmax(0, 1fr) 48px 136px;
 }
 
-.mem-row.is-shared .vote-metric,
+.mem-row.is-shared .vote-stat,
 .mem-row.is-shared .seen-label {
   justify-self: center;
+  justify-content: center;
   text-align: center;
 }
 
