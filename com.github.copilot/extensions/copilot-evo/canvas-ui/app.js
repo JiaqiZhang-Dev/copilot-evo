@@ -1312,10 +1312,10 @@
           idx === 0
             ? `<span class="exp-rank is-top" title="Rank #1">${trophySvg}</span>`
             : `<span class="exp-rank" title="Rank #${idx + 1}">${idx + 1}</span>`;
-        const recallCell =
-          recalls > 0
-            ? `<span class="exp-recalls" title="Recalled ${recalls} time${recalls === 1 ? "" : "s"}">${recalls}</span>`
-            : `<span class="exp-recalls seen-label" title="No recalls yet">—</span>`;
+        const hasMetrics = recalls > 0 || up > 0 || down > 0;
+        const metricsHtml = hasMetrics
+          ? `<span class="vote-metric" title="Recalls: ${recalls} · Voted: ${up} · Downvoted: ${down}"><span class="vm-recalls">${recalls}</span><span class="vm-sep">/</span><span class="vm-up">${up}</span><span class="vm-sep">/</span><span class="vm-down">${down}</span></span>`
+          : `<span class="seen-label" title="No recalls or votes yet">—</span>`;
 
         return `
           <div class="mem-row is-shared${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
@@ -1333,8 +1333,7 @@
             </div>
             <div class="mem-row-metrics">
               <span class="exp-score" title="${escapeHtml(score.tooltip)}">${escapeHtml(score.text)}</span>
-              ${recallCell}
-              ${voteHtml || `<span class="seen-label" title="No votes yet">—</span>`}
+              ${metricsHtml}
             </div>
           </div>
         `;
@@ -1346,8 +1345,7 @@
         <span class="list-head-rank">#</span>
         <span class="list-head-main">Shared guidance</span>
         <span class="list-head-num">Score</span>
-        <span class="list-head-num">Recalls</span>
-        <span class="list-head-votes">Voted / Downvoted</span>
+        <span class="list-head-votes">Recalls / Up / Down</span>
       </div>
     `;
 

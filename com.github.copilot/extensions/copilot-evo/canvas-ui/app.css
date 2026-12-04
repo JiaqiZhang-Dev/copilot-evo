@@ -753,7 +753,7 @@ code {
 }
 
 .list-head-shared {
-  grid-template-columns: 24px minmax(0, 1fr) 48px 56px 112px;
+  grid-template-columns: 24px minmax(0, 1fr) 48px 136px;
 }
 
 .list-head-rank {
@@ -782,16 +782,11 @@ code {
 }
 
 .mem-row.is-shared {
-  grid-template-columns: 24px minmax(0, 1fr) 48px 56px 112px;
+  grid-template-columns: 24px minmax(0, 1fr) 48px 136px;
 }
 
-.exp-recalls {
-  text-align: right;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.vm-recalls {
+  color: var(--text);
 }
 
 .mem-row.no-metrics {
