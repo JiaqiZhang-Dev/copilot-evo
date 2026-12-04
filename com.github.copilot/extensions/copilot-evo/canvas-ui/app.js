@@ -31,8 +31,8 @@
     sort: "score", // votes | graduation | newest | subject
     sharedScope: "all", // all | cross-repo | repo
     sharedRepo: "all",
-    sharedSignal: "all", // all | recalled | voted | downvoted
-    sharedSort: "score", // score | recalls | votes | newest
+    sharedSignal: "all", // all | voted | downvoted
+    sharedSort: "score", // score | votes | newest
     eventKind: "all",
     search: "",
     selectedId: "",
@@ -299,9 +299,6 @@
             Math.min(100, Math.round(((up + 0.5) / (up + down + 1)) * 75 + Math.min(25, up * 2.5) - down * 12)),
           );
 
-    const recalls = Number(item.recallCount) || 0;
-    const recall = recalls > 0 ? Math.min(100, Math.round(Math.log2(recalls + 1) * 28)) : 10;
-
     const bodyLen = String(item.body || item.description || "").trim().length;
     const hasTitle = String(item.title || "").trim().length >= 3;
     const hasScope = Boolean(item.targetRepo || item.applyTo);
@@ -316,13 +313,12 @@
       }
     }
 
-    const total = Number((reliability * 0.45 + recall * 0.25 + clarity * 0.15 + freshness * 0.15).toFixed(1));
+    const total = Number((reliability * 0.6 + clarity * 0.2 + freshness * 0.2).toFixed(1));
     const tooltip = [
       `Score ${total.toFixed(1)}`,
-      `• Verification ${reliability} × 45% (${(reliability * 0.45).toFixed(1)})`,
-      `• Recall ${recall} × 25% (${(recall * 0.25).toFixed(1)})`,
-      `• Clarity ${clarity} × 15% (${(clarity * 0.15).toFixed(1)})`,
-      `• Freshness ${freshness} × 15% (${(freshness * 0.15).toFixed(1)})`,
+      `• Verification ${reliability} × 60% (${(reliability * 0.6).toFixed(1)})`,
+      `• Clarity ${clarity} × 20% (${(clarity * 0.2).toFixed(1)})`,
+      `• Freshness ${freshness} × 20% (${(freshness * 0.2).toFixed(1)})`,
     ].join("\n");
 
     return { total, text: total.toFixed(1), tooltip };
@@ -434,7 +430,6 @@
     const list = getScopedSharedBase();
     const q = state.search.trim().toLowerCase();
     const filtered = list.filter((item) => {
-      if (state.sharedSignal === "recalled" && (Number(item.recallCount) || 0) <= 0) return false;
       if (state.sharedSignal === "voted" && (Number(item.upvotes) || 0) <= 0 && (Number(item.downvotes) || 0) <= 0) return false;
       if (state.sharedSignal === "downvoted" && (Number(item.downvotes) || 0) <= 0) return false;
       if (!q) return true;
@@ -442,13 +437,7 @@
       return hay.includes(q);
     });
     const sorted = [...filtered];
-    if (state.sharedSort === "recalls") {
-      sorted.sort((a, b) => {
-        const diff = (Number(b.recallCount) || 0) - (Number(a.recallCount) || 0);
-        if (diff !== 0) return diff;
-        return computeSharedScore(b).total - computeSharedScore(a).total;
-      });
-    } else if (state.sharedSort === "votes") {
+    if (state.sharedSort === "votes") {
       sorted.sort((a, b) => {
         const diff = (Number(b.upvotes) || 0) - (Number(a.upvotes) || 0);
         if (diff !== 0) return diff;
@@ -491,7 +480,6 @@
     $("shared-sort").value = state.sharedSort;
 
     const base = getScopedSharedBase();
-    const recalledCount = base.filter((i) => (Number(i.recallCount) || 0) > 0).length;
     const votedCount = base.filter((i) => (Number(i.upvotes) || 0) > 0 || (Number(i.downvotes) || 0) > 0).length;
     const downvotedCount = base.filter((i) => (Number(i.downvotes) || 0) > 0).length;
 
@@ -499,7 +487,6 @@
 
     const chips = [
       `<button class="chip${state.sharedSignal === "all" ? " active" : ""}" type="button" data-shared-signal="all">All</button>`,
-      `<button class="chip${state.sharedSignal === "recalled" ? " active" : ""}" type="button" data-shared-signal="recalled" title="Show shared items recalled by Copilot locally">Recalled <span class="chip-count">${recalledCount}</span></button>`,
       `<button class="chip${state.sharedSignal === "voted" ? " active" : ""}" type="button" data-shared-signal="voted" title="Show shared items with local votes">Voted <span class="chip-count">${votedCount}</span></button>`,
     ];
     if (downvotedCount > 0 || state.sharedSignal === "downvoted") {
@@ -1226,7 +1213,6 @@
         const score = computeSharedScore(item);
         const up = Number(item.upvotes) || 0;
         const down = Number(item.downvotes) || 0;
-        const recalls = Number(item.recallCount) || 0;
         const updatedLabel = item.updatedAt ? formatTimePhrase("Updated", item.updatedAt) : "";
         const authorLabel = item.author ? `by ${item.author}` : "";
         const footParts = [
@@ -1241,13 +1227,13 @@
           idx === 0
             ? `<span class="exp-rank is-top" title="Rank #1">${trophySvg}</span>`
             : `<span class="exp-rank" title="Rank #${idx + 1}">${idx + 1}</span>`;
-        const hasMetrics = recalls > 0 || up > 0 || down > 0;
-        const metricsHtml = hasMetrics
-          ? `<span class="vote-stat" title="Recalls: ${recalls} · Voted: ${up} · Downvoted: ${down}"><span class="${recalls > 0 ? "vote-up" : "seen-label"}">${recalls}</span><span class="meta-dot">/</span><span class="${up > 0 ? "vote-up" : "seen-label"}">${up}</span><span class="meta-dot">/</span><span class="${down > 0 ? "vote-down" : "seen-label"}">${down}</span></span>`
-          : `<span class="seen-label" title="No recalls or votes yet">—</span>`;
+        const hasVotes = up > 0 || down > 0;
+        const metricsHtml = hasVotes
+          ? `<span class="vote-stat" title="Voted (up): ${up} · Downvoted: ${down}"><span class="vote-up">${up}</span><span class="meta-dot">/</span><span class="${down > 0 ? "vote-down" : "seen-label"}">${down}</span></span>`
+          : `<span class="seen-label" title="No local votes yet">—</span>`;
 
         return `
-          <div class="mem-row is-shared${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
+          <div class="mem-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
             ${rankCell}
             <div class="mem-row-body">
               <div class="mem-row-top">
@@ -1270,11 +1256,11 @@
       .join("");
 
     const headHtml = `
-      <div class="list-head list-head-shared" aria-hidden="true">
+      <div class="list-head list-head-memories" aria-hidden="true">
         <span class="list-head-rank">#</span>
         <span class="list-head-main">Shared guidance</span>
         <span class="list-head-num">Score</span>
-        <span class="list-head-votes">Recalls / Up / Down</span>
+        <span class="list-head-votes">Voted / Downvoted</span>
       </div>
     `;
 
@@ -1420,27 +1406,24 @@
     const score = computeSharedScore(item);
     const up = Number(item.upvotes) || 0;
     const down = Number(item.downvotes) || 0;
-    const recalls = Number(item.recallCount) || 0;
     const originLabel = item.targetRepo || (item.applyTo && item.applyTo !== "**" ? `applyTo: ${item.applyTo}` : "Cross-repo");
     const lastUsedRel = item.lastUsedAt ? formatRelativeTime(item.lastUsedAt) : "";
     const metaParts = [
       up ? `<span>${up} voted</span>` : "",
       down ? `<span>${down} downvoted</span>` : "",
-      recalls ? `<span>${recalls} ${recalls === 1 ? "recall" : "recalls"}</span>` : "",
       `<span>${escapeHtml(originLabel)}</span>`,
       item.author ? `<span>by ${escapeHtml(item.author)}</span>` : "",
       lastUsedRel ? `<span>Last used ${escapeHtml(lastUsedRel)}</span>` : "",
       item.updatedAt ? `<span>${escapeHtml(formatTimePhrase("Updated", item.updatedAt))}</span>` : "",
     ].filter(Boolean);
     const displayId = item.id && item.id !== item.relativePath ? item.id : item.relativePath;
-    const activity = Array.isArray(item.recentActivity) ? item.recentActivity : [];
+    const activity = (Array.isArray(item.recentActivity) ? item.recentActivity : []).filter((ev) => ev.type !== "recalled");
     const activityLabelMap = {
-      recalled: { text: "Recalled", cls: "is-recalled" },
       voted: { text: "Voted", cls: "is-voted" },
       downvoted: { text: "Downvoted", cls: "is-downvoted" },
     };
     const activitySectionHtml = activity.length
-      ? `<div class="section-label">Recall &amp; activity (${activity.length})</div>
+      ? `<div class="section-label">Activity (${activity.length})</div>
          <div class="detail-box is-structured"><div class="usage-list">${activity
            .map((ev) => {
              const meta = activityLabelMap[ev.type] || { text: "Observed", cls: "" };
@@ -1460,8 +1443,8 @@
              </div>`;
            })
            .join("")}</div></div>`
-      : `<div class="section-label">Recall &amp; activity</div>
-         <p class="empty-note">${recalls || up || down ? `Historical totals: ${recalls} recalls, ${up} voted, ${down} downvoted. New local recalls and silent votes will appear here.` : "No recall or vote events recorded yet."}</p>`;
+      : `<div class="section-label">Activity</div>
+         <p class="empty-note">${up || down ? `Historical totals: ${up} voted, ${down} downvoted. New local votes will appear here.` : "No vote events recorded yet."}</p>`;
 
     pane.innerHTML = `
       <div class="detail-top${isRepoScoped ? " has-action-bar" : ""}">

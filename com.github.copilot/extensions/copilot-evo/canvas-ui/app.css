@@ -752,14 +752,6 @@ code {
   grid-template-columns: 24px minmax(0, 1fr) 48px 112px;
 }
 
-.list-head-shared {
-  grid-template-columns: 24px minmax(0, 1fr) 48px 136px;
-}
-
-.list-head-shared .list-head-votes {
-  text-align: center;
-}
-
 .list-head-rank {
   text-align: center;
 }
@@ -785,24 +777,9 @@ code {
   transition: background 0.12s ease;
 }
 
-.mem-row.is-shared {
-  grid-template-columns: 24px minmax(0, 1fr) 48px 136px;
-}
-
-.mem-row.is-shared .vote-stat,
-.mem-row.is-shared .seen-label {
-  justify-self: center;
-  justify-content: center;
-  text-align: center;
-}
-
 .mem-row .seen-label {
   justify-self: end;
   text-align: right;
-}
-
-.vm-recalls {
-  color: var(--text);
 }
 
 .mem-row.no-metrics {
