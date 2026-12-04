@@ -42,6 +42,7 @@
   let activeEditSharedItem = null;
   let activeRemoveSharedItem = null;
   const sharedDrafts = new Map();
+  const sharedEditPrompts = new Map();
   let repoFilterTouched = false;
   let toastTimer = null;
 
@@ -1369,10 +1370,21 @@
             scrollTop: prevEditor.scrollTop,
           }
         : null;
+    const prevPrompt = $("shared-copilot-prompt");
+    const restorePromptFocus =
+      prevPrompt &&
+      document.activeElement === prevPrompt &&
+      prevPrompt.dataset.relativePath === item.relativePath
+        ? {
+            selectionStart: prevPrompt.selectionStart,
+            selectionEnd: prevPrompt.selectionEnd,
+          }
+        : null;
     const savedContent = item.content || "";
     const initialEditorValue = sharedDrafts.has(item.relativePath)
       ? sharedDrafts.get(item.relativePath)
       : savedContent;
+    const initialPromptValue = sharedEditPrompts.get(item.relativePath) || "";
 
     const isRepoScoped = Boolean(item.targetRepo);
     const scopeBadge = isRepoScoped
@@ -1444,11 +1456,18 @@
       </div>
 
       <div class="detail-action-bar">
+        ${
+          !isReadOnly
+            ? `<div class="inline-copilot-bar">
+                 <input id="shared-copilot-prompt" class="inline-copilot-input" type="text" data-relative-path="${escapeHtml(item.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Ask Copilot to edit this guidance…" autocomplete="off" />
+                 <button id="btn-shared-edit-copilot" class="btn btn-primary" type="button" title="Launch a new Copilot session to refine this shared guidance">${ICON_SPARKLE}Edit in Copilot</button>
+               </div>`
+            : ""
+        }
         <div class="detail-action-group">
-          ${!isReadOnly ? `<button id="btn-shared-edit-copilot" class="btn btn-primary" type="button" title="Launch a new Copilot session to refine this shared guidance">${ICON_SPARKLE}Edit in Copilot</button>` : ""}
-          <button id="btn-shared-grad-repo" class="btn ${isReadOnly ? "btn-primary" : ""}" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate</button>
+          ${isRepoScoped ? `<button id="btn-shared-grad-repo" class="btn ${isReadOnly ? "btn-primary" : ""}" type="button" title="Launch a dedicated Copilot session to graduate this guidance into a repository PR">${ICON_SPARKLE}Graduate</button>` : ""}
+          ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost" type="button">${ICON_TRASH}Remove</button>` : ""}
         </div>
-        ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost" type="button">${ICON_TRASH}Remove</button>` : ""}
       </div>
 
       <div class="section-label">Managed local path</div>
@@ -1521,9 +1540,42 @@
       state.selectedId = "";
       render();
     });
-    $("btn-shared-edit-copilot")?.addEventListener("click", () =>
-      openCopilotLaunchModal({ mode: "edit-shared", item })
-    );
+    const copilotPromptInput = $("shared-copilot-prompt");
+    const copilotEditBtn = $("btn-shared-edit-copilot");
+    if (copilotPromptInput && copilotEditBtn) {
+      if (restorePromptFocus) {
+        copilotPromptInput.focus({ preventScroll: true });
+        copilotPromptInput.setSelectionRange(restorePromptFocus.selectionStart, restorePromptFocus.selectionEnd);
+      }
+      copilotPromptInput.addEventListener("input", () => {
+        const val = copilotPromptInput.value;
+        if (val) sharedEditPrompts.set(item.relativePath, val);
+        else sharedEditPrompts.delete(item.relativePath);
+      });
+      const submitInlineCopilotEdit = async () => {
+        const notes = copilotPromptInput.value.trim();
+        const prevHtml = copilotEditBtn.innerHTML;
+        copilotEditBtn.disabled = true;
+        copilotEditBtn.textContent = "Launching…";
+        try {
+          await launchSharedEdit(item, notes);
+          copilotPromptInput.value = "";
+          sharedEditPrompts.delete(item.relativePath);
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          copilotEditBtn.disabled = false;
+          copilotEditBtn.innerHTML = prevHtml;
+        }
+      };
+      copilotEditBtn.addEventListener("click", submitInlineCopilotEdit);
+      copilotPromptInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          submitInlineCopilotEdit();
+        }
+      });
+    }
     $("btn-shared-grad-repo")?.addEventListener("click", () =>
       openCopilotLaunchModal({ mode: "grad-repo", sourceType: "shared", item })
     );
@@ -1998,6 +2050,7 @@
         confirm: true,
       });
       sharedDrafts.delete(activeRemoveSharedItem.relativePath);
+      sharedEditPrompts.delete(activeRemoveSharedItem.relativePath);
       closeModal("modal-remove-shared");
       state.selectedId = "";
       await loadSnapshot();

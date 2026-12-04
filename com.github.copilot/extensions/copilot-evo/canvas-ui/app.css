@@ -1615,6 +1615,43 @@ code {
   gap: 6px;
 }
 
+.inline-copilot-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.inline-copilot-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inline-copilot-input::placeholder {
+  color: var(--muted-soft);
+}
+
+.inline-copilot-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.inline-copilot-bar .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .timeline {
   position: relative;
   padding-left: 14px;
