@@ -1355,6 +1355,106 @@
     container.innerHTML = `${headHtml}${rows}`;
   }
 
+  function formatInlineMarkdown(text) {
+    let html = escapeHtml(text);
+    html = html.replace(/`([^`]+)`/g, `<code class="md-inline-code">$1</code>`);
+    html = html.replace(/\*\*([^*]+)\*\*/g, `<strong>$1</strong>`);
+    return html;
+  }
+
+  function renderSharedBodyHtml(item) {
+    let raw = String(item.body || "");
+    if (!raw && item.content) {
+      raw = String(item.content).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+    }
+    const lines = raw.replace(/\r\n/g, "\n").split("\n");
+    const cleaned = [];
+    let skippedLeadingH1 = false;
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!skippedLeadingH1 && !cleaned.length && /^#\s+/.test(trimmed)) {
+        skippedLeadingH1 = true;
+        continue;
+      }
+      if (/^>\s*.*evo_vote_shared\s*\(/i.test(trimmed)) {
+        continue;
+      }
+      cleaned.push(line);
+    }
+
+    const blocks = [];
+    let i = 0;
+    while (i < cleaned.length) {
+      const line = cleaned[i];
+      const trimmed = line.trim();
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+      if (trimmed.startsWith("```")) {
+        const codeLines = [];
+        i += 1;
+        while (i < cleaned.length && !cleaned[i].trim().startsWith("```")) {
+          codeLines.push(cleaned[i]);
+          i += 1;
+        }
+        if (i < cleaned.length) i += 1;
+        blocks.push(`<pre class="md-code">${escapeHtml(codeLines.join("\n"))}</pre>`);
+        continue;
+      }
+      const headingMatch = trimmed.match(/^#{2,4}\s+(.+)$/);
+      if (headingMatch) {
+        blocks.push(`<div class="md-heading">${formatInlineMarkdown(headingMatch[1].trim())}</div>`);
+        i += 1;
+        continue;
+      }
+      if (/^[-*]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < cleaned.length && /^\s*[-*]\s+/.test(cleaned[i])) {
+          items.push(`<li>${formatInlineMarkdown(cleaned[i].replace(/^\s*[-*]\s+/, "").trim())}</li>`);
+          i += 1;
+        }
+        blocks.push(`<ul class="md-list">${items.join("")}</ul>`);
+        continue;
+      }
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const items = [];
+        while (i < cleaned.length && /^\s*\d+\.\s+/.test(cleaned[i])) {
+          items.push(`<li>${formatInlineMarkdown(cleaned[i].replace(/^\s*\d+\.\s+/, "").trim())}</li>`);
+          i += 1;
+        }
+        blocks.push(`<ol class="md-steps">${items.join("")}</ol>`);
+        continue;
+      }
+      if (/^>\s?/.test(trimmed)) {
+        const quoteLines = [];
+        while (i < cleaned.length && /^\s*>\s?/.test(cleaned[i])) {
+          quoteLines.push(cleaned[i].replace(/^\s*>\s?/, "").trim());
+          i += 1;
+        }
+        blocks.push(`<blockquote class="md-quote">${formatInlineMarkdown(quoteLines.join(" "))}</blockquote>`);
+        continue;
+      }
+      const paraLines = [];
+      while (
+        i < cleaned.length &&
+        cleaned[i].trim() &&
+        !/^(```|#{1,4}\s+|[-*]\s+|\d+\.\s+|>\s?)/.test(cleaned[i].trim())
+      ) {
+        paraLines.push(cleaned[i].trim());
+        i += 1;
+      }
+      if (paraLines.length) {
+        blocks.push(`<p class="md-para">${formatInlineMarkdown(paraLines.join(" "))}</p>`);
+      }
+    }
+
+    if (!blocks.length && item.description) {
+      blocks.push(`<p class="md-para">${formatInlineMarkdown(item.description)}</p>`);
+    }
+    return blocks.join("");
+  }
+
   function renderSharedDetail(item) {
     const pane = $("detail-content");
     if (!item) {
@@ -1372,7 +1472,6 @@
             selectionEnd: prevPrompt.selectionEnd,
           }
         : null;
-    const savedContent = item.content || "";
     const initialPromptValue = sharedEditPrompts.get(item.relativePath) || "";
     const proposal = item.pendingProposal || null;
 
@@ -1459,9 +1558,6 @@
           : ""
       }
 
-      <div class="section-label">Managed local path</div>
-      <p class="detail-box mono-inline">${escapeHtml(item.localPath || "")}</p>
-
       ${
         proposal
           ? `<div class="proposal-card${proposal.action === "delete" ? " is-delete" : ""}">
@@ -1490,12 +1586,12 @@
           : ""
       }
 
-      <div class="section-label">Content</div>
+      <div class="section-label">Guidance</div>
       ${
         isReadOnly
-          ? `<pre class="code-block">${escapeHtml(savedContent)}</pre>`
+          ? `<div class="content-card"><div class="content-card-body">${renderSharedBodyHtml(item)}</div></div>`
           : `<div class="content-card">
-               <pre class="content-card-code">${escapeHtml(savedContent)}</pre>
+               <div class="content-card-body">${renderSharedBodyHtml(item)}</div>
                <div class="content-card-footer">
                  <div class="content-card-copilot">
                    <span class="content-card-sparkle" aria-hidden="true">${ICON_SPARKLE}</span>
@@ -1507,6 +1603,9 @@
       }
 
       ${activitySectionHtml}
+
+      <div class="section-label">Managed local path</div>
+      <p class="detail-box mono-inline">${escapeHtml(item.localPath || "")}</p>
 
       ${
         refs.length
