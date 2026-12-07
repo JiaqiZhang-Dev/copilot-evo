@@ -225,15 +225,23 @@ const canvasServer = createEvoCanvasServer({
     ].join("\n");
     await activeSession.send({ prompt });
   },
-  onMineRequest: async ({ mode = "now", days = 7, repo = "" } = {}) => {
+  onMineRequest: async ({ mode = "now", days = 0, repo = "" } = {}) => {
     if (!activeSession) throw new Error("Active session unavailable.");
-    const repoNote = repo ? ` filtered to \`${repo}\`` : "";
+    const numericDays = Number(days) > 0 ? Number(days) : 0;
+    const daysArg = numericDays > 0 ? `, days: ${numericDays}` : "";
+    const repoArg = repo ? `, repo: "${repo}"` : "";
+    const scopeNote = [
+      numericDays > 0 ? `from the last ${numericDays} day(s)` : "across all unmined sessions",
+      repo ? `filtered to \`${repo}\`` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
     const miningKickoffPrompt = [
-      `Mine local Copilot session history from the last ${days} day(s)${repoNote}:`,
-      `1. Call \`evo_mine_history({ action: "scan", days: ${days}${repo ? `, repo: "${repo}"` : ""} })\` to scan only new turns/checkpoints since the last watermark.`,
+      `Mine local Copilot session history ${scopeNote}:`,
+      `1. Call \`evo_mine_history({ action: "scan"${daysArg}${repoArg} })\` to scan only new turns/checkpoints since the last watermark. If \`hasMore\` is true, keep calling \`evo_mine_history\` with \`offset: nextOffset\` until all matching sessions are scanned (no count cap). Honor any specific timeframe (\`days\`), repository (\`repo\`), or topic (\`query\`) the user specifies.`,
       "2. Filter out one-off details and synthesize concise, durable candidates grouped strictly by scope (`user` for cross-repository preferences only; `repository` with `owner/repo` for repository-specific facts).",
       "3. Present the proposed candidates and ask the user via `ask_user` which to import via `evo_mine_history({ action: \"import\", confirm: true, ... })` (running `dryRun: true` first if helpful), share with team via `evo_shared_guidance({ action: \"draft\", ... })`, or dismiss.",
-      "4. Mark reviewed sessions mined using `evo_mine_history({ action: \"mark_mined\", watermarks: <from scan> })`.",
+      "4. Mark all reviewed sessions mined using `evo_mine_history({ action: \"mark_mined\", watermarks: <combined from all scan pages> })`.",
     ].join("\n");
 
     const prompt =
@@ -245,7 +253,7 @@ const canvasServer = createEvoCanvasServer({
             "3. Otherwise call `save_workflow` with `user_confirmation: \"dialog\"` (default: global daily at 19:00 local time, named `Daily Copilot Evo Session Mining`, running in a new session with the mining workflow prompt above). Also mention that if GitHub Copilot Dreaming is enabled, teams can use Dreaming instead.",
           ].join("\n")
         : [
-            `[copilot-evo mine session history] Launch a **new dedicated session** to mine the last ${days} day(s)${repoNote} without disturbing active work:`,
+            `[copilot-evo mine session history] Launch a **new dedicated session** to mine local session history (${scopeNote}) without disturbing active work:`,
             "1. If `create_session` is available, start a new standalone chat child (`session_kind: \"chat\"`, `name: \"Copilot Evo mining\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }`.",
             "2. If `create_session` is unavailable in this host, do NOT run mining inline; instead direct the user to open a new Copilot session and run `/evo-mine` (or paste the prompt below).",
             "",
@@ -725,9 +733,11 @@ const session = await joinSession({
             enum: ["scan", "mark_mined", "import"],
             description: "Mining operation (default 'scan').",
           },
-          days: { type: "number", description: "Lookback window in days (default 7, max 90)." },
+          days: { type: "number", description: "Optional lookback window in days (omit or 0 to scan all unmined sessions)." },
           repo: { type: "string", description: "Optional owner/repo filter for action='scan'." },
-          limit: { type: "number", description: "Max sessions to return (default 10, max 30)." },
+          query: { type: "string", description: "Optional topic/keyword filter for action='scan'." },
+          limit: { type: "number", description: "Page size per scan call (default 20; 0 returns all matching sessions without a cap)." },
+          offset: { type: "number", description: "Pagination offset for continuing scans when hasMore is true (default 0)." },
           includeMined: { type: "boolean", description: "Include already-mined sessions (default false)." },
           watermarks: {
             type: "array",
@@ -781,7 +791,9 @@ const session = await joinSession({
           sessionStateDir,
           days: args.days,
           repo: args.repo || "",
+          query: args.query || "",
           limit: args.limit,
+          offset: args.offset,
           includeMined: Boolean(args.includeMined),
         });
         return JSON.stringify(res, null, 2);

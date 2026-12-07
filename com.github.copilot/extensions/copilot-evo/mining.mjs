@@ -150,14 +150,15 @@ export function isTrivialToolFailure(toolName, text) {
 export function countUnminedSessions({
   evoHome,
   sessionStateDir,
-  days = 7,
+  days = 0,
 } = {}) {
   const resolvedEvoHome = getEvoHome(evoHome);
   const resolvedSessionStateDir = getSessionStateDir(sessionStateDir);
   if (!fs.existsSync(resolvedSessionStateDir)) return 0;
 
   const state = loadMineState(resolvedEvoHome);
-  const cutoffMs = Date.now() - Math.max(1, Math.min(90, Number(days) || 7)) * 24 * 60 * 60 * 1000;
+  const numericDays = Number(days) || 0;
+  const cutoffMs = numericDays > 0 ? Date.now() - numericDays * 24 * 60 * 60 * 1000 : 0;
   let entries;
   try {
     entries = fs.readdirSync(resolvedSessionStateDir, { withFileTypes: true });
@@ -311,17 +312,22 @@ export function scanSessionsForMining({
   evoHome,
   copilotHome,
   sessionStateDir,
-  days = 7,
+  days = 0,
   repo = "",
-  limit = 10,
+  query = "",
+  limit = 20,
+  offset = 0,
   includeMined = false,
 } = {}) {
   const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
   const resolvedSessionDir = getSessionStateDir(sessionStateDir, copilotHome);
-  const safeDays = Math.max(1, Math.min(90, Number(days) || 7));
-  const safeLimit = Math.max(1, Math.min(30, Number(limit) || 10));
-  const cutoffMs = Date.now() - safeDays * 86400000;
+  const numericDays = Number(days) || 0;
+  const cutoffMs = numericDays > 0 ? Date.now() - numericDays * 86400000 : 0;
+  // limit=0 returns all matching sessions; positive limits paginate without an artificial max cap.
+  const safeLimit = limit === 0 ? Infinity : Math.max(1, Number(limit) || 20);
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
   const repoFilter = normalizeRepoSlug(repo).toLowerCase();
+  const queryFilter = String(query || "").trim().toLowerCase();
   const mineState = loadMineState(resolvedEvoHome);
 
   if (!fs.existsSync(resolvedSessionDir)) {
@@ -329,6 +335,9 @@ export function scanSessionsForMining({
       ok: true,
       scannedCount: 0,
       skippedUnchanged: 0,
+      offset: safeOffset,
+      hasMore: false,
+      nextOffset: safeOffset,
       sessions: [],
       watermarks: [],
       dreamingNote: DREAMING_NOTE,
@@ -350,7 +359,7 @@ export function scanSessionsForMining({
     try {
       const hasEvents = fs.existsSync(eventsPath);
       const stat = hasEvents ? fs.statSync(eventsPath) : fs.existsSync(wsPath) ? fs.statSync(wsPath) : fs.statSync(dirPath);
-      if (stat.mtimeMs < cutoffMs) continue;
+      if (cutoffMs > 0 && stat.mtimeMs < cutoffMs) continue;
       dirs.push({
         id: entry.name,
         dirPath,
@@ -369,12 +378,12 @@ export function scanSessionsForMining({
 
   let scannedCount = 0;
   let skippedUnchanged = 0;
+  let matchedIndex = 0;
+  let hasMore = false;
   const sessions = [];
   const watermarks = [];
 
   for (const item of dirs) {
-    if (sessions.length >= safeLimit) break;
-
     const prev = mineState.sessions[item.id];
     const isUnchanged =
       !includeMined &&
@@ -409,8 +418,6 @@ export function scanSessionsForMining({
       : { totalTurns: 0, newTurnsScanned: 0, latestTimestamp: "", highSignalTurns: [] };
     const cpScan = scanNewCheckpoints(item.dirPath, previousCheckpoint);
 
-    scannedCount++;
-
     const watermark = {
       sessionId: item.id,
       turnOffset: eventScan.totalTurns,
@@ -419,12 +426,45 @@ export function scanSessionsForMining({
       sizeBytes: item.sizeBytes,
       latestCheckpoint: cpScan.latestCheckpoint,
     };
-    watermarks.push(watermark);
 
     if (eventScan.newTurnsScanned === 0 && cpScan.checkpoints.length === 0) {
+      // Emit refreshed watermark on the first unfiltered page so trailing non-turn events clear the unmined badge.
+      if (!queryFilter && safeOffset === 0) {
+        watermarks.push(watermark);
+      }
       skippedUnchanged++;
       continue;
     }
+
+    if (queryFilter) {
+      const searchable = [
+        sessionRepo,
+        ws.branch || "",
+        ws.cwd || "",
+        ...cpScan.checkpoints.map((c) => `${c.file} ${c.excerpt}`),
+        ...eventScan.highSignalTurns.map((t) => `${t.prompt || ""} ${t.error || ""} ${t.toolName || ""}`),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!searchable.includes(queryFilter)) {
+        continue;
+      }
+    }
+
+    if (matchedIndex < safeOffset) {
+      matchedIndex++;
+      continue;
+    }
+
+    if (sessions.length >= safeLimit) {
+      hasMore = true;
+      break;
+    }
+
+    matchedIndex++;
+    scannedCount++;
+
+    watermarks.push(watermark);
 
     sessions.push({
       sessionId: item.id,
@@ -446,6 +486,9 @@ export function scanSessionsForMining({
     ok: true,
     scannedCount,
     skippedUnchanged,
+    offset: safeOffset,
+    hasMore,
+    nextOffset: safeOffset + sessions.length,
     sessions,
     watermarks,
     dreamingNote: DREAMING_NOTE,

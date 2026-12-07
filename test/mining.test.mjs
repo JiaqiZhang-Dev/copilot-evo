@@ -6,6 +6,7 @@ import path from "node:path";
 
 import {
   buildMemoriesImportJsonl,
+  countUnminedSessions,
   importMemoriesToCopilot,
   loadMineState,
   markSessionsMined,
@@ -303,4 +304,81 @@ test("stripRuntimePromptMetadata strips wrapper tags cleanly", () => {
     "<memories>old</memories><system_reminder>note</system_reminder>[[TAG]] Always verify tests."
   );
   assert.equal(cleaned, "Always verify tests.");
+});
+
+test("scanSessionsForMining paginates without a max cap and supports topic query filtering", () => {
+  const root = makeTempDir("copilot-evo-mine-page-");
+  try {
+    const evoHome = path.join(root, "evo");
+    const sessionStateDir = path.join(root, "session-state");
+
+    for (let i = 1; i <= 5; i++) {
+      const sessDir = path.join(sessionStateDir, `sess-${i}`);
+      fs.mkdirSync(sessDir, { recursive: true });
+      fs.writeFileSync(path.join(sessDir, "workspace.yaml"), `repository: acme/repo-${i}\n`, "utf8");
+      writeJsonl(path.join(sessDir, "events.jsonl"), [
+        {
+          type: "user.message",
+          timestamp: `2026-12-0${i}T01:00:00Z`,
+          data: {
+            content:
+              i % 2 === 0
+                ? `Always run docker compose build before testing service ${i}.`
+                : `Always run npm test before pushing change ${i}.`,
+          },
+        },
+      ]);
+    }
+
+    // Page 1 (limit 2, offset 0)
+    const p1 = scanSessionsForMining({ evoHome, sessionStateDir, limit: 2, offset: 0 });
+    assert.equal(p1.ok, true);
+    assert.equal(p1.sessions.length, 2);
+    assert.equal(p1.hasMore, true);
+    assert.equal(p1.nextOffset, 2);
+
+    // Page 2 (limit 2, offset 2)
+    const p2 = scanSessionsForMining({ evoHome, sessionStateDir, limit: 2, offset: 2 });
+    assert.equal(p2.sessions.length, 2);
+    assert.equal(p2.hasMore, true);
+    assert.equal(p2.nextOffset, 4);
+
+    // Page 3 (limit 2, offset 4)
+    const p3 = scanSessionsForMining({ evoHome, sessionStateDir, limit: 2, offset: 4 });
+    assert.equal(p3.sessions.length, 1);
+    assert.equal(p3.hasMore, false);
+    assert.equal(p3.nextOffset, 5);
+
+    // limit: 0 returns all matching sessions without a cap
+    const all = scanSessionsForMining({ evoHome, sessionStateDir, limit: 0 });
+    assert.equal(all.sessions.length, 5);
+    assert.equal(all.hasMore, false);
+
+    // query filters by topic keyword
+    const dockerOnly = scanSessionsForMining({ evoHome, sessionStateDir, query: "docker", limit: 0 });
+    assert.equal(dockerOnly.sessions.length, 2);
+    assert.equal(dockerOnly.hasMore, false);
+
+    // Trailing non-turn events still emit refreshed watermarks so unmined count clears on mark_mined
+    markSessionsMined(evoHome, all.watermarks);
+    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 0);
+    const sess1Events = path.join(sessionStateDir, "sess-1", "events.jsonl");
+    fs.appendFileSync(
+      sess1Events,
+      `${JSON.stringify({
+        type: "assistant.message",
+        timestamp: "2026-12-09T01:00:00Z",
+        data: { content: "A".repeat(260) },
+      })}\n`,
+      "utf8"
+    );
+    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 1);
+    const refreshScan = scanSessionsForMining({ evoHome, sessionStateDir });
+    assert.equal(refreshScan.sessions.length, 0);
+    assert.equal(refreshScan.watermarks.length, 1);
+    markSessionsMined(evoHome, refreshScan.watermarks);
+    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

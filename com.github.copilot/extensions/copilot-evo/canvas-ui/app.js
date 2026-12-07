@@ -721,11 +721,11 @@
       mineBadge.textContent = unmined > 99 ? "99+" : String(unmined);
       mineBadge.classList.toggle("hidden", unmined <= 0);
     }
-    const mine7dDesc = $("mine-7d-desc");
-    if (mine7dDesc) {
-      mine7dDesc.textContent =
+    const mineNowDesc = $("mine-now-desc");
+    if (mineNowDesc) {
+      mineNowDesc.textContent =
         unmined > 0
-          ? `${unmined} unmined session${unmined === 1 ? "" : "s"} in the last 7 days`
+          ? `${unmined} unmined session${unmined === 1 ? "" : "s"} ready to scan`
           : "Launch a dedicated session for unmined turns";
     }
 
@@ -2385,19 +2385,18 @@
   }
 
   // ---- Dedicated session launches (Mining & Repo PR Graduation) ----
-  async function launchMine(mode, days = 7) {
+  async function launchMine(mode) {
     $("mine-menu").classList.add("hidden");
     $("btn-mine-menu").setAttribute("aria-expanded", "false");
     try {
       await apiPost("/api/mine/launch", {
         mode,
-        days,
         repo: state.repo !== "all" ? state.repo : "",
       });
       showToast(
         mode === "schedule"
           ? "Sent mining automation setup to Copilot."
-          : `Requested dedicated mining session (last ${days} days).`
+          : "Requested dedicated mining session."
       );
     } catch (err) {
       showToast(err.message, true);
@@ -2796,8 +2795,7 @@
 
     document.addEventListener("click", closeAllTopbarMenus);
 
-    $("btn-mine-7d").addEventListener("click", () => launchMine("now", 7));
-    $("btn-mine-30d").addEventListener("click", () => launchMine("now", 30));
+    $("btn-mine-now").addEventListener("click", () => launchMine("now"));
     $("btn-mine-schedule").addEventListener("click", () => launchMine("schedule"));
 
     // Modals close buttons.
