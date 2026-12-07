@@ -1,5 +1,5 @@
 ---
-description: Open the Copilot Evo Canvas panel with the Memories and Shared guidance views.
+description: Open the Copilot Evo Canvas panel with the Memories, Local, Shared, and Events views.
 ---
 
 # Open Copilot Evo Canvas

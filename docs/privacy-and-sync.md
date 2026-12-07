@@ -10,6 +10,8 @@ Plugin operational metadata lives locally under `~/.copilot/evo/` (or `$COPILOT_
 | --- | --- | --- |
 | `~/.copilot/evo/shared-config.json` | Connected private shared guidance repo slug/URL, clone path, and last sync metadata | Never shared |
 | `~/.copilot/evo/shared-manifest.json` | Ownership manifest tracking Evo-managed instruction and skill paths plus conflict warnings | Never shared |
+| `~/.copilot/evo/shared-usage.json` | Local per-ID votes (`evo_vote_shared`) and skill recall counts for synced shared items (kept out of Markdown so prompt caches stay intact) | Never shared |
+| `~/.copilot/evo/capture-config.json` | User-selected proactive memory capture mode (`passive`, `balanced`, or `aggressive`) | Never shared |
 | `~/.copilot/evo/mine-state.json` | Incremental per-session mining watermarks (`turnOffset`, `lastTimestamp`) and imported external IDs | Never shared |
 | `~/.copilot/evo/graduations.json` | History of local `~/.copilot/` and repository PR graduations (`pending` until merged) | Never shared |
 | `~/.copilot/evo/proposals.json` | Local AI graduation and revision proposals triggered by `vote_memory` | Never shared |
@@ -27,7 +29,7 @@ When pulling from a connected private shared guidance repository, Copilot Evo re
 
 1. **Passive inbound sync only**: On `onSessionStart`, Copilot Evo performs a throttled read-only pull from the connected shared repository into Evo-managed paths.
 2. **Non-destructive sharing**: **Share with team** prepares a sanitized, editable copy of a Copilot Memory without modifying or deleting the original memory entry.
-3. **Explicit outbound confirmation**: Publishing, updating, or removing shared guidance, running `copilot memories import`, writing local `~/.copilot/` graduations, and opening repository `.github/` graduation PRs all require explicit user confirmation (`confirm: true`).
+3. **Explicit outbound confirmation**: Publishing, updating, or removing shared guidance, deleting personal `~/.copilot/` files in the **Local** tab (guarded by strict boolean `confirm: true`, case-insensitive managed-skill protection, and symlink/canonical-containment checks), running `copilot memories import`, writing local `~/.copilot/` graduations, and opening repository `.github/` graduation PRs all require explicit user confirmation (`confirm: true`).
 4. **Push-failure rollback**: If pushing a shared guidance commit fails (for example due to branch protection or permission errors), Copilot Evo resets the local clone back to its pre-commit state and keeps the local managed files consistent with the remote.
 
 ## Redaction & Leak Detection (`sanitize.mjs`)

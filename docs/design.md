@@ -1,7 +1,5 @@
 # Copilot Evo Design
 
-**Status:** Proposal
-
 ## Overview
 
 Copilot Evo organizes reusable engineering experience across three tiers, relying on GitHub Copilot's native loading without a separate local store or custom recall engine:
@@ -69,22 +67,22 @@ Unlike probabilistic repository memory, checked-in repository guidance is determ
 
 ## User experience
 
-Copilot Evo exposes four workflows through its dashboard (**Memories** and **Shared** views) and commands, mapped directly to the three tiers and native Copilot customization files:
+Copilot Evo exposes five workflows through its four-tab dashboard (**Memories**, **Local**, **Shared**, and **Events**) and commands, mapped directly to the three tiers and native Copilot customization files:
 
 ![End-to-end user workflows](images/experience-workflows.svg)
 
 ### 1. Review Copilot memories
 
-- **End-of-turn cue:** After a turn with confirmed memory saves, Evo shows one grouped, non-blocking prompt (such as **"Copilot saved 2 memories · Review"**).
-- **Memories view:** Lists observed user (`user`) and repository (`repository`) memories with scope and last-seen time, plus links to [GitHub's memory settings](https://github.com/settings/copilot/memory) for full inventory and deletion.
-- **Next steps:** Keep a memory as-is, **Graduate** a user memory to local user instructions/skills or a repository memory to repository Copilot assets, or **Share with team**.
+- **Proactive capture & end-of-turn cue:** Supports configurable capture modes (`Default` / `Active` / `Max`) and shows one grouped, non-blocking prompt after a turn with confirmed memory saves (such as **"Copilot saved 2 memories · Review"**).
+- **Memories view:** Lists observed user (`user`) and repository (`repository`) memories (sorted newest-first by default) with scope, repository, and signal filters, local `vote_memory` counts, vote-triggered AI graduation or revision proposals, and links to personal [GitHub's memory settings](https://github.com/settings/copilot/memory) or repository Copilot Memory settings (`https://github.com/<owner>/<repo>/settings/copilot/memory`) for authoritative inventory and deletion.
+- **Next steps:** Keep a memory as-is, **Graduate to local** (user memories) or **Graduate to repo** (repository memories), or **Share with team**.
 
 ### 2. Sync and curate shared guidance
 
 - **Connect once:** Opt in by connecting or creating a private shared Git repository; Evo syncs updates automatically and on demand into managed `~/.copilot/instructions/evo-shared/` and `~/.copilot/skills/` paths.
 - **Native loading:** Copilot loads synced shared instructions and skills directly—respecting `applyTo` globs, lazy skill loading, and clean Git updates or deletions without touching user-authored files.
 - **Share with team:** Opens an editable copy to sanitize wording and pick the target artifact (path-scoped instruction, always-on rule, cross-repository skill, or repo-targeted skill) before publishing—never altering the original Copilot Memory entry.
-- **Curate in Shared:** Browse, edit, or remove items in the **Shared** view (per Git permissions), or **Graduate** an item into a specific repository's `.github/` assets when it should apply across contributors and cloud Copilot surfaces.
+- **Curate in Shared:** Browse, edit, or remove items in the **Shared** view (per Git permissions), track local per-ID votes and recalls in `shared-usage.json`, or **Graduate** an item into a specific repository's `.github/` assets when it should apply across contributors and cloud Copilot surfaces.
 
 ### 3. Mine session history
 
@@ -113,6 +111,12 @@ Promotes a repository memory (`repository` scope) or shared guidance item into c
 2. Verify that the guidance is accurate, durable, and useful to all repository contributors (excluding personal preferences and temporary workarounds), and inspect existing repository instructions, prompts, and skills to avoid duplicates or conflicts.
 3. Propose the best native Copilot asset: root instructions (`.github/copilot-instructions.md` or `AGENTS.md`), path-scoped instructions (`.github/instructions/*.instructions.md`), reusable prompts (`.github/prompts/*.prompt.md`), or a repository skill (`.github/skills/*/SKILL.md`).
 4. Confirm with the user before writing files or opening a pull request. An open or draft pull request stays **pending** until merged—Evo never marks repository graduation complete early.
+
+### 5. Manage personal local instructions, skills, and events
+
+- **Local view:** Lists personal `~/.copilot/copilot-instructions.md`, `~/.copilot/instructions/*.md`, and user-authored `~/.copilot/skills/*/SKILL.md` (with `references/*.md` previews), excluding Evo-managed synced Shared items.
+- **Curate in Local:** Inspect rendered content, launch a dedicated Copilot session via **Edit in Copilot** or **Share with team**, or delete personal files with explicit confirmation and symlink-safe containment checks.
+- **Events view:** Displays a chronological stream of observed memory saves, votes, graduations, and mining activity across sessions.
 
 ## Privacy and governance
 
