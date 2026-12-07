@@ -39,6 +39,8 @@
 copilot plugin install JiaqiZhang-Dev/copilot-evo
 ```
 
+> **Copilot CLI users**: Static plugin skills and commands load by default, but Copilot CLI currently gates executable plugin extensions (`extension.mjs`, which provides the `evo_*` tools and SDK hooks) behind experimental mode. Run `/settings experimental on` inside Copilot CLI (or launch with `copilot --experimental`) and approve launching `copilot-evo` when prompted. Copilot Desktop App enables extensions automatically.
+
 ### 2. Open the Copilot Evo Canvas
 
 Run `/evo-canvas` in Copilot App (or `/evo-list` in Copilot CLI), or open the side panel from **`+` → `Canvas` → `Copilot Evo`** to browse observed **Memories**, personal **Local** instructions and skills, synced **Shared** guidance, and **Events**.
