@@ -34,6 +34,8 @@
     repo: "all",
     signal: "all", // all | graduate | voted | downvoted | graduated
     sort: "score", // votes | graduation | newest | subject
+    localKind: "all", // all | instruction | skill
+    localSort: "newest", // newest | name
     sharedScope: "all", // all | cross-repo | repo
     sharedRepo: "all",
     sharedSignal: "all", // all | voted | downvoted
@@ -48,7 +50,9 @@
   let activeShareBlocked = false;
   let activeUserGradMemory = null;
   let activeRemoveSharedItem = null;
+  let activeDeleteLocalAsset = null;
   const sharedEditPrompts = new Map();
+  const localEditPrompts = new Map();
   let repoFilterTouched = false;
   let toastTimer = null;
 
@@ -654,7 +658,8 @@
   function renderHeader() {
     if (!snapshot) return;
     const { counts, shared, currentRepo } = snapshot;
-    const parts = [`${counts.memories} memories`, `${counts.shared} shared`];
+    const localCount = counts.local ?? (snapshot.localAssets || []).length;
+    const parts = [`${counts.memories} memories`, `${localCount} local`, `${counts.shared} shared`];
     if (shared.connected && shared.config?.repo) {
       parts.push(shared.config.repo);
       if (shared.config.lastSyncAt) parts.push(`synced ${formatShortDate(shared.config.lastSyncAt)}`);
@@ -667,11 +672,12 @@
     telemetry.title = telemetry.textContent;
 
     $("count-memories").textContent = String(counts.memories);
+    $("count-local").textContent = String(localCount);
     $("count-shared").textContent = String(counts.shared);
     $("count-events").textContent = String(counts.events || 0);
     $("conflict-dot").classList.toggle("hidden", !(counts.conflicts > 0));
 
-    // Scope & shared kind counts on the left segmented switches.
+    // Scope, local kind, & shared kind counts on the left segmented switches.
     const allMemories = snapshot.observedMemories?.memories || [];
     const userMemCount = allMemories.filter((m) => m.scope === "user").length;
     const repoMemCount =
@@ -681,6 +687,13 @@
     $("scope-count-all").textContent = String(userMemCount + repoMemCount);
     $("scope-count-user").textContent = String(userMemCount);
     $("scope-count-repo").textContent = String(repoMemCount);
+
+    const localItems = snapshot.localAssets || [];
+    const localInstCount = localItems.filter((a) => a.kind === "instruction").length;
+    const localSkillCount = localItems.filter((a) => a.kind === "skill").length;
+    $("local-count-all").textContent = String(localItems.length);
+    $("local-count-instructions").textContent = String(localInstCount);
+    $("local-count-skills").textContent = String(localSkillCount);
 
     const sharedItems = snapshot.shared?.items || [];
     const crossSharedCount = sharedItems.filter((i) => !i.targetRepo).length;
@@ -724,6 +737,8 @@
 
     $("tab-memories").classList.toggle("active", state.tab === "memories");
     $("tab-memories").setAttribute("aria-selected", String(state.tab === "memories"));
+    $("tab-local").classList.toggle("active", state.tab === "local");
+    $("tab-local").setAttribute("aria-selected", String(state.tab === "local"));
     $("tab-shared").classList.toggle("active", state.tab === "shared");
     $("tab-shared").setAttribute("aria-selected", String(state.tab === "shared"));
     $("tab-events").classList.toggle("active", state.tab === "events");
@@ -732,20 +747,28 @@
     $("memories-scope-switch").classList.toggle("hidden", state.tab !== "memories");
     $("memories-sort").classList.toggle("hidden", state.tab !== "memories");
     $("memories-subbar").classList.toggle("hidden", state.tab !== "memories");
+    $("local-kind-switch").classList.toggle("hidden", state.tab !== "local");
+    $("local-subbar").classList.toggle("hidden", state.tab !== "local");
     $("shared-scope-switch").classList.toggle("hidden", state.tab !== "shared");
     $("shared-subbar").classList.toggle("hidden", state.tab !== "shared");
     $("events-filters").classList.toggle("hidden", state.tab !== "events");
     $("search-input").placeholder =
       state.tab === "memories"
         ? "Search subject, fact, or repo…"
-        : state.tab === "events"
-          ? "Search events by subject, action, or repo…"
-          : "Search shared guidance, repo, or author…";
+        : state.tab === "local"
+          ? "Search local instructions, skills, or paths…"
+          : state.tab === "events"
+            ? "Search events by subject, action, or repo…"
+            : "Search shared guidance, repo, or author…";
 
     $("memories-sort").value = state.sort;
+    $("local-sort").value = state.localSort;
 
     document.querySelectorAll("#memories-scope-switch .seg").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.scope === state.scope);
+    });
+    document.querySelectorAll("#local-kind-switch .seg").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.localKind === state.localKind);
     });
     document.querySelectorAll("#shared-scope-switch .seg").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.sharedScope === state.sharedScope);
@@ -1649,6 +1672,238 @@
     });
   }
 
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function getFilteredLocalAssets() {
+    const list = snapshot?.localAssets || [];
+    const q = state.search.trim().toLowerCase();
+    const filtered = list.filter((asset) => {
+      if (state.localKind !== "all" && asset.kind !== state.localKind) return false;
+      if (!q) return true;
+      const hay = `${asset.title} ${asset.description} ${asset.relativePath} ${asset.applyTo || ""} ${asset.body || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    filtered.sort((a, b) => {
+      if (state.localSort === "name") {
+        return String(a.title || a.relativePath).localeCompare(String(b.title || b.relativePath));
+      }
+      return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    });
+    return filtered;
+  }
+
+  function renderLocalKindBadge(asset) {
+    if (asset.kind === "skill") {
+      return `<span class="row-kind is-repo" title="Personal skill under ~/.copilot/skills/">Skill</span>`;
+    }
+    if (asset.artifactType === "always-on-instruction") {
+      return `<span class="row-kind is-user" title="Always-on personal instruction (~/.copilot/copilot-instructions.md)">Always-on</span>`;
+    }
+    return `<span class="row-kind is-user" title="Personal instruction under ~/.copilot/instructions/">Instruction</span>`;
+  }
+
+  function renderLocalList(items) {
+    const container = $("item-list");
+    const total = (snapshot?.localAssets || []).length;
+    $("local-shown-count").textContent = items.length === total ? `${items.length}` : `${items.length} of ${total}`;
+
+    if (!items.length) {
+      const hasAny = total > 0;
+      container.innerHTML = hasAny
+        ? `
+          <div class="empty-state">
+            <h3>No local files match</h3>
+            <p>Adjust your search or type filter to see your personal instructions and skills in <code>~/.copilot/</code>.</p>
+          </div>
+        `
+        : `
+          <div class="empty-state">
+            <h3>No local instructions or skills yet</h3>
+            <p>Personal files under <code>~/.copilot/copilot-instructions.md</code>, <code>~/.copilot/instructions/</code>, and <code>~/.copilot/skills/</code> will appear here. Graduate a User memory from <strong>Memories</strong> to create one.</p>
+          </div>
+        `;
+      return;
+    }
+
+    const rows = items
+      .map((asset) => {
+        const key = asset.id || asset.relativePath;
+        const selected = key === state.selectedId ? " selected" : "";
+        const kindBadge = renderLocalKindBadge(asset);
+        const applyToText = asset.applyTo ? `applyTo: ${asset.applyTo}` : "";
+        const footParts = [
+          `<span class="exp-origin">~/.copilot/${escapeHtml(asset.relativePath)}</span>`,
+          applyToText ? `<span class="exp-time">${escapeHtml(applyToText)}</span>` : "",
+        ].filter(Boolean);
+        const footHtml = `<div class="exp-foot">${footParts.join(`<span aria-hidden="true">·</span>`)}</div>`;
+        const updatedLabel = asset.updatedAt ? formatRelativeTime(asset.updatedAt) : "";
+
+        return `
+          <div class="mem-row is-local-row${selected}" role="button" tabindex="0" data-select-id="${escapeHtml(key)}">
+            <div class="mem-row-body">
+              <div class="mem-row-top">
+                <div class="mem-row-title-group">
+                  ${kindBadge}
+                  <span class="exp-title">${escapeHtml(asset.title || asset.relativePath)}</span>
+                </div>
+              </div>
+              <div class="exp-summary">${escapeHtml(asset.description || asset.relativePath)}</div>
+              ${footHtml}
+            </div>
+            <div class="local-row-meta">
+              <span title="${escapeHtml(formatLocalTime(asset.updatedAt))}">${escapeHtml(updatedLabel || "—")}</span>
+              <span>${escapeHtml(formatBytes(asset.sizeBytes))}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    const headHtml = `
+      <div class="list-head list-head-local" aria-hidden="true">
+        <span class="list-head-main">Local instruction / skill</span>
+        <span class="list-head-votes">Updated</span>
+      </div>
+    `;
+
+    container.innerHTML = `${headHtml}${rows}`;
+  }
+
+  function renderLocalDetail(asset) {
+    const pane = $("detail-content");
+    if (!asset) {
+      pane.innerHTML = "";
+      return;
+    }
+
+    const prevPrompt = $("local-copilot-prompt");
+    const restorePromptFocus =
+      prevPrompt &&
+      document.activeElement === prevPrompt &&
+      prevPrompt.dataset.relativePath === asset.relativePath
+        ? {
+            selectionStart: prevPrompt.selectionStart,
+            selectionEnd: prevPrompt.selectionEnd,
+          }
+        : null;
+    const initialPromptValue = localEditPrompts.get(asset.relativePath) || "";
+    const kindBadge = renderLocalKindBadge(asset);
+    const refs = asset.references || [];
+    const metaParts = [
+      asset.applyTo ? `<span>applyTo: <code>${escapeHtml(asset.applyTo)}</code></span>` : "",
+      `<span>${escapeHtml(formatBytes(asset.sizeBytes))}</span>`,
+      asset.updatedAt ? `<span>${escapeHtml(formatTimePhrase("Updated", asset.updatedAt))}</span>` : "",
+    ].filter(Boolean);
+
+    pane.innerHTML = `
+      <div class="detail-top has-action-bar">
+        <div class="detail-title-row">
+          <div class="detail-head-main">
+            <div class="detail-title-heading">
+              ${kindBadge}
+              <h2>${escapeHtml(asset.title || asset.relativePath)}</h2>
+              <span class="detail-id-sub" title="${escapeHtml(asset.relativePath)}">${escapeHtml(asset.relativePath)}</span>
+            </div>
+            <div class="detail-meta-line">${metaParts.join("")}</div>
+          </div>
+        </div>
+        <div class="detail-top-actions">
+          <button id="btn-local-delete" class="btn-danger-ghost btn-xs" type="button" title="Delete local file">${ICON_TRASH}Delete</button>
+          <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
+        </div>
+      </div>
+
+      <div class="detail-action-bar">
+        <div class="detail-action-group">
+          <button id="btn-local-edit-copilot" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to edit this local file">${ICON_SPARKLE}Edit in Copilot</button>
+          <button id="btn-local-share-team" class="btn btn-quiet" type="button" title="Publish a sanitized copy to your connected team shared repository">${ICON_PEOPLE}Share with team</button>
+        </div>
+      </div>
+
+      <div class="content-card">
+        <div class="content-card-body">${renderSharedBodyHtml(asset)}</div>
+        <div class="content-card-footer">
+          <div class="content-card-copilot">
+            <span class="content-card-sparkle" aria-hidden="true">${ICON_SPARKLE}</span>
+            <input id="local-copilot-prompt" class="content-card-input" type="text" data-relative-path="${escapeHtml(asset.relativePath)}" value="${escapeHtml(initialPromptValue)}" placeholder="Suggest an update or hint for Copilot…" aria-label="Suggest an update or hint for Copilot" autocomplete="off" />
+            <button id="btn-local-inline-edit" class="content-card-send" type="button" title="Launch a new Copilot session with your hint">Send ↵</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-label">Local file path</div>
+      <p class="detail-box mono-inline">${escapeHtml(asset.filePath || `~/.copilot/${asset.relativePath}`)}</p>
+
+      ${
+        refs.length
+          ? refs
+              .map(
+                (ref) => `
+                  <div class="section-label">Reference · ${escapeHtml(ref.relativePath)}</div>
+                  <pre class="code-block">${escapeHtml(ref.content || "")}</pre>
+                `
+              )
+              .join("")
+          : ""
+      }
+    `;
+
+    $("btn-close-detail")?.addEventListener("click", () => {
+      state.selectedId = "";
+      render();
+    });
+    $("btn-local-edit-copilot")?.addEventListener("click", () =>
+      openCopilotLaunchModal({ mode: "edit-local", asset })
+    );
+    $("btn-local-share-team")?.addEventListener("click", () =>
+      openCopilotLaunchModal({ mode: "share-local", asset })
+    );
+    $("btn-local-delete")?.addEventListener("click", () => openDeleteLocalModal(asset));
+
+    const copilotPromptInput = $("local-copilot-prompt");
+    const copilotEditBtn = $("btn-local-inline-edit");
+    if (copilotPromptInput && copilotEditBtn) {
+      if (restorePromptFocus) {
+        copilotPromptInput.focus({ preventScroll: true });
+        copilotPromptInput.setSelectionRange(restorePromptFocus.selectionStart, restorePromptFocus.selectionEnd);
+      }
+      copilotPromptInput.addEventListener("input", () => {
+        const val = copilotPromptInput.value;
+        if (val) localEditPrompts.set(asset.relativePath, val);
+        else localEditPrompts.delete(asset.relativePath);
+      });
+      const submitInlineLocalEdit = async () => {
+        const notes = copilotPromptInput.value.trim();
+        const prevHtml = copilotEditBtn.innerHTML;
+        copilotEditBtn.disabled = true;
+        copilotEditBtn.textContent = "Launching…";
+        try {
+          await launchLocalEdit(asset, notes);
+          copilotPromptInput.value = "";
+          localEditPrompts.delete(asset.relativePath);
+        } catch (err) {
+          showToast(err.message, true);
+        } finally {
+          copilotEditBtn.disabled = false;
+          copilotEditBtn.innerHTML = prevHtml;
+        }
+      };
+      copilotEditBtn.addEventListener("click", submitInlineLocalEdit);
+      copilotPromptInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          submitInlineLocalEdit();
+        }
+      });
+    }
+  }
+
   function render() {
     if (!snapshot) return;
     renderHeader();
@@ -1663,6 +1918,12 @@
       if (state.selectedId && !selectedItem) state.selectedId = "";
       renderMemoriesList(currentItems);
       renderMemoryDetail(selectedItem);
+    } else if (state.tab === "local") {
+      currentItems = getFilteredLocalAssets();
+      selectedItem = currentItems.find((a) => (a.id || a.relativePath) === state.selectedId) || null;
+      if (state.selectedId && !selectedItem) state.selectedId = "";
+      renderLocalList(currentItems);
+      renderLocalDetail(selectedItem);
     } else if (state.tab === "events") {
       currentItems = getFilteredEvents();
       selectedItem = currentItems.find((e) => e.id === state.selectedId) || null;
@@ -1731,7 +1992,8 @@
         sharedEditPrompts.clear();
       }
       if (applyServerViewState && snapshot.viewState) {
-        state.tab = snapshot.viewState.tab === "shared" ? "shared" : "memories";
+        const validTabs = new Set(["memories", "local", "shared", "events"]);
+        state.tab = validTabs.has(snapshot.viewState.tab) ? snapshot.viewState.tab : "memories";
         if (snapshot.viewState.scope) state.scope = snapshot.viewState.scope;
         if (snapshot.viewState.repo && snapshot.viewState.repo !== "all") {
           state.repo = snapshot.viewState.repo;
@@ -2062,6 +2324,47 @@
     }
   }
 
+  // ---- Delete Local File Modal ----
+  function openDeleteLocalModal(asset) {
+    setModalError("delete-local-error", "");
+    activeDeleteLocalAsset = asset;
+    const desc = $("delete-local-desc");
+    if (asset.kind === "skill") {
+      const skillDir = asset.relativePath.replace(/\/SKILL\.md$/i, "/");
+      desc.innerHTML = `This will permanently delete the personal skill folder <strong class="mono-inline">~/.copilot/${escapeHtml(skillDir)}</strong> (including its <code>SKILL.md</code> and any files inside it).`;
+    } else {
+      desc.innerHTML = `This will permanently delete <strong class="mono-inline">~/.copilot/${escapeHtml(asset.relativePath)}</strong>.`;
+    }
+    openModal("modal-delete-local");
+  }
+
+  async function handleDeleteLocalConfirm() {
+    if (!activeDeleteLocalAsset) return;
+    setModalError("delete-local-error", "");
+    const btn = $("btn-delete-local-confirm");
+    btn.disabled = true;
+    btn.textContent = "Deleting…";
+    try {
+      await apiPost("/api/local/delete", {
+        relativePath: activeDeleteLocalAsset.relativePath,
+        confirm: true,
+      });
+      localEditPrompts.delete(activeDeleteLocalAsset.relativePath);
+      const removedPath = activeDeleteLocalAsset.relativePath;
+      activeDeleteLocalAsset = null;
+      closeModal("modal-delete-local");
+      state.selectedId = "";
+      await loadSnapshot();
+      showToast(`Deleted ~/.copilot/${removedPath}.`);
+    } catch (err) {
+      setModalError("delete-local-error", err.message);
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Confirm & Delete";
+    }
+  }
+
   // ---- Dedicated session launches (Mining & Repo PR Graduation) ----
   async function launchMine(mode, days = 7) {
     $("mine-menu").classList.add("hidden");
@@ -2086,7 +2389,7 @@
   const SPARKLE_SVG = `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7.53 1.282a.5.5 0 0 1 .94 0l1.178 3.24a2.5 2.5 0 0 0 1.494 1.494l3.24 1.178a.5.5 0 0 1 0 .94l-3.24 1.178a2.5 2.5 0 0 0-1.494 1.494l-1.178 3.24a.5.5 0 0 1-.94 0l-1.178-3.24a2.5 2.5 0 0 0-1.494-1.494L1.618 8.134a.5.5 0 0 1 0-.94l3.24-1.178a2.5 2.5 0 0 0 1.494-1.494l1.178-3.24Z"></path></svg>`;
 
   function openCopilotLaunchModal(config) {
-    if (config.mode === "share" && !snapshot?.shared?.connected) {
+    if ((config.mode === "share" || config.mode === "share-local") && !snapshot?.shared?.connected) {
       openRepoModal();
       showToast("Connect a private shared repository first to share with your team.");
       return;
@@ -2119,6 +2422,21 @@
       ctxEl.innerHTML = `<strong>${escapeHtml(config.item.title || config.item.relativePath)}</strong> · <code>${escapeHtml(config.item.relativePath)}</code> (${escapeHtml(repoLabel)})`;
       notesEl.placeholder = 'e.g. "Tighten the rules for TypeScript", "Add a concrete example", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Edit in Copilot`;
+    } else if (config.mode === "edit-local") {
+      titleEl.textContent = "Edit local file in Copilot";
+      descEl.textContent =
+        "Copilot will start a new session to refine this local instruction or skill, show a diff preview, and confirm before writing.";
+      ctxEl.innerHTML = `<strong>${escapeHtml(config.asset.title || config.asset.relativePath)}</strong> · <code>~/.copilot/${escapeHtml(config.asset.relativePath)}</code>`;
+      notesEl.placeholder = 'e.g. "Narrow applyTo to **/*.ts", "Add an example", or leave blank…';
+      submitBtn.innerHTML = `${SPARKLE_SVG}Edit in Copilot`;
+    } else if (config.mode === "share-local") {
+      const repoLabel = snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
+      titleEl.textContent = "Share local file with team";
+      descEl.textContent =
+        "Copilot will start a new session to check for duplicates, sanitize this local guidance for teammates, and confirm before publishing.";
+      ctxEl.innerHTML = `<strong>${escapeHtml(config.asset.title || config.asset.relativePath)}</strong> · Team repo: <code>${escapeHtml(repoLabel)}</code>`;
+      notesEl.placeholder = 'e.g. "Generalize for all repos", "Publish as a cross-repo skill", or leave blank…';
+      submitBtn.innerHTML = `${SPARKLE_SVG}Share with team`;
     } else if (config.mode === "update-memory") {
       titleEl.textContent = "Update memory in Copilot";
       descEl.textContent =
@@ -2167,6 +2485,10 @@
         await launchShareWithTeam(pendingCopilotLaunch.memory, userNotes);
       } else if (pendingCopilotLaunch.mode === "edit-shared") {
         await launchSharedEdit(pendingCopilotLaunch.item, userNotes);
+      } else if (pendingCopilotLaunch.mode === "edit-local") {
+        await launchLocalEdit(pendingCopilotLaunch.asset, userNotes);
+      } else if (pendingCopilotLaunch.mode === "share-local") {
+        await launchLocalShare(pendingCopilotLaunch.asset, userNotes);
       } else if (pendingCopilotLaunch.mode === "update-memory") {
         await launchMemoryUpdate(pendingCopilotLaunch.memory, userNotes);
       } else if (pendingCopilotLaunch.mode === "grad-user") {
@@ -2216,6 +2538,22 @@
       userNotes,
     });
     showToast("Requested dedicated Copilot session to edit shared guidance.");
+  }
+
+  async function launchLocalEdit(asset, userNotes = "") {
+    await apiPost("/api/local/edit-launch", {
+      relativePath: asset.relativePath,
+      userNotes,
+    });
+    showToast("Requested dedicated Copilot session to edit local guidance.");
+  }
+
+  async function launchLocalShare(asset, userNotes = "") {
+    await apiPost("/api/local/share-launch", {
+      relativePath: asset.relativePath,
+      userNotes,
+    });
+    showToast("Requested dedicated Copilot session to share local guidance with your team.");
   }
 
   async function launchUserGraduation(memory, userNotes = "") {
@@ -2278,6 +2616,11 @@
       state.selectedId = "";
       render();
     });
+    $("tab-local").addEventListener("click", () => {
+      state.tab = "local";
+      state.selectedId = "";
+      render();
+    });
     $("tab-shared").addEventListener("click", () => {
       state.tab = "shared";
       state.selectedId = "";
@@ -2321,6 +2664,19 @@
 
     $("memories-sort").addEventListener("change", (e) => {
       state.sort = e.target.value;
+      render();
+    });
+
+    document.querySelectorAll("#local-kind-switch .seg").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.localKind = btn.dataset.localKind;
+        state.selectedId = "";
+        render();
+      });
+    });
+
+    $("local-sort").addEventListener("change", (e) => {
+      state.localSort = e.target.value;
       render();
     });
 
@@ -2461,6 +2817,7 @@
     $("btn-ugrad-apply").addEventListener("click", handleUserGradApply);
 
     $("btn-remove-shared-confirm").addEventListener("click", handleRemoveSharedConfirm);
+    $("btn-delete-local-confirm").addEventListener("click", handleDeleteLocalConfirm);
     $("btn-copilot-launch-submit").addEventListener("click", handleCopilotLaunchSubmit);
     $("copilot-launch-notes").addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {

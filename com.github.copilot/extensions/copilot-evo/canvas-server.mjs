@@ -20,7 +20,7 @@ import {
 } from "./shared-guidance.mjs";
 import { countUnminedSessions, DREAMING_NOTE, loadMineState } from "./mining.mjs";
 import { CAPTURE_MODES, readCaptureConfig, saveCaptureConfig } from "./memory-capture.mjs";
-import { collectRecentEvents } from "./local-assets.mjs";
+import { collectRecentEvents, deleteLocalAsset, findLocalUserAsset, listLocalAssets } from "./local-assets.mjs";
 import {
   applyUserGraduation,
   clearMemoryProposal,
@@ -90,6 +90,8 @@ export function createEvoCanvasServer({
   onRepoGraduateRequest = null,
   onShareLaunchRequest = null,
   onSharedEditLaunchRequest = null,
+  onLocalEditLaunchRequest = null,
+  onLocalShareLaunchRequest = null,
   onMemoryUpdateLaunchRequest = null,
   onMineRequest = null,
   idleCloseDelayMs = 15_000,
@@ -117,6 +119,12 @@ export function createEvoCanvasServer({
       evoHome: resolvedEvoHome,
       copilotHome: resolvedCopilotHome,
     });
+    const localAssets = listLocalAssets({
+      copilotHome: resolvedCopilotHome,
+      workingDirectory: "",
+      sharedItems: shared.items,
+      managedSkills: shared.manifest?.managedSkills || [],
+    }).filter((asset) => asset.scope === "user" && !asset.managedByShared);
     const graduations = loadGraduations(resolvedEvoHome).records;
     const proposals = loadMemoryProposals(resolvedEvoHome).records;
     const mineState = loadMineState(resolvedEvoHome);
@@ -140,6 +148,7 @@ export function createEvoCanvasServer({
       currentRepo: getCurrentRepo(),
       currentSession: getSessionInfo(),
       observedMemories,
+      localAssets,
       shared,
       events,
       graduations,
@@ -155,6 +164,7 @@ export function createEvoCanvasServer({
         memories: observedMemories.counts.total,
         userMemories: observedMemories.counts.user,
         repositoryMemories: observedMemories.counts.repository,
+        local: localAssets.length,
         shared: shared.items.length,
         events: events.length,
         conflicts: (shared.conflicts || []).length,
@@ -478,6 +488,76 @@ export function createEvoCanvasServer({
             result = { ok: true, launched: true };
           }
         }
+      } else if (reqUrl.pathname === "/api/local/edit-launch") {
+        if (typeof onLocalEditLaunchRequest !== "function") {
+          result = { ok: false, error: "Copilot session bridge is unavailable." };
+        } else {
+          const shared = listSharedGuidance({
+            evoHome: resolvedEvoHome,
+            copilotHome: resolvedCopilotHome,
+          });
+          const asset = findLocalUserAsset({
+            copilotHome: resolvedCopilotHome,
+            relativePath: String(body.relativePath || body.id || ""),
+            sharedItems: shared.items,
+            managedSkills: shared.manifest?.managedSkills || [],
+          });
+          if (!asset) {
+            result = { ok: false, error: "Local instruction or skill not found." };
+          } else {
+            await onLocalEditLaunchRequest({
+              asset,
+              userNotes: String(body.userNotes || "").trim(),
+            });
+            result = { ok: true, launched: true };
+          }
+        }
+      } else if (reqUrl.pathname === "/api/local/share-launch") {
+        if (typeof onLocalShareLaunchRequest !== "function") {
+          result = { ok: false, error: "Copilot session bridge is unavailable." };
+        } else {
+          const sharedConfig = readSharedConfig(resolvedEvoHome);
+          if (!sharedConfig?.repo) {
+            result = { ok: false, error: "Connect a private shared guidance repository first." };
+          } else {
+            const shared = listSharedGuidance({
+              evoHome: resolvedEvoHome,
+              copilotHome: resolvedCopilotHome,
+            });
+            const asset = findLocalUserAsset({
+              copilotHome: resolvedCopilotHome,
+              relativePath: String(body.relativePath || body.id || ""),
+              sharedItems: shared.items,
+              managedSkills: shared.manifest?.managedSkills || [],
+            });
+            if (!asset) {
+              result = { ok: false, error: "Local instruction or skill not found." };
+            } else {
+              await onLocalShareLaunchRequest({
+                asset,
+                sharedRepoUrl: sharedConfig.repo,
+                sharedBranch: sharedConfig.branch || "",
+                userNotes: String(body.userNotes || "").trim(),
+              });
+              result = { ok: true, launched: true };
+            }
+          }
+        }
+      } else if (reqUrl.pathname === "/api/local/delete") {
+        if (!body.confirm) {
+          result = { ok: false, error: "Explicit confirmation (confirm: true) is required before deleting a local file." };
+        } else {
+          const shared = listSharedGuidance({
+            evoHome: resolvedEvoHome,
+            copilotHome: resolvedCopilotHome,
+          });
+          result = deleteLocalAsset({
+            copilotHome: resolvedCopilotHome,
+            relativePath: String(body.relativePath || ""),
+            sharedItems: shared.items,
+            managedSkills: shared.manifest?.managedSkills || [],
+          });
+        }
       } else if (reqUrl.pathname === "/api/mine/launch") {
         if (typeof onMineRequest !== "function") {
           result = { ok: false, error: "Copilot session bridge is unavailable." };
@@ -604,7 +684,8 @@ export function createEvoCanvasServer({
     }
     activeInstances.add(ctx.instanceId);
     if (ctx.input && typeof ctx.input === "object") {
-      const nextTab = ctx.input.tab === "shared" ? "shared" : ctx.input.tab === "memories" ? "memories" : viewState.tab;
+      const validTabs = new Set(["memories", "local", "shared", "events"]);
+      const nextTab = validTabs.has(ctx.input.tab) ? ctx.input.tab : viewState.tab;
       viewState = {
         tab: nextTab,
         scope: ctx.input.scope || viewState.scope,
@@ -617,7 +698,7 @@ export function createEvoCanvasServer({
     const snap = buildSnapshot();
     return {
       title: "Copilot Evo",
-      status: `${snap.counts.memories} Memories · ${snap.counts.shared} Shared`,
+      status: `${snap.counts.memories} Memories · ${snap.counts.local} Local · ${snap.counts.shared} Shared`,
       url: `${entry.url}?open=${randomBytes(6).toString("hex")}`,
     };
   }

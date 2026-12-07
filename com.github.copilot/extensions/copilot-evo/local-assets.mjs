@@ -1,8 +1,9 @@
 import fs from "node:fs";
-import { basename, join, resolve } from "node:path";
-import { parseFrontmatter } from "./common.mjs";
+import { basename, dirname, join, resolve } from "node:path";
+import { parseFrontmatter, safeResolveInside } from "./common.mjs";
 
 const MAX_CONTENT_PREVIEW = 16_000;
+const MAX_REFERENCE_PREVIEW = 8_000;
 
 function extractPreviewDescription(body) {
   const lines = String(body || "")
@@ -18,7 +19,57 @@ function extractHeadingTitle(body) {
   return match ? match[1].trim() : "";
 }
 
-function readLocalAssetFile({ filePath, scope, kind, artifactType, relativePath, managedSet }) {
+function readSkillReferences(skillDir) {
+  const refDir = join(skillDir, "references");
+  const references = [];
+  try {
+    for (const name of fs.readdirSync(refDir).sort()) {
+      if (!name.endsWith(".md")) continue;
+      const abs = join(refDir, name);
+      try {
+        const stat = fs.statSync(abs);
+        if (!stat.isFile()) continue;
+        const raw = fs.readFileSync(abs, "utf8");
+        references.push({
+          relativePath: `references/${name}`,
+          content: raw.length > MAX_REFERENCE_PREVIEW ? `${raw.slice(0, MAX_REFERENCE_PREVIEW)}\n\n…(truncated)` : raw,
+        });
+      } catch {
+        // Skip unreadable reference files.
+      }
+    }
+  } catch {
+    // references/ directory is optional.
+  }
+  return references;
+}
+
+function buildManagedSkillSet({ managedSkills, sharedItems = [] } = {}) {
+  const set = new Set();
+  // Authoritative source: manifest.managedSkills tracks the exact ~/.copilot/skills/<dir>/ folders owned by Shared sync.
+  if (Array.isArray(managedSkills)) {
+    for (const dir of managedSkills) {
+      const clean = String(dir || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+      if (clean) set.add(clean.toLowerCase());
+    }
+    return set;
+  }
+  // Fallback when callers pass only sharedItems: include only synced, non-conflicted skills.
+  for (const item of Array.isArray(sharedItems) ? sharedItems : []) {
+    if (item?.conflict || item?.synced === false) continue;
+    const rel = String(item?.relativePath || "").replace(/\\/g, "/");
+    const m = rel.match(/^skills\/([^/]+)\/SKILL\.md$/i);
+    if (m) set.add(m[1].toLowerCase());
+  }
+  return set;
+}
+
+function isManagedLocalSkill(relativePath, managedSkillSet) {
+  const m = String(relativePath || "").replace(/\\/g, "/").match(/^skills\/([^/]+)\/SKILL\.md$/i);
+  return Boolean(m && managedSkillSet.has(m[1].toLowerCase()));
+}
+
+function readLocalAssetFile({ filePath, scope, kind, artifactType, relativePath, managedSkillSet }) {
   try {
     const stat = fs.statSync(filePath);
     if (!stat.isFile()) return null;
@@ -31,6 +82,9 @@ function readLocalAssetFile({ filePath, scope, kind, artifactType, relativePath,
     const description = String(frontmatter.description || "").trim() || extractPreviewDescription(body);
     const applyTo = String(frontmatter.applyTo || "").trim();
     const content = raw.length > MAX_CONTENT_PREVIEW ? `${raw.slice(0, MAX_CONTENT_PREVIEW)}\n\n…(truncated)` : raw;
+    const bodyPreview =
+      body.length > MAX_CONTENT_PREVIEW ? `${body.slice(0, MAX_CONTENT_PREVIEW)}\n\n…(truncated)` : body;
+    const references = kind === "skill" ? readSkillReferences(dirname(filePath)) : [];
 
     return {
       id: `${scope}:${relativePath}`,
@@ -44,25 +98,25 @@ function readLocalAssetFile({ filePath, scope, kind, artifactType, relativePath,
       applyTo,
       updatedAt: stat.mtime.toISOString(),
       sizeBytes: stat.size,
-      managedByShared: managedSet.has(relativePath),
+      managedByShared: scope === "user" && isManagedLocalSkill(relativePath, managedSkillSet),
+      body: bodyPreview,
       content,
+      ...(references.length ? { references } : {}),
     };
   } catch {
     return null;
   }
 }
 
-export function listLocalAssets({ copilotHome, workingDirectory = "", sharedItems = [] } = {}) {
+export function listLocalAssets({ copilotHome, workingDirectory = "", sharedItems = [], managedSkills } = {}) {
   const items = [];
   const seenPaths = new Set();
-  const managedSet = new Set(
-    (Array.isArray(sharedItems) ? sharedItems : []).map((item) => String(item.relativePath || "").replace(/\\/g, "/")),
-  );
+  const managedSkillSet = buildManagedSkillSet({ managedSkills, sharedItems });
 
   const pushFile = (spec) => {
     const abs = resolve(spec.filePath);
     if (seenPaths.has(abs)) return;
-    const entry = readLocalAssetFile({ ...spec, filePath: abs, managedSet });
+    const entry = readLocalAssetFile({ ...spec, filePath: abs, managedSkillSet });
     if (entry) {
       seenPaths.add(abs);
       items.push(entry);
@@ -169,6 +223,71 @@ export function listLocalAssets({ copilotHome, workingDirectory = "", sharedItem
   });
 
   return items;
+}
+
+export function findLocalUserAsset({ copilotHome, relativePath = "", sharedItems = [], managedSkills } = {}) {
+  const normalized = String(relativePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!normalized || !copilotHome) return null;
+  const items = listLocalAssets({ copilotHome, workingDirectory: "", sharedItems, managedSkills });
+  return (
+    items.find(
+      (item) => item.scope === "user" && !item.managedByShared && (item.relativePath === normalized || item.id === normalized)
+    ) || null
+  );
+}
+
+export function deleteLocalAsset({ copilotHome, relativePath = "", sharedItems = [], managedSkills } = {}) {
+  if (!copilotHome) return { ok: false, error: "Copilot home directory is unavailable." };
+  const normalized = String(relativePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!normalized || normalized.includes("..")) {
+    return { ok: false, error: `Invalid local asset path: ${relativePath}` };
+  }
+
+  // Only personal ~/.copilot/ instructions and user-authored skills can be deleted here.
+  const managedSkillSet = buildManagedSkillSet({ managedSkills, sharedItems });
+
+  if (normalized === "copilot-instructions.md") {
+    const abs = safeResolveInside(copilotHome, normalized);
+    if (!abs || !fs.existsSync(abs)) {
+      return { ok: false, error: "Local instruction file not found." };
+    }
+    fs.unlinkSync(abs);
+    return { ok: true, relativePath: normalized, removedType: "file" };
+  }
+
+  const instMatch = normalized.match(/^instructions\/([^/]+\.md)$/);
+  if (instMatch) {
+    const abs = safeResolveInside(copilotHome, normalized);
+    if (!abs || !fs.existsSync(abs)) {
+      return { ok: false, error: "Local instruction file not found." };
+    }
+    fs.unlinkSync(abs);
+    return { ok: true, relativePath: normalized, removedType: "file" };
+  }
+
+  const skillMatch = normalized.match(/^skills\/([^/]+)\/SKILL\.md$/);
+  if (skillMatch) {
+    const dirName = skillMatch[1];
+    // Compare case-insensitively to prevent bypassing managed-skill protection on Windows/macOS filesystems.
+    if (managedSkillSet.has(dirName.toLowerCase())) {
+      return {
+        ok: false,
+        error: `Skill "${dirName}" is managed by Shared guidance sync. Remove it from the Shared tab instead.`,
+      };
+    }
+    const skillDir = safeResolveInside(copilotHome, `skills/${dirName}`);
+    const skillFile = safeResolveInside(copilotHome, normalized);
+    if (!skillDir || !skillFile || !fs.existsSync(skillFile)) {
+      return { ok: false, error: "Local skill not found." };
+    }
+    fs.rmSync(skillDir, { recursive: true, force: true });
+    return { ok: true, relativePath: normalized, removedType: "skill-dir" };
+  }
+
+  return {
+    ok: false,
+    error: `Refused to delete unsupported path "${normalized}". Only ~/.copilot/copilot-instructions.md, ~/.copilot/instructions/*.md, and user-authored ~/.copilot/skills/<name>/SKILL.md are allowed.`,
+  };
 }
 
 export function collectRecentEvents({ observedMemories, graduations = [], mineState = {}, shared = {} } = {}) {
