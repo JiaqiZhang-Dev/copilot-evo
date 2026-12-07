@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.21.2] - 2026-12-07
+
+### Changed
+- **PR review & coupled-file memory capture cues**: Updated `SESSION_START_MEMORY_GUIDANCE` and `AGENT_STOP_REFLECTION_PROMPT` to explicitly check PR review comments/nits, missed coupled files (such as lockfiles, manifests, env/config tags, and docs), and gaps in existing skills or instructions when deciding whether to call `store_memory`.
+
 ## [0.21.1] - 2026-12-04
 
 ### Changed

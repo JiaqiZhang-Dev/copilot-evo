@@ -15,9 +15,9 @@ const SUBSTANTIVE_TOOLS = new Set(["edit", "create", "apply_patch", "powershell"
 // Static session-start guidance: injected once at session start so prompt caching stays intact.
 export const SESSION_START_MEMORY_GUIDANCE = [
   "[Copilot Evo — Proactive Memory Capture]",
-  "Proactively call `store_memory` whenever a reusable preference, user correction, or non-obvious repo/tool pitfall emerges during this session—do not wait for repetition.",
+  "Proactively call `store_memory` whenever a reusable preference, user correction, PR review comment, missed coupled file, or non-obvious repo/tool pitfall emerges during this session—do not wait for repetition.",
   "- Use `scope: \"user\"` strictly for cross-repository preferences (style, workflow, communication).",
-  "- Use `scope: \"repository\"` for repository-specific build/test commands, architecture conventions, or debugging workarounds.",
+  "- Use `scope: \"repository\"` for repository-specific build/test commands, coupled files/checklists (e.g., lockfiles, manifests, env tags), architecture conventions, PR review nits, or debugging workarounds.",
   "- Skip one-off task details, temporary states, and secrets.",
   "- Proactively call `vote_memory` (`upvote` when a recalled memory genuinely helped or was verified, `downvote` when outdated or wrong) as soon as you apply or verify it.",
 ].join("\n");
@@ -29,7 +29,7 @@ export const RECOVERY_NUDGE_CONTEXT =
   "[Copilot Evo] You just recovered from a tool/command failure. If the fix revealed a reusable environment, build, test, or repository pitfall, call `store_memory` (`scope: \"repository\"` or `\"user\"`) so future sessions avoid it.";
 
 export const AGENT_STOP_REFLECTION_PROMPT =
-  "[Copilot Evo — End-of-Task Memory Check] Briefly review this task: if a durable user preference, correction, or non-obvious repository convention/pitfall emerged that has not been saved yet, call `store_memory` once (strictly respecting `user` vs `repository` scope). If nothing durable emerged, do not call `store_memory` and reply with a brief 1-line confirmation.";
+  "[Copilot Evo — End-of-Task Memory Check] Briefly review this task specifically for: (1) PR review comments or nits that revealed a repo convention or checklist item, (2) coupled files that were forgotten on the first pass (e.g., lockfiles, manifests, env/config tags, docs), (3) gaps in existing skills/instructions, or (4) durable user preferences or tool/build pitfalls. If any reusable lesson has not been saved yet, call `store_memory` once (strictly respecting `user` vs `repository` scope). Only skip `store_memory` if truly no reusable lesson emerged, and reply with a brief 1-line confirmation.";
 
 function captureConfigPath(evoHome) {
   return path.join(getEvoHome(evoHome), "capture-config.json");
