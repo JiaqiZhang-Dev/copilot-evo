@@ -36,6 +36,8 @@ import {
   applyRepoGraduation,
   applyUserGraduation,
   buildDedicatedGraduationPrompt,
+  buildDedicatedLocalEditPrompt,
+  buildDedicatedLocalSharePrompt,
   buildDedicatedMemoryUpdatePrompt,
   buildDedicatedSharePrompt,
   buildDedicatedSharedEditPrompt,
@@ -56,7 +58,7 @@ import {
 } from "./graduation.mjs";
 import { createEvoCanvasServer } from "./canvas-server.mjs";
 
-const EXTENSION_VERSION = "0.21.2";
+const EXTENSION_VERSION = "0.22.0";
 const PASSIVE_SYNC_THROTTLE_MS = 5 * 60 * 1000;
 
 const copilotHome = getCopilotHome();
@@ -161,6 +163,38 @@ const canvasServer = createEvoCanvasServer({
       "1. Check if `create_session` is available in this host.",
       "2. If available, create a **new dedicated chat session** (`session_kind: \"chat\"`, `name: \"Edit shared guidance\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
       "3. If launching a new session is unavailable in this host, do NOT push edits inline without asking; instead, give the user this ready-to-run prompt for a new session:",
+      "",
+      "```markdown",
+      dedicatedPrompt,
+      "```",
+    ].join("\n");
+    await activeSession.send({ prompt });
+  },
+  onLocalEditLaunchRequest: async ({ asset, userNotes }) => {
+    if (!activeSession) throw new Error("Active session unavailable.");
+    const dedicatedPrompt = buildDedicatedLocalEditPrompt({ asset, userNotes });
+    const prompt = [
+      `[copilot-evo edit local guidance] Launch a dedicated session to edit \`~/.copilot/${asset?.relativePath || "local file"}\` without disturbing active work:`,
+      "",
+      "1. Check if `create_session` is available in this host.",
+      "2. If available, create a **new dedicated chat session** (`session_kind: \"chat\"`, `name: \"Edit local guidance\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
+      "3. If launching a new session is unavailable in this host, do NOT edit files inline without asking; instead, give the user this ready-to-run prompt for a new session:",
+      "",
+      "```markdown",
+      dedicatedPrompt,
+      "```",
+    ].join("\n");
+    await activeSession.send({ prompt });
+  },
+  onLocalShareLaunchRequest: async ({ asset, sharedRepoUrl, sharedBranch, userNotes }) => {
+    if (!activeSession) throw new Error("Active session unavailable.");
+    const dedicatedPrompt = buildDedicatedLocalSharePrompt({ asset, sharedRepoUrl, sharedBranch, userNotes });
+    const prompt = [
+      `[copilot-evo share local with team] Launch a dedicated session to share a sanitized copy of \`~/.copilot/${asset?.relativePath || "local file"}\` with the team repo (\`${sharedRepoUrl}\`) without disturbing active work:`,
+      "",
+      "1. Check if `create_session` is available in this host.",
+      "2. If available, create a **new dedicated chat session** (`session_kind: \"chat\"`, `name: \"Share local guidance\"`) with `kickoff: { mode: \"interactive\", prompt: <below> }` so the user's current conversation stays undisturbed, and share the link to the new session.",
+      "3. If launching a new session is unavailable in this host, do NOT publish inline without asking; instead, give the user this ready-to-run prompt for a new session:",
       "",
       "```markdown",
       dedicatedPrompt,
@@ -1028,7 +1062,7 @@ const session = await joinSession({
       inputSchema: {
         type: "object",
         properties: {
-          tab: { type: "string", enum: ["memories", "shared"] },
+          tab: { type: "string", enum: ["memories", "local", "shared", "events"] },
           scope: { type: "string", enum: ["all", "user", "repository"] },
           repo: { type: "string" },
           selectedId: { type: "string" },
@@ -1037,7 +1071,7 @@ const session = await joinSession({
       actions: [
         {
           name: "refresh",
-          description: "Refresh Copilot Evo Memories and Shared guidance views.",
+          description: "Refresh Copilot Evo Memories, Local, and Shared guidance views.",
           handler: async () => {
             canvasServer.broadcastUpdate("manual_refresh");
             return canvasServer.buildSnapshot().counts;
@@ -1045,11 +1079,11 @@ const session = await joinSession({
         },
         {
           name: "select_item",
-          description: "Focus a specific observed memory or shared guidance item in the dashboard.",
+          description: "Focus a specific observed memory, local file, or shared guidance item in the dashboard.",
           inputSchema: {
             type: "object",
             properties: {
-              tab: { type: "string", enum: ["memories", "shared"] },
+              tab: { type: "string", enum: ["memories", "local", "shared", "events"] },
               selectedId: { type: "string" },
             },
             required: ["selectedId"],
@@ -1057,8 +1091,9 @@ const session = await joinSession({
           handler: async (ctx) => {
             const id = ctx.input?.selectedId;
             if (!id) throw new CanvasError("invalid_input", "selectedId is required.");
+            const validTabs = new Set(["memories", "local", "shared", "events"]);
             return canvasServer.setViewState({
-              tab: ctx.input?.tab === "shared" ? "shared" : "memories",
+              tab: validTabs.has(ctx.input?.tab) ? ctx.input.tab : "memories",
               selectedId: id,
             });
           },

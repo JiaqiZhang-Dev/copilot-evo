@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.22.0] - 2026-12-07
+
+### Added
+- **Local tab in Copilot Evo Canvas**: Added a `Local` tab showing personal `~/.copilot/` instructions (`copilot-instructions.md`, `instructions/*.md`) and skills (`skills/*/SKILL.md` with `references/*.md`), automatically excluding Evo-managed synced Shared items so Local and Shared stay cleanly separated. Includes `All` / `Instructions` / `Skills` filters, search, sorting, rendered Markdown preview, **Edit in Copilot** (plus inline hint bar), **Share with team**, and confirmation-gated **Delete**.
+
 ## [0.21.2] - 2026-12-07
 
 ### Changed

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createEvoCanvasServer } from "../com.github.copilot/extensions/copilot-evo/canvas-server.mjs";
+import { buildDedicatedLocalSharePrompt } from "../com.github.copilot/extensions/copilot-evo/graduation.mjs";
 
 function writeObservedSession(sessionStateDir, sessionId, events) {
   const dir = path.join(sessionStateDir, sessionId);
@@ -303,3 +304,215 @@ test("v2 evo canvas server allows cross-site GET, blocks cross-site POST, and re
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test("v2 evo canvas server lists personal local instructions/skills, excludes shared-managed items, and supports edit/share/delete", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-v2-local-"));
+  const copilotHome = path.join(tmpRoot, ".copilot");
+  const evoHome = path.join(copilotHome, "evo");
+  const sessionStateDir = path.join(copilotHome, "session-state");
+  const remoteDir = createBareSharedRemote(tmpRoot);
+
+  // Seed personal ~/.copilot/ instructions and skills.
+  fs.mkdirSync(path.join(copilotHome, "instructions", "evo-shared"), { recursive: true });
+  fs.mkdirSync(path.join(copilotHome, "skills", "my-local-skill", "references"), { recursive: true });
+  fs.mkdirSync(path.join(copilotHome, "skills", "synced-team-skill"), { recursive: true });
+  fs.mkdirSync(evoHome, { recursive: true });
+
+  fs.writeFileSync(path.join(copilotHome, "copilot-instructions.md"), "# Always-on Rules\n\nKeep diffs small.\n", "utf8");
+  fs.writeFileSync(
+    path.join(copilotHome, "instructions", "npm-registry.instructions.md"),
+    "---\ndescription: \"Retry Azure SDK npm registry on 401\"\napplyTo: \"**/package.json\"\n---\n\n# NPM Registry\n\nRetry with localauth disabled.\n",
+    "utf8"
+  );
+  // Evo-managed shared instruction should NOT appear in Local.
+  fs.writeFileSync(
+    path.join(copilotHome, "instructions", "evo-shared", "team-rule.instructions.md"),
+    "# Team Rule\n\nManaged by shared sync.\n",
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(copilotHome, "skills", "my-local-skill", "SKILL.md"),
+    "---\nname: my-local-skill\ndescription: \"Personal release workflow\"\n---\n\n# My Local Skill\n\nRun checks first.\n",
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(copilotHome, "skills", "my-local-skill", "references", "checklist.md"),
+    "- Verify changelog\n",
+    "utf8"
+  );
+  // Managed shared skill tracked in shared-manifest.json should NOT appear in Local or be deletable via /api/local/delete.
+  fs.writeFileSync(
+    path.join(copilotHome, "skills", "synced-team-skill", "SKILL.md"),
+    "---\nname: synced-team-skill\ndescription: \"Synced from team\"\n---\n\n# Synced\n",
+    "utf8"
+  );
+  fs.writeFileSync(
+    path.join(evoHome, "shared-manifest.json"),
+    JSON.stringify({ version: 1, managedInstructions: [], managedSkills: ["synced-team-skill"], conflicts: [] }),
+    "utf8"
+  );
+
+  const localEditLaunches = [];
+  const localShareLaunches = [];
+  const server = createEvoCanvasServer({
+    evoHome,
+    copilotHome,
+    sessionStateDir,
+    onLocalEditLaunchRequest: async (payload) => localEditLaunches.push(payload),
+    onLocalShareLaunchRequest: async (payload) => localShareLaunches.push(payload),
+    idleCloseDelayMs: 0,
+  });
+
+  try {
+    const openResult = await server.openInstance({ instanceId: "local-panel-1", input: { tab: "local" } });
+    const baseUrl = new URL(openResult.url).origin;
+    const html = await (await fetch(`${baseUrl}/`)).text();
+    assert.match(html, /id="tab-local"/);
+
+    const { canvasToken } = await (await fetch(`${baseUrl}/api/config`)).json();
+    const post = (urlPath, payload) =>
+      fetch(`${baseUrl}${urlPath}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Evo-Token": canvasToken },
+        body: JSON.stringify(payload),
+      });
+
+    const snap = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(snap.viewState.tab, "local");
+    assert.equal(snap.counts.local, 3);
+    const relPaths = snap.localAssets.map((a) => a.relativePath).sort();
+    assert.deepEqual(relPaths, [
+      "copilot-instructions.md",
+      "instructions/npm-registry.instructions.md",
+      "skills/my-local-skill/SKILL.md",
+    ]);
+    const localSkill = snap.localAssets.find((a) => a.relativePath === "skills/my-local-skill/SKILL.md");
+    assert.equal(localSkill.references?.length, 1);
+    assert.equal(localSkill.references[0].relativePath, "references/checklist.md");
+
+    // Edit launch works.
+    const editRes = await post("/api/local/edit-launch", {
+      relativePath: "instructions/npm-registry.instructions.md",
+      userNotes: "Add pnpm note",
+    });
+    assert.equal(editRes.status, 200);
+    assert.equal(localEditLaunches.length, 1);
+    assert.equal(localEditLaunches[0].asset.relativePath, "instructions/npm-registry.instructions.md");
+    assert.equal(localEditLaunches[0].userNotes, "Add pnpm note");
+
+    // Share launch rejects when shared repo not connected, then succeeds once connected.
+    const shareUnconnected = await post("/api/local/share-launch", {
+      relativePath: "instructions/npm-registry.instructions.md",
+    });
+    assert.equal(shareUnconnected.status, 400);
+
+    const connectRes = await post("/api/shared/connect", { repo: remoteDir });
+    assert.equal(connectRes.status, 200);
+    // Re-seed synced-team-skill and manifest entry after connect reconciled against the empty remote.
+    fs.mkdirSync(path.join(copilotHome, "skills", "synced-team-skill"), { recursive: true });
+    fs.writeFileSync(
+      path.join(copilotHome, "skills", "synced-team-skill", "SKILL.md"),
+      "---\nname: synced-team-skill\ndescription: \"Synced from team\"\n---\n\n# Synced\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(evoHome, "shared-manifest.json"),
+      JSON.stringify({ version: 1, managedInstructions: [], managedSkills: ["synced-team-skill"], conflicts: [] }),
+      "utf8"
+    );
+
+    const shareConnected = await post("/api/local/share-launch", {
+      relativePath: "skills/my-local-skill/SKILL.md",
+      userNotes: "Share with team",
+    });
+    assert.equal(shareConnected.status, 200);
+    assert.equal(localShareLaunches.length, 1);
+    assert.equal(localShareLaunches[0].asset.relativePath, "skills/my-local-skill/SKILL.md");
+
+    // Delete requires boolean confirm === true, blocks traversal, symlinks & managed shared skills, and removes valid local files.
+    const noConfirm = await post("/api/local/delete", { relativePath: "instructions/npm-registry.instructions.md" });
+    assert.equal(noConfirm.status, 400);
+
+    for (const badConfirm of ["false", 1, {}]) {
+      const badConfirmRes = await post("/api/local/delete", {
+        relativePath: "instructions/npm-registry.instructions.md",
+        confirm: badConfirm,
+      });
+      assert.equal(badConfirmRes.status, 400);
+    }
+
+    const traversal = await post("/api/local/delete", { relativePath: "../outside.md", confirm: true });
+    assert.equal(traversal.status, 400);
+
+    // Symlinked skill directory pointing outside Copilot home must be rejected without touching the external target.
+    const externalSkillDir = path.join(tmpRoot, "external-skill");
+    fs.mkdirSync(externalSkillDir, { recursive: true });
+    fs.writeFileSync(path.join(externalSkillDir, "SKILL.md"), "# External\n", "utf8");
+    const symlinkType = process.platform === "win32" ? "junction" : "dir";
+    fs.symlinkSync(externalSkillDir, path.join(copilotHome, "skills", "linked-skill"), symlinkType);
+    const symlinkDel = await post("/api/local/delete", {
+      relativePath: "skills/linked-skill/SKILL.md",
+      confirm: true,
+    });
+    assert.equal(symlinkDel.status, 400);
+    assert.ok(fs.existsSync(path.join(externalSkillDir, "SKILL.md")));
+
+    // Share prompt must require reading the full file on disk rather than relying on the truncated preview.
+    const sharePrompt = buildDedicatedLocalSharePrompt({
+      asset: localSkill,
+      sharedRepoUrl: "acme/team-guidance",
+    });
+    assert.ok(sharePrompt.includes(localSkill.filePath));
+    assert.ok(sharePrompt.includes("Read the complete file"));
+
+    const managedDel = await post("/api/local/delete", {
+      relativePath: "skills/synced-team-skill/SKILL.md",
+      confirm: true,
+    });
+    assert.equal(managedDel.status, 400);
+    assert.ok(fs.existsSync(path.join(copilotHome, "skills", "synced-team-skill", "SKILL.md")));
+
+    // Case-variant path must also be blocked on case-insensitive filesystems.
+    const managedCaseDel = await post("/api/local/delete", {
+      relativePath: "skills/SYNCED-TEAM-SKILL/SKILL.md",
+      confirm: true,
+    });
+    assert.equal(managedCaseDel.status, 400);
+    assert.ok(fs.existsSync(path.join(copilotHome, "skills", "synced-team-skill", "SKILL.md")));
+
+    // Publishing a shared instruction with the same filename must NOT hide the personal instruction in Local.
+    const pubSameName = await post("/api/shared/publish", {
+      relativePath: "instructions/npm-registry.instructions.md",
+      content: "---\ndescription: \"Team npm registry rule\"\napplyTo: \"**/package.json\"\n---\n\n# Team NPM\n\nUse team registry.\n",
+      commitMessage: "add team npm rule",
+      confirm: true,
+    });
+    assert.equal(pubSameName.status, 200);
+    const snapWithSharedSameName = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.ok(
+      snapWithSharedSameName.localAssets.some((a) => a.relativePath === "instructions/npm-registry.instructions.md"),
+      "Personal instruction sharing a filename with a shared instruction should remain visible in Local"
+    );
+
+    const delInst = await post("/api/local/delete", {
+      relativePath: "instructions/npm-registry.instructions.md",
+      confirm: true,
+    });
+    assert.equal(delInst.status, 200);
+    assert.equal(fs.existsSync(path.join(copilotHome, "instructions", "npm-registry.instructions.md")), false);
+
+    const delSkill = await post("/api/local/delete", {
+      relativePath: "skills/my-local-skill/SKILL.md",
+      confirm: true,
+    });
+    assert.equal(delSkill.status, 200);
+    assert.equal(fs.existsSync(path.join(copilotHome, "skills", "my-local-skill")), false);
+
+    const afterSnap = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(afterSnap.counts.local, 1);
+  } finally {
+    await server.closeInstance({ instanceId: "local-panel-1" });
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+

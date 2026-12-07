@@ -752,6 +752,25 @@ code {
   grid-template-columns: 24px minmax(0, 1fr) 48px 112px;
 }
 
+.list-head-local {
+  grid-template-columns: minmax(0, 1fr) 112px;
+}
+
+.mem-row.is-local-row {
+  grid-template-columns: minmax(0, 1fr) 112px;
+}
+
+.local-row-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .list-head-rank {
   text-align: center;
 }

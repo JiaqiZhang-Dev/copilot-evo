@@ -105,6 +105,9 @@
           <button id="tab-memories" class="tab active" type="button" role="tab" aria-selected="true">
             Memories <span id="count-memories" class="tab-pill">0</span>
           </button>
+          <button id="tab-local" class="tab" type="button" role="tab" aria-selected="false">
+            Local <span id="count-local" class="tab-pill">0</span>
+          </button>
           <button id="tab-shared" class="tab" type="button" role="tab" aria-selected="false">
             Shared <span id="count-shared" class="tab-pill">0</span>
             <span id="conflict-dot" class="conflict-dot hidden" title="Local managed-path conflict detected"></span>
@@ -126,6 +129,11 @@
             <button class="seg active" type="button" data-scope="all">All <span id="scope-count-all" class="seg-count">0</span></button>
             <button class="seg" type="button" data-scope="user">User <span id="scope-count-user" class="seg-count">0</span></button>
             <button class="seg" type="button" data-scope="repository">Repo <span id="scope-count-repo" class="seg-count">0</span></button>
+          </div>
+          <div id="local-kind-switch" class="kind-switch hidden" role="group" aria-label="Local asset type">
+            <button class="seg active" type="button" data-local-kind="all">All <span id="local-count-all" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-local-kind="instruction">Instructions <span id="local-count-instructions" class="seg-count">0</span></button>
+            <button class="seg" type="button" data-local-kind="skill">Skills <span id="local-count-skills" class="seg-count">0</span></button>
           </div>
           <div id="shared-scope-switch" class="kind-switch hidden" role="group" aria-label="Shared guidance scope">
             <button class="seg active" type="button" data-shared-scope="all">All <span id="shared-count-all" class="seg-count">0</span></button>
@@ -163,6 +171,19 @@
               <option value="subject">Subject A–Z</option>
             </select>
             <span id="memories-shown-count" class="shown-count"></span>
+          </div>
+        </div>
+
+        <div id="local-subbar" class="subbar hidden">
+          <div id="local-subbar-left" class="subbar-left">
+            <span class="shown-count">Personal files in <code>~/.copilot/</code> (excluding synced Shared items)</span>
+          </div>
+          <div class="subbar-right">
+            <select id="local-sort" class="compact-select" aria-label="Sort local files" title="Order local files">
+              <option value="newest">Recently updated</option>
+              <option value="name">Name A–Z</option>
+            </select>
+            <span id="local-shown-count" class="shown-count"></span>
           </div>
         </div>
 
@@ -357,6 +378,24 @@
         <div class="modal-foot">
           <button class="btn btn-quiet" type="button" data-close-modal="modal-remove-shared">Cancel</button>
           <button id="btn-remove-shared-confirm" class="btn btn-danger" type="button">Confirm &amp; Remove</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Delete Local File Modal -->
+    <div id="modal-delete-local" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-delete-local-title">
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="modal-delete-local-title">Delete Local File</h2>
+          <button class="btn-close" type="button" data-close-modal="modal-delete-local" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <div id="delete-local-error" class="safety-box safety-danger hidden"></div>
+          <p id="delete-local-desc" class="help-text"></p>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-quiet" type="button" data-close-modal="modal-delete-local">Cancel</button>
+          <button id="btn-delete-local-confirm" class="btn btn-danger" type="button">Confirm &amp; Delete</button>
         </div>
       </div>
     </div>
