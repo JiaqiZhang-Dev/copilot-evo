@@ -31,7 +31,14 @@ import {
   markSessionsMined,
   scanSessionsForMining,
 } from "./mining.mjs";
-import { createMemoryCaptureController } from "./memory-capture.mjs";
+import {
+  CAPTURE_MODES,
+  createMemoryCaptureController,
+  normalizeCaptureMode,
+  readCaptureConfig,
+  saveCaptureConfig,
+} from "./memory-capture.mjs";
+import { listLocalAssets } from "./local-assets.mjs";
 import {
   applyRepoGraduation,
   applyUserGraduation,
@@ -58,7 +65,7 @@ import {
 } from "./graduation.mjs";
 import { createEvoCanvasServer } from "./canvas-server.mjs";
 
-const EXTENSION_VERSION = "0.22.1";
+const EXTENSION_VERSION = "0.23.0";
 const PASSIVE_SYNC_THROTTLE_MS = 5 * 60 * 1000;
 
 const copilotHome = getCopilotHome();
@@ -998,17 +1005,108 @@ const session = await joinSession({
       },
     },
     {
+      name: "evo_config",
+      description:
+        "Inspect or update local Copilot Evo settings, including proactive memory capture mode ('passive' = Default, 'balanced' = Active, 'aggressive' = Max) and shared guidance repository status.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: ["get", "set"],
+            description: "Configuration operation (default 'get').",
+          },
+          captureMode: {
+            type: "string",
+            enum: CAPTURE_MODES,
+            description:
+              "Proactive memory capture mode for action='set': 'passive' (Default — Copilot built-in only), 'balanced' (Active — session-start guidance plus correction & failure-recovery nudges), or 'aggressive' (Max — adds guarded end-of-task memory check).",
+          },
+        },
+      },
+      handler: async (args = {}) => {
+        const action = args.action || "get";
+        const modeLabels = {
+          passive: "Default (Copilot built-in only)",
+          balanced: "Active (session-start guidance + correction & failure-recovery nudges)",
+          aggressive: "Max (Active + guarded end-of-task memory check)",
+        };
+        if (action === "set") {
+          const requested = String(args.captureMode || "").trim().toLowerCase();
+          if (!CAPTURE_MODES.includes(requested)) {
+            return JSON.stringify(
+              {
+                ok: false,
+                error: `Invalid captureMode "${args.captureMode || ""}". Must be one of: ${CAPTURE_MODES.join(", ")}.`,
+              },
+              null,
+              2
+            );
+          }
+          const saved = saveCaptureConfig(evoHome, { mode: normalizeCaptureMode(requested) });
+          canvasServer.broadcastUpdate("capture_config_updated");
+          return JSON.stringify(
+            {
+              ok: true,
+              capture: {
+                mode: saved.mode,
+                label: modeLabels[saved.mode] || saved.mode,
+                updatedAt: saved.updatedAt,
+              },
+            },
+            null,
+            2
+          );
+        }
+
+        const cfg = readCaptureConfig(evoHome);
+        const sharedConfig = readSharedConfig(evoHome);
+        const sharedList = listSharedGuidance({ evoHome, copilotHome });
+        return JSON.stringify(
+          {
+            ok: true,
+            version: EXTENSION_VERSION,
+            capture: {
+              mode: cfg.mode,
+              label: modeLabels[cfg.mode] || cfg.mode,
+              availableModes: CAPTURE_MODES.map((m) => ({ mode: m, label: modeLabels[m] })),
+            },
+            sharedGuidance: {
+              connected: sharedList.connected,
+              repo: sharedConfig.repo || "",
+              branch: sharedConfig.branch || "",
+              lastSyncAt: sharedConfig.lastSyncAt || "",
+            },
+            paths: {
+              copilotHome,
+              evoHome,
+            },
+          },
+          null,
+          2
+        );
+      },
+    },
+    {
       name: "evo_status",
       description:
-        "Inspect Copilot Evo status: observed Copilot memories counts, connected shared guidance repository & managed sync status/conflicts, incremental mining watermark stats, and graduation records.",
+        "Inspect Copilot Evo status: observed Copilot memories counts, personal local ~/.copilot/ instructions & skills, open AI proposals, proactive memory capture mode, connected shared guidance repository & managed sync status/conflicts, incremental mining watermark stats, and graduation records.",
       parameters: { type: "object", properties: {} },
       handler: async () => {
         const observed = observeCopilotMemories({ sessionStateDir, maxSessions: 150 });
         const sharedConfig = readSharedConfig(evoHome);
         const sharedManifest = readSharedManifest(evoHome);
         const sharedList = listSharedGuidance({ evoHome, copilotHome });
+        const captureCfg = readCaptureConfig(evoHome);
         const mineState = loadMineState(evoHome);
         const grads = loadGraduations(evoHome).records;
+        const openProposals = loadMemoryProposals(evoHome).records.filter((p) => p.status === "open");
+        const localUserAssets = listLocalAssets({
+          copilotHome,
+          workingDirectory: "",
+          sharedItems: sharedList.items,
+          managedSkills: sharedManifest.managedSkills || [],
+        }).filter((a) => a.scope === "user" && !a.managedByShared);
 
         return JSON.stringify(
           {
@@ -1017,11 +1115,37 @@ const session = await joinSession({
             currentRepo: detectRepoSlug(lastWorkingDirectory),
             copilotHome,
             evoHome,
+            capture: {
+              mode: captureCfg.mode,
+            },
             observedMemories: {
               counts: observed.counts,
               sessionsScanned: observed.sessionsScanned,
               settingsUrl: observed.settingsUrl,
               caveat: observed.caveat,
+            },
+            localAssets: {
+              total: localUserAssets.length,
+              instructions: localUserAssets.filter((a) => a.kind === "instruction").length,
+              skills: localUserAssets.filter((a) => a.kind === "skill").length,
+              items: localUserAssets.map((a) => ({
+                kind: a.kind,
+                artifactType: a.artifactType,
+                title: a.title,
+                relativePath: a.relativePath,
+                applyTo: a.applyTo || "",
+                updatedAt: a.updatedAt || "",
+              })),
+            },
+            proposals: {
+              open: openProposals.length,
+              items: openProposals.map((p) => ({
+                memoryId: p.memoryId,
+                kind: p.kind,
+                target: p.target,
+                reason: p.reason,
+                suggestedFact: p.suggestedFact || "",
+              })),
             },
             sharedGuidance: {
               connected: sharedList.connected,
