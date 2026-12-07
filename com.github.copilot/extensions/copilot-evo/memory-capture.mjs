@@ -29,7 +29,7 @@ export const RECOVERY_NUDGE_CONTEXT =
   "[Copilot Evo] You just recovered from a tool/command failure. If the fix revealed a reusable environment, build, test, or repository pitfall, call `store_memory` (`scope: \"repository\"` or `\"user\"`) so future sessions avoid it.";
 
 export const AGENT_STOP_REFLECTION_PROMPT =
-  "[Copilot Evo — End-of-Task Memory Check] Briefly review this task specifically for: (1) PR review comments or nits that revealed a repo convention or checklist item, (2) coupled files that were forgotten on the first pass (e.g., lockfiles, manifests, env/config tags, docs), (3) gaps in existing skills/instructions, or (4) durable user preferences or tool/build pitfalls. If any reusable lesson has not been saved yet, call `store_memory` once (strictly respecting `user` vs `repository` scope). Only skip `store_memory` if truly no reusable lesson emerged, and reply with a brief 1-line confirmation.";
+  "[Copilot Evo — End-of-Task Memory Check] Briefly review this task specifically for: (1) PR review comments or nits that revealed a repo convention or checklist item, (2) coupled files that were forgotten on the first pass (e.g., lockfiles, manifests, env/config tags, docs), (3) gaps in existing skills/instructions, or (4) durable user preferences or tool/build pitfalls. If any reusable lesson has not been saved yet, call `store_memory` once (strictly respecting `user` vs `repository` scope). If no unsaved reusable lesson remains, skip `store_memory` and reply with a brief 1-line confirmation.";
 
 function captureConfigPath(evoHome) {
   return path.join(getEvoHome(evoHome), "capture-config.json");
