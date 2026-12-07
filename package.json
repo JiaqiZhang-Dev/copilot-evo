@@ -1,6 +1,6 @@
 {
   "name": "copilot-evo",
-  "version": "0.21.1",
+  "version": "0.21.2",
   "private": true,
   "type": "module",
   "description": "Native-loading companion for GitHub Copilot Memory, private Git-synced shared guidance, incremental session mining, and graduation workflows",

@@ -28,6 +28,9 @@ test("memory capture defaults to balanced: injects session-start guidance, nudge
     const startRes = ctrl.onSessionStart();
     assert.equal(startRes?.additionalContext, SESSION_START_MEMORY_GUIDANCE);
     assert.match(startRes?.additionalContext || "", /vote_memory/);
+    assert.match(startRes?.additionalContext || "", /PR review/i);
+    assert.match(AGENT_STOP_REFLECTION_PROMPT, /PR review/i);
+    assert.match(AGENT_STOP_REFLECTION_PROMPT, /coupled files/i);
 
     // Non-signal prompt: no nudge
     assert.equal(ctrl.onUserPromptSubmitted({ prompt: "Explain how caching works" }), undefined);
