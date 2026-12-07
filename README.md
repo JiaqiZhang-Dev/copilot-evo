@@ -39,17 +39,33 @@
 copilot plugin install JiaqiZhang-Dev/copilot-evo
 ```
 
-### 2. Open the Copilot Evo Canvas
+### 2. Enable & open Copilot Evo
 
-Run `/evo-canvas` in Copilot App (or `/evo-list` in Copilot CLI), or open the side panel from **`+` → `Canvas` → `Copilot Evo`** to browse observed **Memories**, personal **Local** instructions and skills, synced **Shared** guidance, and **Events**.
+#### Copilot Desktop App
+
+Extensions are enabled automatically. Run `/evo-canvas` or open the side panel from **`+` → `Canvas` → `Copilot Evo`** to browse observed **Memories**, personal **Local** instructions and skills, synced **Shared** guidance, and **Events**.
 
 <p align="center">
   <img src="docs/images/quickstart-step2.png" width="68%" alt="Open Copilot Evo from the + Canvas menu" />
 </p>
 
+#### Copilot CLI
+
+> [!IMPORTANT]
+> Copilot CLI loads static skills and slash commands by default, but currently gates executable plugin extensions (`extension.mjs`, which provides the `evo_*` tools and SDK hooks) behind **experimental mode**. Without enabling it, slash commands will report that Evo tools are unavailable.
+
+1. Enable extensions once by running `/settings experimental on` inside Copilot CLI, or start a session with:
+
+   ```bash
+   copilot --experimental
+   ```
+
+2. When prompted to trust and launch the `copilot-evo` extension, select **Yes** (or **Yes, and always allow**). You can verify it is running anytime with `/extensions`.
+3. Use `/evo-status`, `/evo-list`, `/evo-config`, `/evo-sync`, `/evo-share`, `/evo-graduate`, or `/evo-mine` directly in your terminal.
+
 ### 3. Connect a private shared guidance repository
 
-Click **Connect repo** in the top-right corner, enter a private GitHub repository (`owner/repo` or Git URL), and connect an existing repo or create a new private repository via `gh`. Teammates with repository access automatically receive shared instructions and skills synced passively into Evo-managed paths under `~/.copilot/`.
+In **Copilot App**, click **Connect repo** in the top-right corner, enter a private GitHub repository (`owner/repo` or Git URL), and connect an existing repo or create a new private repository via `gh`. In **Copilot CLI**, run `/evo-sync` to do the same interactively. Teammates with repository access automatically receive shared instructions and skills synced passively into Evo-managed paths under `~/.copilot/`.
 
 <p align="center">
   <img src="docs/images/quickstart-step3.png" width="68%" alt="Connect or create a private team repository in Copilot Evo" />
