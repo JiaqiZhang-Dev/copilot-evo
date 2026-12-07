@@ -12,18 +12,20 @@ Instructions for coding agents working on `copilot-evo`, a zero-dependency Node.
 ## Repository layout
 
 - `plugin.json`, `package.json` — plugin manifest, Node engine constraint, and version metadata.
-- `com.github.copilot/extensions/copilot-evo/extension.mjs` — Copilot SDK hooks, tools (`evo_memories`, `evo_shared_sync`, `evo_shared_guidance`, `evo_mine_history`, `evo_graduate`, `evo_status`), `session.idle` grouped memory cue, and Canvas registration.
+- `com.github.copilot/extensions/copilot-evo/extension.mjs` — Copilot SDK hooks (`onSessionStart`, `onUserPromptSubmitted`, `onPostToolUseFailure`, `onPostToolUse`, `onAgentStop`), seven tools (`evo_memories`, `evo_shared_sync`, `evo_shared_guidance`, `evo_vote_shared`, `evo_mine_history`, `evo_graduate`, `evo_status`), `session.idle` grouped memory cue, and Canvas registration.
 - `com.github.copilot/extensions/copilot-evo/common.mjs` — shared path helpers, JSON/YAML/frontmatter parsers, safe path containment, `runExecFile`, and repo slug detection.
 - `com.github.copilot/extensions/copilot-evo/memory-observer.mjs` — read-only local Copilot Memory observer (`<memories>` snapshots, confirmed `store_memory` saves, and locally observed `vote_memory` tallies) plus per-turn cue tracker.
-- `com.github.copilot/extensions/copilot-evo/shared-guidance.mjs` — private Git shared guidance repository connect/sync, Evo-managed `~/.copilot/` reconciliation, copy-and-sanitize draft builder across four artifact formats, and confirmed publish/update/remove with rollback.
+- `com.github.copilot/extensions/copilot-evo/memory-capture.mjs` — configurable proactive memory capture modes (`passive` / `balanced` / `aggressive`), session-start guidance, correction and failure-recovery nudges, and guarded end-of-task reflection.
+- `com.github.copilot/extensions/copilot-evo/local-assets.mjs` — personal `~/.copilot/` instruction and skill discovery (excluding Evo-managed synced shared skills), symlink-safe deletion, and chronological event aggregation.
+- `com.github.copilot/extensions/copilot-evo/shared-guidance.mjs` — private Git shared guidance repository connect/sync, Evo-managed `~/.copilot/` reconciliation, local per-ID usage/vote tracking (`shared-usage.json`), copy-and-sanitize draft builder across four artifact formats, and confirmed publish/update/remove with rollback.
 - `com.github.copilot/extensions/copilot-evo/mining.mjs` — incremental local session-history scanner with per-session watermarks (`~/.copilot/evo/mine-state.json`) and `copilot memories import` JSONL v1 runner.
-- `com.github.copilot/extensions/copilot-evo/graduation.mjs` — dual graduation engine for Path 4a (`user` memory to `~/.copilot/`) and Path 4b (`repository` memory or shared guidance to target repo `.github/` PRs kept `pending` until merged).
+- `com.github.copilot/extensions/copilot-evo/graduation.mjs` — dual graduation engine for Path 4a (`user` memory to `~/.copilot/`) and Path 4b (`repository` memory or shared guidance to target repo `.github/` PRs kept `pending` until merged), vote-triggered AI proposals (`proposals.json`), and dedicated-session prompt builders.
 - `com.github.copilot/extensions/copilot-evo/sanitize.mjs` — redaction, leak scanning, validation command allowlist, and evidence URL normalization.
-- `com.github.copilot/extensions/copilot-evo/canvas-server.mjs` — loopback HTTP and SSE server powering the two-view Canvas dashboard.
-- `com.github.copilot/extensions/copilot-evo/canvas-ui/` — static browser UI (`index.html`, `app.js`, `app.css`) with **Memories** and **Shared** views.
+- `com.github.copilot/extensions/copilot-evo/canvas-server.mjs` — loopback HTTP and SSE server powering the four-tab Canvas dashboard.
+- `com.github.copilot/extensions/copilot-evo/canvas-ui/` — static browser UI (`index.html`, `app.js`, `app.css`) with **Memories**, **Local**, **Shared**, and **Events** views.
 - `com.github.copilot/commands/` — slash command prompt definitions (`/evo-canvas`, `/evo-list`, `/evo-mine`, `/evo-status`).
 - `skills/copilot-evo/SKILL.md` — bundled agent skill instructions.
-- `test/` — isolated `node:test` suites (`memory-observer.test.mjs`, `shared-guidance.test.mjs`, `mining.test.mjs`, `graduation.test.mjs`, `sanitize.test.mjs`, `canvas-server.test.mjs`).
+- `test/` — isolated `node:test` suites (`memory-observer.test.mjs`, `memory-capture.test.mjs`, `shared-guidance.test.mjs`, `mining.test.mjs`, `graduation.test.mjs`, `sanitize.test.mjs`, `canvas-server.test.mjs`).
 - `docs/` — design specification, architecture docs, privacy docs, and SVG/PNG diagrams (`docs/images/`).
 
 ## Product and architecture invariants
@@ -45,6 +47,8 @@ No build step or external npm install is required. Run the narrowest check cover
 node --check com.github.copilot/extensions/copilot-evo/common.mjs
 node --check com.github.copilot/extensions/copilot-evo/sanitize.mjs
 node --check com.github.copilot/extensions/copilot-evo/memory-observer.mjs
+node --check com.github.copilot/extensions/copilot-evo/memory-capture.mjs
+node --check com.github.copilot/extensions/copilot-evo/local-assets.mjs
 node --check com.github.copilot/extensions/copilot-evo/shared-guidance.mjs
 node --check com.github.copilot/extensions/copilot-evo/mining.mjs
 node --check com.github.copilot/extensions/copilot-evo/graduation.mjs

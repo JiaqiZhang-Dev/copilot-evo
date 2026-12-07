@@ -28,6 +28,6 @@ You can expect an initial acknowledgment within 3 business days and regular upda
 - **Local-only Canvas server**: Binds strictly to `127.0.0.1`, requires a per-launch random token, and blocks cross-origin `POST` requests.
 - **No external telemetry or third-party cloud storage**: Memories remain in GitHub Copilot Memory; team sharing syncs only to the user's own private Git repository.
 - **Secret redaction & leak checks**: Outbound shared guidance is sanitized and checked for credentials, tokens, emails, and private paths before publishing.
-- **Explicit confirmation**: Outbound Git pushes, shared updates/removals, and local/repository graduations require explicit user confirmation.
+- **Explicit confirmation**: Outbound Git pushes, shared updates/removals, local `~/.copilot/` asset deletions (with symlink and canonical-containment checks), and local/repository graduations require explicit user confirmation (`confirm: true`).
 
 Reports involving secret leakage, path traversal in managed sync paths (`~/.copilot/instructions/evo-shared/` and manifest-tracked `~/.copilot/skills/`), command injection, or Canvas server CSRF/auth bypasses are in scope.

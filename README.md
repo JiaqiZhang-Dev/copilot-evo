@@ -41,7 +41,7 @@ copilot plugin install JiaqiZhang-Dev/copilot-evo
 
 ### 2. Open the Copilot Evo Canvas
 
-Run `/evo-canvas` in Copilot App (or `/evo-list` in Copilot CLI), or open the side panel from **`+` → `Canvas` → `Copilot Evo`** to browse observed **Memories** and synced **Shared** guidance.
+Run `/evo-canvas` in Copilot App (or `/evo-list` in Copilot CLI), or open the side panel from **`+` → `Canvas` → `Copilot Evo`** to browse observed **Memories**, personal **Local** instructions and skills, synced **Shared** guidance, and **Events**.
 
 <p align="center">
   <img src="docs/images/quickstart-step2.png" width="68%" alt="Open Copilot Evo from the + Canvas menu" />
@@ -96,18 +96,20 @@ Click **Connect repo** in the top-right corner, enter a private GitHub repositor
 
 | Command | Action |
 | --- | --- |
-| `/evo-canvas` | Open the **Copilot Evo** side-panel dashboard (**Memories** and **Shared**) |
+| `/evo-canvas` | Open the **Copilot Evo** side-panel dashboard (**Memories**, **Local**, **Shared**, and **Events**) |
 | `/evo-list` | Preview locally observed Copilot Memories and synced Shared guidance in chat |
 | `/evo-mine` | Incrementally mine recent local sessions and import approved memories via `copilot memories import` |
 | `/evo-status` | Inspect observed memory counts, shared repo sync status, conflicts, mining watermarks, and graduations |
 
 ## Canvas
 
-Open `/evo-canvas` for a two-view workspace:
+Open `/evo-canvas` for a four-tab workspace:
 
-- **Memories**: Browse locally observed `User` and `Repository` Copilot memories with repository filters, local `vote_memory` counts, links to GitHub Memory Settings, non-destructive **Share with team**, **Graduate to `~/.copilot/`** (for user memories), and **Graduate to repo PR** (for repository memories).
+- **Memories**: Browse locally observed `User` and `Repository` Copilot memories (sorted newest-first by default) with repository and signal filters, local `vote_memory` counts, AI graduation and revision proposals, links to personal and repository GitHub Memory Settings, non-destructive **Share with team**, **Graduate to local** (for user memories), and **Graduate to repo** (for repository memories).
+- **Local**: Browse personal `~/.copilot/` instructions (`copilot-instructions.md`, `instructions/*.md`) and skills (`skills/*/SKILL.md` with `references/*.md`), excluding Evo-managed synced Shared items, with **Edit in Copilot**, **Share with team**, and confirmation-gated **Delete**.
 - **Shared**: Manage your connected private shared guidance repository, inspect synced path-scoped instructions, always-on rules, cross-repo skills, and repo-targeted skills (`references/*.md`), check managed-path conflict notices, edit or remove items with explicit confirmation, and launch repository graduation PRs.
-- **Mine menu**: Launch a dedicated mining session (`Mine now` for 7 or 30 days) or configure a personal recurring mining automation without interrupting your active coding conversation.
+- **Events**: View a chronological stream of observed memory saves, votes, graduations, and session mining runs.
+- **Header controls**: Switch proactive memory capture mode (`Default` / `Active` / `Max`), sync or connect your shared repo, and open the **Mine** menu (`Mine now` for 7 or 30 days, or configure a personal recurring mining schedule) without interrupting your active coding conversation.
 
 ## Workflows
 
@@ -119,7 +121,7 @@ Open `/evo-canvas` for a two-view workspace:
 <summary><strong>Tools, Environment Variables &amp; Tests</strong></summary>
 
 - **Upgrade**: `copilot plugin update copilot-evo`
-- **Tools**: `evo_memories`, `evo_shared_sync`, `evo_shared_guidance`, `evo_mine_history`, `evo_graduate`, `evo_status`
+- **Tools**: `evo_memories`, `evo_shared_sync`, `evo_shared_guidance`, `evo_vote_shared`, `evo_mine_history`, `evo_graduate`, `evo_status`
 - **Env Vars**: `COPILOT_HOME` (`~/.copilot`), `COPILOT_EVO_HOME` (`~/.copilot/evo`)
 - **Tests**: `npm test`
 
