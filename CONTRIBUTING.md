@@ -16,7 +16,7 @@ No external runtime dependencies are required outside Node.js (`>= 18.0.0`) and 
 
 - `plugin.json` — Plugin manifest and version metadata.
 - `skills/copilot-evo/SKILL.md` — Agent skill instructions for observing Copilot Memories, sharing sanitized guidance, mining sessions, and graduating proven memories.
-- `com.github.copilot/commands/` — Slash commands (`/evo-canvas`, `/evo-list`, `/evo-mine`, `/evo-status`).
+- `com.github.copilot/commands/` — Slash commands (`/evo-canvas`, `/evo-list`, `/evo-sync`, `/evo-share`, `/evo-graduate`, `/evo-mine`, `/evo-config`, `/evo-status`).
 - `com.github.copilot/extensions/copilot-evo/` — Core modules (`common.mjs`, `memory-observer.mjs`, `memory-capture.mjs`, `local-assets.mjs`, `shared-guidance.mjs`, `mining.mjs`, `graduation.mjs`, `sanitize.mjs`), Copilot SDK hooks/tools (`extension.mjs`), loopback Canvas server (`canvas-server.mjs`), and browser UI (`canvas-ui/`).
 - `test/` — Isolated unit and integration tests (`memory-observer.test.mjs`, `memory-capture.test.mjs`, `shared-guidance.test.mjs`, `mining.test.mjs`, `graduation.test.mjs`, `sanitize.test.mjs`, `canvas-server.test.mjs`).
 

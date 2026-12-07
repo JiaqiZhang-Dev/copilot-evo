@@ -2,6 +2,15 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.23.0] - 2026-12-08
+
+### Added
+- **Copilot CLI slash commands**: Added `/evo-sync`, `/evo-share`, `/evo-graduate`, and `/evo-config` so Copilot CLI users have full parity with the Desktop App Canvas for syncing private shared guidance, sharing sanitized memories or local `~/.copilot/` files, graduating proven guidance, and configuring proactive capture mode.
+- **`evo_config` tool**: Added a local configuration tool to inspect and update proactive memory capture mode (`passive` / Default, `balanced` / Active, `aggressive` / Max) and inspect shared guidance repo settings from chat or CLI, broadcasting updates to any open Canvas.
+
+### Changed
+- **Upgraded `/evo-list` & `evo_status`**: Enriched `evo_status` with personal `~/.copilot/` local assets (`localAssets`), open AI proposals (`proposals`), and current proactive capture mode (`capture`), and updated `/evo-list` and `/evo-status` to surface them in chat.
+
 ## [0.22.1] - 2026-12-07
 
 ### Changed

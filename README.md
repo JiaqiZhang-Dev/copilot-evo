@@ -96,10 +96,14 @@ Click **Connect repo** in the top-right corner, enter a private GitHub repositor
 
 | Command | Action |
 | --- | --- |
-| `/evo-canvas` | Open the **Copilot Evo** side-panel dashboard (**Memories**, **Local**, **Shared**, and **Events**) |
-| `/evo-list` | Preview locally observed Copilot Memories and synced Shared guidance in chat |
+| `/evo-canvas` | Open the **Copilot Evo** side-panel dashboard (**Memories**, **Local**, **Shared**, and **Events**) in Copilot App |
+| `/evo-list` | Preview locally observed Copilot Memories (and open AI proposals), personal `~/.copilot/` Local guidance, and synced Shared guidance in chat |
+| `/evo-sync` | Connect, create, sync, inspect conflicts, or disconnect the private shared guidance Git repository |
+| `/evo-share` | Share a sanitized copy of an observed Copilot Memory or personal `~/.copilot/` instruction/skill to the connected team repo |
+| `/evo-graduate` | Graduate a proven memory or shared item into `~/.copilot/` (personal) or a target repository's `.github/` assets via PR |
 | `/evo-mine` | Incrementally mine recent local sessions and import approved memories via `copilot memories import` |
-| `/evo-status` | Inspect observed memory counts, shared repo sync status, conflicts, mining watermarks, and graduations |
+| `/evo-config` | View or update proactive memory capture mode (`Default` / `Active` / `Max`) and inspect local Evo settings |
+| `/evo-status` | Inspect capture mode, observed memory counts, open proposals, personal local assets, shared repo sync status, conflicts, mining watermarks, and graduations |
 
 ## Canvas
 
@@ -121,7 +125,7 @@ Open `/evo-canvas` for a four-tab workspace:
 <summary><strong>Tools, Environment Variables &amp; Tests</strong></summary>
 
 - **Upgrade**: `copilot plugin update copilot-evo`
-- **Tools**: `evo_memories`, `evo_shared_sync`, `evo_shared_guidance`, `evo_vote_shared`, `evo_mine_history`, `evo_graduate`, `evo_status`
+- **Tools**: `evo_memories`, `evo_shared_sync`, `evo_shared_guidance`, `evo_vote_shared`, `evo_mine_history`, `evo_graduate`, `evo_config`, `evo_status`
 - **Env Vars**: `COPILOT_HOME` (`~/.copilot`), `COPILOT_EVO_HOME` (`~/.copilot/evo`)
 - **Tests**: `npm test`
 

@@ -2,7 +2,7 @@
 name: copilot-evo
 description: Use copilot-evo to observe GitHub Copilot Memory, sync private Git team guidance into managed ~/.copilot/ paths, mine local sessions into Copilot Memory, and graduate proven memories into deterministic ~/.copilot/ or repository .github/ customizations.
 metadata:
-  version: "0.22.1"
+  version: "0.23.0"
 ---
 
 # Copilot Evo
@@ -19,8 +19,8 @@ Copilot Evo complements native GitHub Copilot loading across three tiers without
 2. **Mine local session history (`evo_mine_history`)**: Run session mining in a dedicated session rather than interrupting active coding work. Call `evo_mine_history({ action: "scan", days })` to read only new turns and checkpoints since each session's local watermark in `~/.copilot/evo/mine-state.json`. Distill concise, durable candidates while enforcing strict scope boundaries (`user` for cross-repository preferences without a repository field; `repository` with an explicit `owner/repo` for repository-specific facts). Ask the user via `ask_user` which candidates to import via `evo_mine_history({ action: "import", candidates, confirm: true })` (optionally previewing with `dryRun: true`) or share with the team, and mark reviewed sessions mined via `evo_mine_history({ action: "mark_mined", watermarks })`. If `copilot memories import` is unavailable, report that clearly instead of writing to an alternative store.
 3. **Graduate proven memories (`evo_graduate`)**:
    - **Local personal graduation (`path: "local-user"`)**: For proven `user` memories, call `evo_graduate({ path: "local-user", action: "plan", memoryId, targetType })` to inspect existing `~/.copilot/` files for duplicates and managed-shared conflicts, confirm with the user, then apply with `confirm: true`.
-   - **Repository PR graduation (`path: "repository-pr"`)**: Run in a dedicated session in the target repository checkout. Inspect `.github/` and `AGENTS.md` via `evo_graduate({ path: "repository-pr", action: "plan", ... })`, confirm with the user, write the file on a new branch, open a PR, and record the PR via `action: "apply", confirm: true`. Keep open or draft PRs `pending` until merged (refresh state with `action: "refresh_pr"`).
-4. **Dashboard & status (`/evo-canvas`, `/evo-list`, `/evo-mine`, `/evo-status`)**: Open the side-panel **Memories**, **Local**, **Shared**, and **Events** dashboard via `open_canvas({ canvasId: "evo-dashboard", instanceId: "copilot-evo-dashboard", input: {} })`, or call `evo_status` for an overview of observed memories, shared sync status, conflicts, mining watermarks, and graduation records.
+   - **Repository PR graduation (`path: "repository-pr"`)**: Run in a dedicated session in the target repository checkout. Inspect `.github/` and `AGENTS.md` via `evo_graduate({ path: "repository-pr", action: "plan", ... })`, confirm with the user, create a new branch, apply the write via `action: "apply", confirm: true`, run checks, commit, push, open a PR, and attach the PR URL via `action: "update_status"`. Keep open or draft PRs `pending` until merged (refresh state with `action: "refresh_pr"`).
+4. **Dashboard, CLI commands & configuration (`/evo-canvas`, `/evo-list`, `/evo-mine`, `/evo-sync`, `/evo-share`, `/evo-graduate`, `/evo-config`, `/evo-status`)**: Open the side-panel **Memories**, **Local**, **Shared**, and **Events** dashboard via `open_canvas({ canvasId: "evo-dashboard", instanceId: "copilot-evo-dashboard", input: {} })` in Copilot App, or use the CLI slash commands and `evo_config` / `evo_status` for full chat-based management of proactive capture mode, observed memories, personal `~/.copilot/` local guidance, shared repo sync, sharing, mining, and graduation.
 
 ## Privacy & Consent Rules
 

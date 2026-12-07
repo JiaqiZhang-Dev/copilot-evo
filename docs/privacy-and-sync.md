@@ -45,5 +45,6 @@ Every draft prepared for sharing and every publish or update to the shared repos
 
 Each team stores shared `instructions/*.instructions.md` and `skills/<name>/SKILL.md` (with optional `references/*.md` files for private repo-targeted skills) in its own private Git repository:
 
-1. **Canvas Setup (Recommended)**: Open `/evo-canvas`, click **Connect repo**, enter your private repository (`owner/repo` or Git URL), and connect an existing repo or check **Create a new private GitHub repository** to initialize one via `gh`.
-2. **Tool Setup**: Call `evo_shared_sync` with `action: "connect"` or `action: "create_private"` and `repo: "my-org/team-copilot-guidance"`.
+1. **Canvas Setup (Copilot App)**: Open `/evo-canvas`, click **Connect repo**, enter your private repository (`owner/repo` or Git URL), and connect an existing repo or check **Create a new private GitHub repository** to initialize one via `gh`.
+2. **CLI Setup (Copilot CLI)**: Run `/evo-sync` to interactively connect an existing private repository, create a new private GitHub repository, sync updates, or inspect conflicts.
+3. **Tool Setup**: Call `evo_shared_sync` with `action: "connect"` or `action: "create_private"` and `repo: "my-org/team-copilot-guidance"`.
