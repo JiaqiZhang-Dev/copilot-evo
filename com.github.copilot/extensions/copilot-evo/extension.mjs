@@ -58,7 +58,7 @@ import {
 } from "./graduation.mjs";
 import { createEvoCanvasServer } from "./canvas-server.mjs";
 
-const EXTENSION_VERSION = "0.22.0";
+const EXTENSION_VERSION = "0.22.1";
 const PASSIVE_SYNC_THROTTLE_MS = 5 * 60 * 1000;
 
 const copilotHome = getCopilotHome();

@@ -33,7 +33,7 @@
     scope: "all",
     repo: "all",
     signal: "all", // all | graduate | voted | downvoted | graduated
-    sort: "score", // votes | graduation | newest | subject
+    sort: "newest", // newest | score | votes | graduation | subject
     localKind: "all", // all | instruction | skill
     localSort: "newest", // newest | name
     sharedScope: "all", // all | cross-repo | repo
@@ -729,7 +729,11 @@
           : "Launch a dedicated session for unmined turns";
     }
 
-    const settingsUrl = snapshot.observedMemories?.settingsUrl || "https://github.com/settings/copilot/memory";
+    const baseSettingsUrl = snapshot.observedMemories?.settingsUrl || "https://github.com/settings/copilot/memory";
+    const settingsUrl =
+      state.scope === "repository" && state.repo !== "all"
+        ? buildRepoMemorySettingsUrl(state.repo) || baseSettingsUrl
+        : baseSettingsUrl;
     const settingsLink = $("github-settings-link");
     settingsLink.href = settingsUrl;
     settingsLink.classList.toggle("hidden", state.tab !== "memories");
@@ -900,6 +904,21 @@
     container.innerHTML = `${headHtml}${rows}`;
   }
 
+  function buildRepoMemorySettingsUrl(repoSlug) {
+    const clean = String(repoSlug || "").trim();
+    const match = clean.match(/^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/);
+    if (!match) return "";
+    return `https://github.com/${encodeURIComponent(match[1])}/${encodeURIComponent(match[2])}/settings/copilot/memory`;
+  }
+
+  function getMemorySettingsUrl(memory) {
+    const fallback = snapshot?.observedMemories?.settingsUrl || "https://github.com/settings/copilot/memory";
+    if (memory?.scope === "repository") {
+      return buildRepoMemorySettingsUrl(memory.repository) || fallback;
+    }
+    return fallback;
+  }
+
   function renderMemoryDetail(memory) {
     const pane = $("detail-content");
     if (!memory) {
@@ -907,7 +926,7 @@
       return;
     }
 
-    const settingsUrl = snapshot.observedMemories?.settingsUrl || "https://github.com/settings/copilot/memory";
+    const settingsUrl = getMemorySettingsUrl(memory);
     const isRepo = memory.scope === "repository";
     const up = memory.observedUpvotes || 0;
     const down = memory.observedDownvotes || 0;
