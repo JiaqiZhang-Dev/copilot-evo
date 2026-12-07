@@ -33,35 +33,25 @@
 
 ## Quick Start
 
+### Prerequisites
+
+- **Node.js `>= 18.0.0`** and **`git`** (plus **`gh`** if creating a private shared guidance repository or opening graduation PRs).
+- **Copilot Desktop App**: Extensions are enabled automatically—no extra setup needed.
+- **Copilot CLI**: Executable plugin extensions (`extension.mjs`, which provides the `evo_*` tools, SDK hooks, and Canvas) are currently gated behind **experimental mode** (see [About Copilot CLI extensions](https://docs.github.com/en/copilot/concepts/agents/copilot-cli/about-cli-extensions) or run `copilot help extensions`). Enable it once by running `/settings experimental on` inside Copilot CLI (or launch with `copilot --experimental`), then approve launching `copilot-evo` when prompted (check status anytime with `/extensions`).
+
 ### 1. Install the plugin
 
 ```bash
 copilot plugin install JiaqiZhang-Dev/copilot-evo
 ```
 
-### 2. Enable & open Copilot Evo
+### 2. Open the Copilot Evo Canvas
 
-#### Copilot Desktop App
-
-Extensions are enabled automatically. Run `/evo-canvas` or open the side panel from **`+` → `Canvas` → `Copilot Evo`** to browse observed **Memories**, personal **Local** instructions and skills, synced **Shared** guidance, and **Events**.
+Run `/evo-canvas` in **Copilot App** or **Copilot CLI** (or open **`+` → `Canvas` → `Copilot Evo`** in Copilot App) to browse observed **Memories**, personal **Local** instructions and skills, synced **Shared** guidance, and **Events**. In Copilot CLI, you can also use `/evo-status`, `/evo-list`, `/evo-config`, `/evo-sync`, `/evo-share`, `/evo-graduate`, and `/evo-mine` directly in your terminal.
 
 <p align="center">
   <img src="docs/images/quickstart-step2.png" width="68%" alt="Open Copilot Evo from the + Canvas menu" />
 </p>
-
-#### Copilot CLI
-
-> [!IMPORTANT]
-> Copilot CLI loads static skills and slash commands by default, but currently gates executable plugin extensions (`extension.mjs`, which provides the `evo_*` tools and SDK hooks) behind **experimental mode**. Without enabling it, slash commands will report that Evo tools are unavailable.
-
-1. Enable extensions once by running `/settings experimental on` inside Copilot CLI, or start a session with:
-
-   ```bash
-   copilot --experimental
-   ```
-
-2. When prompted to trust and launch the `copilot-evo` extension, select **Yes** (or **Yes, and always allow**). You can verify it is running anytime with `/extensions`.
-3. Use `/evo-status`, `/evo-list`, `/evo-config`, `/evo-sync`, `/evo-share`, `/evo-graduate`, or `/evo-mine` directly in your terminal.
 
 ### 3. Connect a private shared guidance repository
 
@@ -112,7 +102,7 @@ In **Copilot App**, click **Connect repo** in the top-right corner, enter a priv
 
 | Command | Action |
 | --- | --- |
-| `/evo-canvas` | Open the **Copilot Evo** side-panel dashboard (**Memories**, **Local**, **Shared**, and **Events**) in Copilot App |
+| `/evo-canvas` | Open the **Copilot Evo** dashboard (**Memories**, **Local**, **Shared**, and **Events**) in Copilot App or Copilot CLI |
 | `/evo-list` | Preview locally observed Copilot Memories (and open AI proposals), personal `~/.copilot/` Local guidance, and synced Shared guidance in chat |
 | `/evo-sync` | Connect, create, sync, inspect conflicts, or disconnect the private shared guidance Git repository |
 | `/evo-share` | Share a sanitized copy of an observed Copilot Memory or personal `~/.copilot/` instruction/skill to the connected team repo |
