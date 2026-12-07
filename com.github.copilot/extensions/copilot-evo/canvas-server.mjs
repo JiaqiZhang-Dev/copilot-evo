@@ -671,9 +671,11 @@ export function createEvoCanvasServer({
     }
     for (const res of sseClients) res.end();
     sseClients.clear();
+    activeInstances.clear();
     const { server } = serverInfo;
     serverInfo = null;
     serverPromise = null;
+    server.closeAllConnections?.();
     await new Promise((r) => server.close(() => r()));
   }
 
@@ -726,8 +728,35 @@ export function createEvoCanvasServer({
     return viewState;
   }
 
+  async function openBrowserSession(input = {}) {
+    if (idleCloseTimer) {
+      clearTimeout(idleCloseTimer);
+      idleCloseTimer = null;
+    }
+    const entry = await ensureStarted();
+    activeInstances.add("browser");
+    if (input && typeof input === "object") {
+      const validTabs = new Set(["memories", "local", "shared", "events"]);
+      const nextTab = validTabs.has(input.tab) ? input.tab : viewState.tab;
+      viewState = {
+        tab: nextTab,
+        scope: input.scope || viewState.scope,
+        repo: input.repo || viewState.repo,
+        selectedId: input.selectedId ?? viewState.selectedId,
+      };
+    }
+    broadcastUpdate("open");
+    const snap = buildSnapshot();
+    return {
+      url: entry.url,
+      status: `${snap.counts.memories} Memories · ${snap.counts.local} Local · ${snap.counts.shared} Shared`,
+      counts: snap.counts,
+    };
+  }
+
   return {
     openInstance,
+    openBrowserSession,
     closeInstance,
     close: shutdownServer,
     broadcastUpdate,

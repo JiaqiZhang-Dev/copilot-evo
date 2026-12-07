@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.24.0] - 2026-12-08
+
+### Added
+- **Copilot CLI browser dashboard fallback (`evo_open_dashboard` & `/evo-canvas`)**: Added `evo_open_dashboard` and `canvasServer.openBrowserSession()` so running `/evo-canvas` in Copilot CLI (where `open_canvas` is unavailable) starts the local HTTP dashboard server, opens `http://127.0.0.1:<port>/` in the default web browser, and prints the clickable URL.
+
 ## [0.23.0] - 2026-12-08
 
 ### Added

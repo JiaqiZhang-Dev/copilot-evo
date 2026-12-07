@@ -61,7 +61,7 @@ Extensions are enabled automatically. Run `/evo-canvas` or open the side panel f
    ```
 
 2. When prompted to trust and launch the `copilot-evo` extension, select **Yes** (or **Yes, and always allow**). You can verify it is running anytime with `/extensions`.
-3. Use `/evo-status`, `/evo-list`, `/evo-config`, `/evo-sync`, `/evo-share`, `/evo-graduate`, or `/evo-mine` directly in your terminal.
+3. Run `/evo-canvas` to open the full dashboard in your default web browser, or use `/evo-status`, `/evo-list`, `/evo-config`, `/evo-sync`, `/evo-share`, `/evo-graduate`, and `/evo-mine` directly in your terminal.
 
 ### 3. Connect a private shared guidance repository
 
@@ -112,7 +112,7 @@ In **Copilot App**, click **Connect repo** in the top-right corner, enter a priv
 
 | Command | Action |
 | --- | --- |
-| `/evo-canvas` | Open the **Copilot Evo** side-panel dashboard (**Memories**, **Local**, **Shared**, and **Events**) in Copilot App |
+| `/evo-canvas` | Open the **Copilot Evo** dashboard (**Memories**, **Local**, **Shared**, and **Events**) — side panel in Copilot App, or local browser window in Copilot CLI |
 | `/evo-list` | Preview locally observed Copilot Memories (and open AI proposals), personal `~/.copilot/` Local guidance, and synced Shared guidance in chat |
 | `/evo-sync` | Connect, create, sync, inspect conflicts, or disconnect the private shared guidance Git repository |
 | `/evo-share` | Share a sanitized copy of an observed Copilot Memory or personal `~/.copilot/` instruction/skill to the connected team repo |
@@ -141,7 +141,7 @@ Open `/evo-canvas` for a four-tab workspace:
 <summary><strong>Tools, Environment Variables &amp; Tests</strong></summary>
 
 - **Upgrade**: `copilot plugin update copilot-evo`
-- **Tools**: `evo_memories`, `evo_shared_sync`, `evo_shared_guidance`, `evo_vote_shared`, `evo_mine_history`, `evo_graduate`, `evo_config`, `evo_status`
+- **Tools**: `evo_memories`, `evo_shared_sync`, `evo_shared_guidance`, `evo_vote_shared`, `evo_mine_history`, `evo_graduate`, `evo_config`, `evo_open_dashboard`, `evo_status`
 - **Env Vars**: `COPILOT_HOME` (`~/.copilot`), `COPILOT_EVO_HOME` (`~/.copilot/evo`)
 - **Tests**: `npm test`
 

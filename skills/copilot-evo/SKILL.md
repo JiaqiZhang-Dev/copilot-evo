@@ -2,7 +2,7 @@
 name: copilot-evo
 description: Use copilot-evo to observe GitHub Copilot Memory, sync private Git team guidance into managed ~/.copilot/ paths, mine local sessions into Copilot Memory, and graduate proven memories into deterministic ~/.copilot/ or repository .github/ customizations.
 metadata:
-  version: "0.23.0"
+  version: "0.24.0"
 ---
 
 # Copilot Evo
@@ -20,7 +20,7 @@ Copilot Evo complements native GitHub Copilot loading across three tiers without
 3. **Graduate proven memories (`evo_graduate`)**:
    - **Local personal graduation (`path: "local-user"`)**: For proven `user` memories, call `evo_graduate({ path: "local-user", action: "plan", memoryId, targetType })` to inspect existing `~/.copilot/` files for duplicates and managed-shared conflicts, confirm with the user, then apply with `confirm: true`.
    - **Repository PR graduation (`path: "repository-pr"`)**: Run in a dedicated session in the target repository checkout. Inspect `.github/` and `AGENTS.md` via `evo_graduate({ path: "repository-pr", action: "plan", ... })`, confirm with the user, create a new branch, apply the write via `action: "apply", confirm: true`, run checks, commit, push, open a PR, and attach the PR URL via `action: "update_status"`. Keep open or draft PRs `pending` until merged (refresh state with `action: "refresh_pr"`).
-4. **Dashboard, CLI commands & configuration (`/evo-canvas`, `/evo-list`, `/evo-mine`, `/evo-sync`, `/evo-share`, `/evo-graduate`, `/evo-config`, `/evo-status`)**: Open the side-panel **Memories**, **Local**, **Shared**, and **Events** dashboard via `open_canvas({ canvasId: "evo-dashboard", instanceId: "copilot-evo-dashboard", input: {} })` in Copilot App, or use the CLI slash commands and `evo_config` / `evo_status` for full chat-based management of proactive capture mode, observed memories, personal `~/.copilot/` local guidance, shared repo sync, sharing, mining, and graduation.
+4. **Dashboard, CLI commands & configuration (`/evo-canvas`, `/evo-list`, `/evo-mine`, `/evo-sync`, `/evo-share`, `/evo-graduate`, `/evo-config`, `/evo-status`)**: Open the **Memories**, **Local**, **Shared**, and **Events** dashboard via `open_canvas({ canvasId: "evo-dashboard", instanceId: "copilot-evo-dashboard", input: {} })` in Copilot App or `evo_open_dashboard` (local browser fallback) in Copilot CLI, and use the CLI slash commands and `evo_config` / `evo_status` for chat-based management of proactive capture mode, observed memories, personal `~/.copilot/` local guidance, shared repo sync, sharing, mining, and graduation.
 
 ## Privacy & Consent Rules
 

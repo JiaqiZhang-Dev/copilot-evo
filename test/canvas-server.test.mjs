@@ -516,3 +516,32 @@ test("v2 evo canvas server lists personal local instructions/skills, excludes sh
   }
 });
 
+test("v2 evo canvas server supports openBrowserSession for CLI browser fallback", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-browser-"));
+  const evoHome = path.join(tmpRoot, "evo");
+  const copilotHome = path.join(tmpRoot, "copilot");
+  const sessionStateDir = path.join(tmpRoot, "sessions");
+  fs.mkdirSync(evoHome, { recursive: true });
+  fs.mkdirSync(copilotHome, { recursive: true });
+  fs.mkdirSync(sessionStateDir, { recursive: true });
+
+  const server = createEvoCanvasServer({
+    evoHome,
+    copilotHome,
+    sessionStateDir,
+    idleCloseDelayMs: 0,
+  });
+
+  try {
+    const res = await server.openBrowserSession({ tab: "shared" });
+    assert.match(res.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    const html = await (await fetch(res.url)).text();
+    assert.match(html, /Copilot Evo/);
+    const snap = await (await fetch(`${res.url}api/state`)).json();
+    assert.equal(snap.viewState.tab, "shared");
+  } finally {
+    await server.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+

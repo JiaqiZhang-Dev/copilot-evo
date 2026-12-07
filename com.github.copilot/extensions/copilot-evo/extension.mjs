@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { CanvasError, createCanvas, joinSession } from "@github/copilot-sdk/extension";
 import { detectRepoSlug, getCopilotHome, getEvoHome, getSessionStateDir } from "./common.mjs";
 import {
@@ -65,7 +66,42 @@ import {
 } from "./graduation.mjs";
 import { createEvoCanvasServer } from "./canvas-server.mjs";
 
-const EXTENSION_VERSION = "0.23.0";
+const EXTENSION_VERSION = "0.24.0";
+
+function openLocalUrlInBrowser(url) {
+  // Only allow launching strictly validated loopback dashboard URLs without invoking a shell.
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/$/.test(String(url || ""))) {
+    return Promise.resolve({ opened: false, error: "Invalid local dashboard URL." });
+  }
+  const cmd =
+    process.platform === "win32"
+      ? { file: "rundll32", args: ["url.dll,FileProtocolHandler", url] }
+      : process.platform === "darwin"
+        ? { file: "open", args: [url] }
+        : { file: "xdg-open", args: [url] };
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    try {
+      const child = spawn(cmd.file, cmd.args, {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.once("error", (err) => finish({ opened: false, error: err?.message || String(err) }));
+      child.once("spawn", () => {
+        child.unref();
+        finish({ opened: true });
+      });
+    } catch (err) {
+      finish({ opened: false, error: err?.message || String(err) });
+    }
+  });
+}
 const PASSIVE_SYNC_THROTTLE_MS = 5 * 60 * 1000;
 
 const copilotHome = getCopilotHome();
@@ -420,6 +456,7 @@ const session = await joinSession({
     onSessionEnd: async () => {
       try {
         canvasServer.broadcastUpdate("session_end");
+        await canvasServer.close();
       } catch {
         // Non-blocking shutdown notification.
       }
@@ -1081,6 +1118,50 @@ const session = await joinSession({
               copilotHome,
               evoHome,
             },
+          },
+          null,
+          2
+        );
+      },
+    },
+    {
+      name: "evo_open_dashboard",
+      description:
+        "Start the local Copilot Evo dashboard HTTP server and open it in the default web browser (fallback for Copilot CLI and other hosts where open_canvas is unavailable).",
+      parameters: {
+        type: "object",
+        properties: {
+          tab: {
+            type: "string",
+            enum: ["memories", "local", "shared", "events"],
+            description: "Optional initial dashboard tab to display.",
+          },
+          openBrowser: {
+            type: "boolean",
+            description: "Launch the system default browser automatically (default true).",
+          },
+        },
+      },
+      handler: async (args = {}) => {
+        const opened = await canvasServer.openBrowserSession({
+          tab: args.tab || undefined,
+        });
+        let browserOpened = false;
+        let browserError = "";
+        if (args.openBrowser !== false) {
+          const launch = await openLocalUrlInBrowser(opened.url);
+          browserOpened = launch.opened;
+          browserError = launch.error || "";
+        }
+        return JSON.stringify(
+          {
+            ok: true,
+            url: opened.url,
+            status: opened.status,
+            counts: opened.counts,
+            browserOpened,
+            ...(browserError ? { browserError } : {}),
+            note: "The local dashboard stays available while this Copilot session remains open.",
           },
           null,
           2
