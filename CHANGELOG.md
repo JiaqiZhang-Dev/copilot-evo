@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.22.1] - 2026-12-07
+
+### Changed
+- **Memories default sort**: Changed the default sort order on the `Memories` tab from `Highest score` to `Newest` so recently recorded memories appear at the top.
+
 ## [0.22.0] - 2026-12-07
 
 ### Added

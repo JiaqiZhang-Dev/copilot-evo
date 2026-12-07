@@ -33,7 +33,7 @@
     scope: "all",
     repo: "all",
     signal: "all", // all | graduate | voted | downvoted | graduated
-    sort: "score", // votes | graduation | newest | subject
+    sort: "newest", // newest | score | votes | graduation | subject
     localKind: "all", // all | instruction | skill
     localSort: "newest", // newest | name
     sharedScope: "all", // all | cross-repo | repo
