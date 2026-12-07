@@ -1196,6 +1196,7 @@ export function buildDedicatedLocalEditPrompt({ asset, userNotes = "" } = {}) {
 export function buildDedicatedLocalSharePrompt({ asset, sharedRepoUrl = "", sharedBranch = "", userNotes = "" } = {}) {
   const title = asset?.title || asset?.relativePath || "Local guidance";
   const relativePath = asset?.relativePath || "";
+  const filePath = asset?.filePath || "";
   const kindLabel = asset?.kind === "skill" ? "local skill" : "local instruction";
   const trimmedNotes = String(userNotes || "").trim();
   const currentContent = String(asset?.content || "").trim();
@@ -1203,20 +1204,21 @@ export function buildDedicatedLocalSharePrompt({ asset, sharedRepoUrl = "", shar
     `Share a sanitized copy of the following ${kindLabel} with the team via the connected shared guidance repository (\`${sharedRepoUrl || "(connected shared repo)"}\`${sharedBranch ? ` on branch \`${sharedBranch}\`` : ""}):`,
     "",
     `- **Title:** ${title}`,
-    `- **Source path:** \`~/.copilot/${relativePath}\``,
+    `- **Source path:** \`${filePath || `~/.copilot/${relativePath}`}\``,
     ...(asset?.applyTo ? [`- **applyTo:** \`${asset.applyTo}\``] : []),
     ...(trimmedNotes ? ["", "**User refinement notes:**", trimmedNotes] : []),
     "",
-    "**Current local content:**",
+    "**Current local content (preview — may be truncated for long files):**",
     "```markdown",
     currentContent,
     "```",
     "",
     "Steps:",
-    "1. Check existing team guidance via `evo_shared_guidance` (`action: \"list\"`) to avoid duplicates or conflicts, or to merge into an existing shared item if appropriate.",
-    "2. Choose the right shared artifact format (`path-scoped-instruction`, `always-on-instruction`, `cross-repo-skill`, or `repo-targeted-skill`) and sanitize any personal preferences, local file paths, or sensitive details.",
-    "3. Show a concise preview of the target shared path and content and ask for explicit confirmation before publishing.",
-    "4. After confirmation, publish via `evo_shared_guidance` (`action: \"publish\"` or `\"update\"`, `confirm: true`). Never modify or delete the user's original local file unless they explicitly ask.",
+    `1. Read the complete file at \`${filePath || `~/.copilot/${relativePath}`}\`${asset?.kind === "skill" ? " (and any `references/*.md` files in the skill folder)" : ""} before preparing the sanitized copy so nothing is omitted if the preview above is truncated.`,
+    "2. Check existing team guidance via `evo_shared_guidance` (`action: \"list\"`) to avoid duplicates or conflicts, or to merge into an existing shared item if appropriate.",
+    "3. Choose the right shared artifact format (`path-scoped-instruction`, `always-on-instruction`, `cross-repo-skill`, or `repo-targeted-skill`) and sanitize any personal preferences, local file paths, or sensitive details.",
+    "4. Show a concise preview of the target shared path and content and ask for explicit confirmation before publishing.",
+    "5. After confirmation, publish via `evo_shared_guidance` (`action: \"publish\"` or `\"update\"`, `confirm: true`). Never modify or delete the user's original local file unless they explicitly ask.",
   ].join("\n");
 }
 

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createEvoCanvasServer } from "../com.github.copilot/extensions/copilot-evo/canvas-server.mjs";
+import { buildDedicatedLocalSharePrompt } from "../com.github.copilot/extensions/copilot-evo/graduation.mjs";
 
 function writeObservedSession(sessionStateDir, sessionId, events) {
   const dir = path.join(sessionStateDir, sessionId);
@@ -428,12 +429,41 @@ test("v2 evo canvas server lists personal local instructions/skills, excludes sh
     assert.equal(localShareLaunches.length, 1);
     assert.equal(localShareLaunches[0].asset.relativePath, "skills/my-local-skill/SKILL.md");
 
-    // Delete requires confirm: true, blocks traversal & managed shared skills, and removes valid local files.
+    // Delete requires boolean confirm === true, blocks traversal, symlinks & managed shared skills, and removes valid local files.
     const noConfirm = await post("/api/local/delete", { relativePath: "instructions/npm-registry.instructions.md" });
     assert.equal(noConfirm.status, 400);
 
+    for (const badConfirm of ["false", 1, {}]) {
+      const badConfirmRes = await post("/api/local/delete", {
+        relativePath: "instructions/npm-registry.instructions.md",
+        confirm: badConfirm,
+      });
+      assert.equal(badConfirmRes.status, 400);
+    }
+
     const traversal = await post("/api/local/delete", { relativePath: "../outside.md", confirm: true });
     assert.equal(traversal.status, 400);
+
+    // Symlinked skill directory pointing outside Copilot home must be rejected without touching the external target.
+    const externalSkillDir = path.join(tmpRoot, "external-skill");
+    fs.mkdirSync(externalSkillDir, { recursive: true });
+    fs.writeFileSync(path.join(externalSkillDir, "SKILL.md"), "# External\n", "utf8");
+    const symlinkType = process.platform === "win32" ? "junction" : "dir";
+    fs.symlinkSync(externalSkillDir, path.join(copilotHome, "skills", "linked-skill"), symlinkType);
+    const symlinkDel = await post("/api/local/delete", {
+      relativePath: "skills/linked-skill/SKILL.md",
+      confirm: true,
+    });
+    assert.equal(symlinkDel.status, 400);
+    assert.ok(fs.existsSync(path.join(externalSkillDir, "SKILL.md")));
+
+    // Share prompt must require reading the full file on disk rather than relying on the truncated preview.
+    const sharePrompt = buildDedicatedLocalSharePrompt({
+      asset: localSkill,
+      sharedRepoUrl: "acme/team-guidance",
+    });
+    assert.ok(sharePrompt.includes(localSkill.filePath));
+    assert.ok(sharePrompt.includes("Read the complete file"));
 
     const managedDel = await post("/api/local/delete", {
       relativePath: "skills/synced-team-skill/SKILL.md",

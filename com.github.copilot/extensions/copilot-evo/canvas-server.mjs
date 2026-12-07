@@ -544,7 +544,7 @@ export function createEvoCanvasServer({
           }
         }
       } else if (reqUrl.pathname === "/api/local/delete") {
-        if (!body.confirm) {
+        if (body.confirm !== true) {
           result = { ok: false, error: "Explicit confirmation (confirm: true) is required before deleting a local file." };
         } else {
           const shared = listSharedGuidance({

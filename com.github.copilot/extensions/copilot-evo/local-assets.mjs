@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseFrontmatter, safeResolveInside } from "./common.mjs";
 
 const MAX_CONTENT_PREVIEW = 16_000;
@@ -236,6 +236,46 @@ export function findLocalUserAsset({ copilotHome, relativePath = "", sharedItems
   );
 }
 
+function verifySafeDeleteTarget(copilotHome, segments) {
+  let realHome;
+  try {
+    realHome = fs.realpathSync(copilotHome);
+  } catch {
+    return { ok: false, error: "Copilot home directory is unavailable." };
+  }
+
+  // Reject symlinked roots or targets so deletion can never escape Copilot home.
+  let current = copilotHome;
+  for (const seg of segments) {
+    current = join(current, seg);
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch {
+      return { ok: false, notFound: true, error: "Local asset not found." };
+    }
+    if (stat.isSymbolicLink()) {
+      return {
+        ok: false,
+        error: `Refused to delete through symbolic link "${segments.join("/")}".`,
+      };
+    }
+  }
+
+  let realTarget;
+  try {
+    realTarget = fs.realpathSync(current);
+  } catch {
+    return { ok: false, notFound: true, error: "Local asset not found." };
+  }
+
+  const rel = relative(realHome, realTarget);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+    return { ok: false, error: "Refused to delete path outside Copilot home." };
+  }
+  return { ok: true, targetPath: realTarget };
+}
+
 export function deleteLocalAsset({ copilotHome, relativePath = "", sharedItems = [], managedSkills } = {}) {
   if (!copilotHome) return { ok: false, error: "Copilot home directory is unavailable." };
   const normalized = String(relativePath || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
@@ -248,20 +288,24 @@ export function deleteLocalAsset({ copilotHome, relativePath = "", sharedItems =
 
   if (normalized === "copilot-instructions.md") {
     const abs = safeResolveInside(copilotHome, normalized);
-    if (!abs || !fs.existsSync(abs)) {
-      return { ok: false, error: "Local instruction file not found." };
+    if (!abs) return { ok: false, error: "Local instruction file not found." };
+    const check = verifySafeDeleteTarget(copilotHome, ["copilot-instructions.md"]);
+    if (!check.ok) {
+      return { ok: false, error: check.notFound ? "Local instruction file not found." : check.error };
     }
-    fs.unlinkSync(abs);
+    fs.unlinkSync(check.targetPath);
     return { ok: true, relativePath: normalized, removedType: "file" };
   }
 
   const instMatch = normalized.match(/^instructions\/([^/]+\.md)$/);
   if (instMatch) {
     const abs = safeResolveInside(copilotHome, normalized);
-    if (!abs || !fs.existsSync(abs)) {
-      return { ok: false, error: "Local instruction file not found." };
+    if (!abs) return { ok: false, error: "Local instruction file not found." };
+    const check = verifySafeDeleteTarget(copilotHome, ["instructions", instMatch[1]]);
+    if (!check.ok) {
+      return { ok: false, error: check.notFound ? "Local instruction file not found." : check.error };
     }
-    fs.unlinkSync(abs);
+    fs.unlinkSync(check.targetPath);
     return { ok: true, relativePath: normalized, removedType: "file" };
   }
 
@@ -277,10 +321,18 @@ export function deleteLocalAsset({ copilotHome, relativePath = "", sharedItems =
     }
     const skillDir = safeResolveInside(copilotHome, `skills/${dirName}`);
     const skillFile = safeResolveInside(copilotHome, normalized);
-    if (!skillDir || !skillFile || !fs.existsSync(skillFile)) {
+    if (!skillDir || !skillFile) {
       return { ok: false, error: "Local skill not found." };
     }
-    fs.rmSync(skillDir, { recursive: true, force: true });
+    const fileCheck = verifySafeDeleteTarget(copilotHome, ["skills", dirName, "SKILL.md"]);
+    if (!fileCheck.ok) {
+      return { ok: false, error: fileCheck.notFound ? "Local skill not found." : fileCheck.error };
+    }
+    const dirCheck = verifySafeDeleteTarget(copilotHome, ["skills", dirName]);
+    if (!dirCheck.ok) {
+      return { ok: false, error: dirCheck.notFound ? "Local skill not found." : dirCheck.error };
+    }
+    fs.rmSync(dirCheck.targetPath, { recursive: true, force: true });
     return { ok: true, relativePath: normalized, removedType: "skill-dir" };
   }
 
