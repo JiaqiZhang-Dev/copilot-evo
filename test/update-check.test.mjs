@@ -106,7 +106,40 @@ test("checkForPluginUpdate caches for 24h, falls back to raw plugin.json, and su
     assert.equal(third.updateAvailable, true);
     assert.equal(third.dismissed, false);
 
-    // 5. Offline error degrades silently without throwing
+    // 5. Transient 503/rate-limit error does NOT fall back to main plugin.json and backs off retries
+    let transientCalls = 0;
+    let manifestFallbackCalled = false;
+    const tFail = t0 + 50 * 60 * 60 * 1000;
+    const transientFetch = async (url) => {
+      transientCalls++;
+      if (url.includes("plugin.json")) {
+        manifestFallbackCalled = true;
+        return { ok: true, status: 200, json: async () => ({ version: "9.9.9" }) };
+      }
+      return { ok: false, status: 503, json: async () => ({}) };
+    };
+    const transientRes = await checkForPluginUpdate({
+      evoHome,
+      currentVersion: "0.23.0",
+      fetchImpl: transientFetch,
+      nowMs: tFail,
+    });
+    assert.equal(transientRes.fromCache, true);
+    assert.equal(transientRes.latestVersion, "0.25.0");
+    assert.equal(manifestFallbackCalled, false);
+    assert.equal(transientCalls, 1);
+
+    // Subsequent call within backoff window skips network retries
+    const backedOff = await checkForPluginUpdate({
+      evoHome,
+      currentVersion: "0.23.0",
+      fetchImpl: transientFetch,
+      nowMs: tFail + 5 * 60 * 1000,
+    });
+    assert.equal(backedOff.fromCache, true);
+    assert.equal(transientCalls, 1);
+
+    // 6. Offline error degrades silently without throwing
     const offline = await checkForPluginUpdate({
       evoHome,
       currentVersion: "0.23.0",
@@ -114,6 +147,7 @@ test("checkForPluginUpdate caches for 24h, falls back to raw plugin.json, and su
       fetchImpl: async () => {
         throw new Error("ECONNREFUSED");
       },
+      nowMs: tFail + 60 * 60 * 1000,
     });
     assert.equal(offline.fromCache, true);
     assert.equal(offline.latestVersion, "0.25.0");

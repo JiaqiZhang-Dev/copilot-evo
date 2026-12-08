@@ -7,6 +7,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_JSON_PATH = path.resolve(__dirname, "..", "..", "..", "plugin.json");
 
 export const UPDATE_CHECK_TTL_MS = 24 * 60 * 60 * 1000;
+export const UPDATE_FAILURE_BACKOFF_MS = 30 * 60 * 1000;
 export const DEFAULT_UPDATE_COMMAND = "copilot plugin update copilot-evo";
 export const RELEASES_LATEST_URL = "https://api.github.com/repos/JiaqiZhang-Dev/copilot-evo/releases/latest";
 export const RAW_PLUGIN_JSON_URL = "https://raw.githubusercontent.com/JiaqiZhang-Dev/copilot-evo/main/plugin.json";
@@ -87,6 +88,7 @@ export function dismissPluginUpdate({ evoHome, copilotHome, version, currentVers
   }
   const updated = {
     checkedAt: String(existing?.checkedAt || ""),
+    lastFailedAt: String(existing?.lastFailedAt || ""),
     latestVersion: String(existing?.latestVersion || target),
     releaseUrl: sanitizeReleaseUrl(existing?.releaseUrl),
     dismissedVersion: target,
@@ -131,6 +133,7 @@ export async function checkForPluginUpdate({
   currentVersion,
   force = false,
   ttlMs = UPDATE_CHECK_TTL_MS,
+  failureBackoffMs = UPDATE_FAILURE_BACKOFF_MS,
   timeoutMs = 3000,
   signal = undefined,
   fetchImpl = globalThis.fetch,
@@ -142,8 +145,13 @@ export async function checkForPluginUpdate({
   const cachePath = getCachePath(resolvedEvoHome);
   const existing = readJsonSafe(cachePath, {});
   const lastCheckedMs = existing?.checkedAt ? Date.parse(existing.checkedAt) : 0;
+  const lastFailedMs = existing?.lastFailedAt ? Date.parse(existing.lastFailedAt) : 0;
 
-  if (!force && Number.isFinite(lastCheckedMs) && lastCheckedMs > 0 && nowMs - lastCheckedMs < ttlMs) {
+  if (
+    !force &&
+    ((Number.isFinite(lastCheckedMs) && lastCheckedMs > 0 && nowMs - lastCheckedMs < ttlMs) ||
+      (Number.isFinite(lastFailedMs) && lastFailedMs > 0 && nowMs - lastFailedMs < failureBackoffMs))
+  ) {
     return { ...buildUpdateState(existing, currentVersion), fromCache: true, updatedCache: false };
   }
 
@@ -162,8 +170,8 @@ export async function checkForPluginUpdate({
     }
   }
 
-  // Fall back to main branch plugin.json when no GitHub Release exists yet.
-  if (!latestVersion && !signal?.aborted) {
+  // Only fall back to main branch plugin.json when releases/latest confirms 404 (no release exists).
+  if (!latestVersion && rel.status === 404 && !signal?.aborted) {
     const raw = await fetchJsonWithTimeout(rawPluginJsonUrl, fetchImpl, timeoutMs, signal);
     if (raw.ok && raw.data) {
       latestVersion = normalizeSemver(raw.data.version || "");
@@ -171,14 +179,27 @@ export async function checkForPluginUpdate({
     }
   }
 
-  if (!latestVersion || signal?.aborted) {
+  if (signal?.aborted) {
     return { ...buildUpdateState(existing, currentVersion), fromCache: true, updatedCache: false };
   }
 
   // Re-read cache immediately before writing so concurrent dismissals are preserved.
   const latestOnDisk = readJsonSafe(cachePath, existing);
+  if (!latestVersion) {
+    const failedCache = {
+      checkedAt: String(latestOnDisk?.checkedAt || ""),
+      lastFailedAt: new Date(nowMs).toISOString(),
+      latestVersion: String(latestOnDisk?.latestVersion || ""),
+      releaseUrl: sanitizeReleaseUrl(latestOnDisk?.releaseUrl),
+      dismissedVersion: String(latestOnDisk?.dismissedVersion || ""),
+    };
+    writeJson(cachePath, failedCache);
+    return { ...buildUpdateState(failedCache, currentVersion), fromCache: true, updatedCache: false };
+  }
+
   const nextCache = {
     checkedAt: new Date(nowMs).toISOString(),
+    lastFailedAt: "",
     latestVersion,
     releaseUrl: sanitizeReleaseUrl(releaseUrl),
     dismissedVersion: String(latestOnDisk?.dismissedVersion || ""),
