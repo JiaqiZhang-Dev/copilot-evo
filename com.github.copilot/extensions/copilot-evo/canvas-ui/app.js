@@ -48,10 +48,9 @@
   let activeShareMemory = null;
   let activeShareLocalAsset = null;
   let activeShareProposal = null;
-  let activeShareExtraFiles = [];
-  let activeShareBlocked = false;
-  let activeShareAlreadyExists = false;
+  let activeShareDraft = null;
   let shareDraftRequestSeq = 0;
+  const inFlightShares = new Set();
   let activeUserGradMemory = null;
   let activeRemoveSharedItem = null;
   let activeDeleteLocalAsset = null;
@@ -153,13 +152,36 @@
     }
   }
 
-  function showToast(message, isError = false) {
+  function showToast(message, optionsOrIsError = false) {
+    const opts =
+      typeof optionsOrIsError === "object" && optionsOrIsError !== null
+        ? optionsOrIsError
+        : { variant: optionsOrIsError ? "error" : "default" };
+    const variant = opts.variant || "default";
+    const durationMs = Number(opts.durationMs) || 4200;
     const el = $("toast");
-    el.textContent = message;
-    el.classList.toggle("toast-error", Boolean(isError));
+    el.innerHTML = "";
+    const textSpan = document.createElement("span");
+    textSpan.className = "toast-text";
+    textSpan.textContent = message;
+    el.appendChild(textSpan);
+    if (opts.actionLabel && typeof opts.onAction === "function") {
+      const actionBtn = document.createElement("button");
+      actionBtn.type = "button";
+      actionBtn.className = "toast-action";
+      actionBtn.textContent = opts.actionLabel;
+      actionBtn.addEventListener("click", () => {
+        el.classList.add("hidden");
+        if (toastTimer) clearTimeout(toastTimer);
+        opts.onAction();
+      });
+      el.appendChild(actionBtn);
+    }
+    el.classList.toggle("toast-error", variant === "error");
+    el.classList.toggle("toast-success", variant === "success");
     el.classList.remove("hidden");
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add("hidden"), 4200);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), durationMs);
   }
 
   function setModalError(errorId, message = "") {
@@ -1196,13 +1218,15 @@
       upvoted: "is-ev-upvoted",
       downvoted: "is-ev-downvoted",
       graduated: "is-ev-graduated",
+      shared: "is-ev-synced",
+      removed: "is-ev-downvoted",
       mined: "is-ev-mined",
       synced: "is-ev-synced",
     };
 
     container.innerHTML = `<div class="timeline">${items
       .map((ev) => {
-        const isWarn = ev.kind === "downvoted";
+        const isWarn = ev.kind === "downvoted" || ev.kind === "removed";
         const badgeCls = kindStyles[ev.kind] || "is-ev-mined";
         const badgeLabel = ev.label || ev.kind;
         const shortSid = ev.sessionId ? ev.sessionId.slice(0, 8) : "";
@@ -1212,9 +1236,11 @@
         const placeBadge = ev.meta
           ? `<span class="event-repo-pill" title="Scope / repository">${escapeHtml(ev.meta)}</span>`
           : "";
-        const memoryChip = ev.memoryId
+        const assetChip = ev.memoryId
           ? `<div class="event-asset-chips"><button class="event-asset-chip" type="button" data-ev-jump="${escapeHtml(ev.memoryId)}" title="Open memory">${escapeHtml(ev.title)}</button></div>`
-          : "";
+          : ev.sharedId
+            ? `<div class="event-asset-chips"><button class="event-asset-chip" type="button" data-ev-jump-shared="${escapeHtml(ev.sharedId)}" title="Open shared item">${escapeHtml(ev.title)}</button></div>`
+            : "";
 
         return `
           <div class="event-row${isWarn ? " is-warn" : ""}">
@@ -1227,7 +1253,7 @@
               <span class="exp-time" title="${escapeHtml(ev.timestamp || "")}">${escapeHtml(formatLocalTime(ev.timestamp))}</span>
             </div>
             <div class="event-detail">${escapeHtml(ev.summary || ev.title)}</div>
-            ${memoryChip}
+            ${assetChip}
           </div>
         `;
       })
@@ -1244,7 +1270,32 @@
         $("search-input").value = "";
         state.selectedId = btn.dataset.evJump;
         render();
+        scrollSelectedItemIntoView();
       });
+    });
+
+    container.querySelectorAll("[data-ev-jump-shared]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.tab = "shared";
+        state.sharedScope = "all";
+        state.sharedRepo = "all";
+        state.sharedSignal = "all";
+        state.search = "";
+        $("search-input").value = "";
+        state.selectedId = btn.dataset.evJumpShared;
+        render();
+        scrollSelectedItemIntoView();
+      });
+    });
+  }
+
+  function scrollSelectedItemIntoView() {
+    requestAnimationFrame(() => {
+      const selectedEl = $("item-list")?.querySelector(".mem-row.selected");
+      if (selectedEl) {
+        selectedEl.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
     });
   }
 
@@ -1331,7 +1382,8 @@
         const scopeBadge = isRepoScoped
           ? `<span class="row-kind is-repo" title="Repository-scoped guidance · ${escapeHtml(item.targetRepo)}">Repo</span>`
           : `<span class="row-kind is-user" title="Cross-repo guidance — applies across all repositories">Cross-repo</span>`;
-        const originLabel = item.targetRepo || (item.applyTo && item.applyTo !== "**" ? item.applyTo : "Cross-repo");
+        const isWildcardApplyTo = !item.applyTo || item.applyTo === "**" || item.applyTo === "**/*";
+        const originLabel = item.targetRepo || (!isWildcardApplyTo ? item.applyTo : "Cross-repo");
         const conflictPill = item.conflict
           ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
           : "";
@@ -1531,7 +1583,8 @@
     const score = computeSharedScore(item);
     const up = Number(item.upvotes) || 0;
     const down = Number(item.downvotes) || 0;
-    const originLabel = item.targetRepo || (item.applyTo && item.applyTo !== "**" ? `applyTo: ${item.applyTo}` : "Cross-repo");
+    const isWildcardApplyTo = !item.applyTo || item.applyTo === "**" || item.applyTo === "**/*";
+    const originLabel = item.targetRepo || (!isWildcardApplyTo ? `applyTo: ${item.applyTo}` : "Cross-repo");
     const lastUsedRel = item.lastUsedAt ? formatRelativeTime(item.lastUsedAt) : "";
     const metaParts = [
       up ? `<span>${up} voted</span>` : "",
@@ -2124,30 +2177,11 @@
   }
 
   // ---- Share Modal ----
-  function syncShareFieldVisibility() {
-    const type = $("share-artifact-type").value;
-    $("share-applyto-field").classList.toggle("hidden", type !== "path-scoped-instruction");
-    $("share-targetrepo-field").classList.toggle("hidden", type !== "repo-targeted-skill");
-  }
-
-  async function refreshShareDraft() {
-    if (!activeShareMemory && !activeShareLocalAsset) return;
+  async function loadShareDraft(payload) {
     const reqSeq = ++shareDraftRequestSeq;
-    syncShareFieldVisibility();
     setModalError("share-modal-error", "");
     $("btn-share-publish").disabled = true;
     try {
-      const payload = {
-        artifactType: $("share-artifact-type").value,
-        slug: $("share-slug").value.trim(),
-        applyTo: $("share-applyto").value.trim(),
-        targetRepo: $("share-targetrepo").value.trim(),
-      };
-      if (activeShareLocalAsset) {
-        payload.localRelativePath = activeShareLocalAsset.relativePath;
-      } else if (activeShareMemory) {
-        payload.memoryId = activeShareMemory.id;
-      }
       const res = await apiPost("/api/shared/draft", payload);
       if (reqSeq !== shareDraftRequestSeq) return;
       const draft = res.draft;
@@ -2157,21 +2191,53 @@
           .replace(/\.instructions\.md$/, "")
           .replace(/^skills\//, "")
           .replace(/\/SKILL\.md$/, "") || "";
-      if (!$("share-slug").value.trim()) $("share-slug").value = derivedSlug;
-      if (draft.applyTo && !$("share-applyto").value.trim()) $("share-applyto").value = draft.applyTo;
-      $("share-target-path").textContent = draft.relativePath || "";
-      $("share-content").value = draft.content || "";
-      $("share-commit-msg").value = `copilot-evo: share ${derivedSlug || "guidance"}`;
-      activeShareExtraFiles = draft.extraFiles || [];
-      activeShareBlocked = Boolean(draft.hasLeaks);
-      activeShareAlreadyExists = Boolean(draft.alreadyExists);
+      const extraFiles = draft.extraFiles || [];
+      const shareTitle = draft.title || derivedSlug || "Shared guidance";
+      activeShareDraft = {
+        title: shareTitle,
+        relativePath: draft.relativePath || "",
+        content: draft.content || "",
+        extraFiles,
+        commitMessage: `copilot-evo: share ${derivedSlug || "guidance"}`,
+        blocked: Boolean(draft.hasLeaks),
+      };
 
+      const typeLabels = {
+        "path-scoped-instruction": "Instruction",
+        "always-on-instruction": "Always-on",
+        "cross-repo-skill": "Skill",
+        "repo-targeted-skill": "Repo skill",
+      };
+      $("share-summary-title").textContent = shareTitle;
+      $("share-summary-badge").textContent = typeLabels[draft.artifactType] || "Guidance";
+      $("share-summary-preview").innerHTML = renderSharedBodyHtml({
+        content: draft.content || "",
+        description: draft.title || "",
+      });
+      const extraEl = $("share-summary-extra");
+      if (extraFiles.length > 0) {
+        extraEl.textContent = `+ ${extraFiles.length} reference file${extraFiles.length === 1 ? "" : "s"} included`;
+        extraEl.classList.remove("hidden");
+      } else {
+        extraEl.textContent = "";
+        extraEl.classList.add("hidden");
+      }
+
+      const connected = Boolean(snapshot?.shared?.connected);
       const box = $("share-safety-box");
-      if (draft.hasLeaks) {
+      if (!connected) {
+        box.className = "safety-box safety-warn";
+        box.textContent = "Connect a private shared repository first before sharing.";
+      } else if (draft.hasLeaks) {
         box.className = "safety-box safety-danger";
-        box.innerHTML = `<strong>Publish blocked — potential leak detected:</strong> ${escapeHtml(
-          (draft.leaks || []).map((l) => `${l.kind} (${l.sample})`).join(", ")
-        )}. Edit the text below to remove sensitive data.`;
+        box.innerHTML = `<strong>Potential secret detected:</strong> ${escapeHtml(
+          (draft.leaks || [])
+            .map((l) => {
+              const detail = l.envKey || (l.type === "env_value_leak" ? "environment secret" : l.value);
+              return detail ? `${l.type} (${detail})` : String(l.type || "secret");
+            })
+            .join(", ")
+        )}. Use Refine in Copilot to edit before sharing.`;
       } else if (draft.sanitized || (draft.warnings || []).length > 0) {
         box.className = "safety-box safety-warn";
         const notes = [];
@@ -2179,42 +2245,16 @@
         if ((draft.warnings || []).length > 0) notes.push(...draft.warnings);
         box.textContent = notes.join(" ");
       } else {
-        box.className = "safety-box safety-ok";
-        box.textContent = "No sensitive tokens or leaks detected in this copy.";
+        box.className = "safety-box hidden";
+        box.textContent = "";
       }
 
-      const extras = $("share-extra-files");
-      if (activeShareExtraFiles.length > 0) {
-        extras.classList.remove("hidden");
-        extras.innerHTML = activeShareExtraFiles
-          .map(
-            (f) => `
-              <div>
-                <div class="mono-path">+ ${escapeHtml(f.relativePath)}</div>
-                <pre class="code-block">${escapeHtml(f.content)}</pre>
-              </div>
-            `
-          )
-          .join("");
-      } else {
-        extras.classList.add("hidden");
-        extras.innerHTML = "";
-      }
-
-      const connected = Boolean(snapshot?.shared?.connected);
       const publishBtn = $("btn-share-publish");
-      publishBtn.textContent = activeShareAlreadyExists
-        ? "Confirm & Update Shared Item"
-        : "Confirm & Publish to Shared Repo";
-      publishBtn.disabled = !connected || activeShareBlocked;
-      if (!connected) {
-        box.className = "safety-box safety-warn";
-        box.textContent = "Connect a private shared repository first before publishing.";
-      }
+      publishBtn.textContent = "Share";
+      publishBtn.disabled = !connected || activeShareDraft.blocked;
     } catch (err) {
       if (reqSeq !== shareDraftRequestSeq) return;
-      activeShareExtraFiles = [];
-      activeShareBlocked = true;
+      activeShareDraft = null;
       $("btn-share-publish").disabled = true;
       setModalError("share-modal-error", err.message);
       showToast(err.message, true);
@@ -2227,27 +2267,20 @@
     activeShareLocalAsset = isLocal ? target.asset : null;
     activeShareMemory = isLocal ? null : target?.memory || target || null;
     activeShareProposal = isLocal ? null : target?.proposal || null;
-    activeShareExtraFiles = [];
-    activeShareBlocked = false;
-    activeShareAlreadyExists = false;
+    activeShareDraft = null;
 
     // Clear previous draft UI before loading the new draft to avoid publishing stale content.
-    $("share-target-path").textContent = "";
-    $("share-content").value = "";
-    $("share-commit-msg").value = "";
-    $("share-extra-files").classList.add("hidden");
-    $("share-extra-files").innerHTML = "";
+    $("share-summary-title").textContent = isLocal
+      ? activeShareLocalAsset?.title || activeShareLocalAsset?.relativePath || "Local guidance"
+      : activeShareMemory?.subject || "Memory";
+    $("share-summary-badge").textContent = "";
+    $("share-summary-preview").textContent = "Preparing…";
+    $("share-summary-extra").textContent = "";
+    $("share-summary-extra").classList.add("hidden");
     $("share-safety-box").className = "safety-box hidden";
     $("share-safety-box").textContent = "";
     $("btn-share-publish").disabled = true;
-    $("btn-share-publish").textContent = "Confirm & Publish to Shared Repo";
-
-    const helpEl = $("share-modal-help");
-    if (helpEl) {
-      helpEl.textContent = isLocal
-        ? "Creates a sanitized copy in your connected shared guidance repository. Your original local file in ~/.copilot/ is never modified or deleted."
-        : "Creates a sanitized copy in your connected shared guidance repository. Your original Copilot memory is never modified or deleted.";
-    }
+    $("btn-share-publish").textContent = "Share";
 
     let defaultType = "path-scoped-instruction";
     if (isLocal) {
@@ -2262,12 +2295,18 @@
       defaultType = "repo-targeted-skill";
     }
 
-    $("share-artifact-type").value = defaultType;
-    $("share-slug").value = "";
-    $("share-applyto").value = isLocal ? activeShareLocalAsset?.applyTo || "" : "";
-    $("share-targetrepo").value = isLocal
-      ? snapshot?.currentRepo || ""
-      : activeShareMemory?.repository || snapshot?.currentRepo || "";
+    const payload = {
+      artifactType: defaultType,
+      applyTo: isLocal ? activeShareLocalAsset?.applyTo || "" : "",
+      targetRepo: isLocal
+        ? snapshot?.currentRepo || ""
+        : activeShareMemory?.repository || snapshot?.currentRepo || "",
+    };
+    if (activeShareLocalAsset) {
+      payload.localRelativePath = activeShareLocalAsset.relativePath;
+    } else if (activeShareMemory) {
+      payload.memoryId = activeShareMemory.id;
+    }
 
     const refineBtn = $("btn-share-refine-copilot");
     if (refineBtn) {
@@ -2275,41 +2314,74 @@
     }
 
     openModal("modal-share");
-    await refreshShareDraft();
+    await loadShareDraft(payload);
   }
 
-  async function handleSharePublish() {
-    setModalError("share-modal-error", "");
-    const relativePath = $("share-target-path").textContent.trim();
-    const content = $("share-content").value;
-    const commitMessage = $("share-commit-msg").value.trim();
-    const btn = $("btn-share-publish");
-    const defaultLabel = activeShareAlreadyExists
-      ? "Confirm & Update Shared Item"
-      : "Confirm & Publish to Shared Repo";
-    btn.disabled = true;
-    btn.textContent = "Publishing…";
+  function focusSharedItem(relativePath) {
+    state.tab = "shared";
+    state.sharedScope = "all";
+    state.sharedRepo = "all";
+    state.sharedSignal = "all";
+    state.search = "";
+    const searchEl = $("search-input");
+    if (searchEl) searchEl.value = "";
+    const published = (snapshot?.shared?.items || []).find((i) => i.relativePath === relativePath);
+    if (published) {
+      state.selectedId = published.id || published.relativePath;
+    }
+    render();
+    scrollSelectedItemIntoView();
+  }
+
+  async function publishShareInBackground(job) {
+    if (inFlightShares.has(job.relativePath)) {
+      showToast(`Already sharing "${job.title}"…`);
+      return;
+    }
+    inFlightShares.add(job.relativePath);
+    showToast(`Sharing "${job.title}" with your team…`, { durationMs: 12000 });
     try {
       await apiPost("/api/shared/publish", {
-        relativePath,
-        content,
-        extraFiles: activeShareExtraFiles,
-        commitMessage,
-        memoryId: activeShareMemory?.id || "",
+        relativePath: job.relativePath,
+        content: job.content,
+        extraFiles: job.extraFiles,
+        commitMessage: job.commitMessage,
+        memoryId: job.memoryId,
         confirm: true,
       });
-      closeModal("modal-share");
-      state.tab = "shared";
-      state.selectedId = relativePath;
       await loadSnapshot();
-      showToast(`Published ${relativePath} to shared repo.`);
+      showToast(`Thanks for sharing "${job.title}"! Your team will benefit from this.`, {
+        variant: "success",
+        durationMs: 6500,
+        actionLabel: "View",
+        onAction: () => focusSharedItem(job.relativePath),
+      });
     } catch (err) {
-      setModalError("share-modal-error", err.message);
-      showToast(err.message, true);
+      showToast(`Couldn't share "${job.title}": ${err.message}`, {
+        variant: "error",
+        durationMs: 8000,
+        actionLabel: "Retry",
+        onAction: () => {
+          publishShareInBackground(job);
+        },
+      });
     } finally {
-      btn.disabled = false;
-      btn.textContent = defaultLabel;
+      inFlightShares.delete(job.relativePath);
     }
+  }
+
+  function handleSharePublish() {
+    if (!activeShareDraft || activeShareDraft.blocked) return;
+    const job = {
+      title: activeShareDraft.title,
+      relativePath: activeShareDraft.relativePath,
+      content: activeShareDraft.content,
+      extraFiles: activeShareDraft.extraFiles,
+      commitMessage: activeShareDraft.commitMessage,
+      memoryId: activeShareMemory?.id || "",
+    };
+    closeModal("modal-share");
+    publishShareInBackground(job);
   }
 
   // ---- Local User Graduation Modal (Path 4a) ----
@@ -2932,15 +3004,6 @@
     $("btn-repo-connect").addEventListener("click", handleConnectRepo);
     $("btn-repo-disconnect").addEventListener("click", handleDisconnectRepo);
 
-    $("share-artifact-type").addEventListener("change", refreshShareDraft);
-    $("share-slug").addEventListener("change", refreshShareDraft);
-    $("share-content").addEventListener("input", () => {
-      if (activeShareBlocked && snapshot?.shared?.connected) {
-        activeShareBlocked = false;
-        $("btn-share-publish").disabled = false;
-      }
-    });
-    $("btn-share-refresh").addEventListener("click", refreshShareDraft);
     $("btn-share-publish").addEventListener("click", handleSharePublish);
     $("btn-share-refine-copilot")?.addEventListener("click", () => {
       closeModal("modal-share");

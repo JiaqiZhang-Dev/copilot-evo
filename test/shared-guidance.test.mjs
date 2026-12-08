@@ -6,6 +6,11 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 
 import {
+  collectRecentEvents,
+  readActivityEvents,
+  recordActivityEvent,
+} from "../com.github.copilot/extensions/copilot-evo/local-assets.mjs";
+import {
   buildShareDraft,
   connectSharedRepo,
   disconnectSharedRepo,
@@ -114,7 +119,7 @@ test("shared guidance syncs across two users, protects user-authored files, and 
     assert.ok(blockedLeak.leaks.some((l) => l.type === "internal_ip"));
 
     // Clean the internal IP, verify confirm gate works
-    const cleanedContent1 = draft1.content.replace("10.20.30.40", "<internal-host>");
+    const cleanedContent1 = draft1.content.replaceAll("10.20.30.40", "<internal-host>");
     const unconfirmed = await publishSharedGuidance({
       evoHome: userAEvo,
       copilotHome: userACopilot,
@@ -173,7 +178,7 @@ test("shared guidance syncs across two users, protects user-authored files, and 
     });
     assert.equal(pub3.ok, true, pub3.error);
 
-    // 4. Repo-targeted skill (SKILL.md + references/*.md) + second note grouped into same skill
+    // 4. Repo-targeted skills (standalone SKILL.md per shared topic scoped to targetRepo)
     const repoMem1 = {
       id: "mem-repo-1",
       scope: "repository",
@@ -189,9 +194,9 @@ test("shared guidance syncs across two users, protects user-authored files, and 
       memory: repoMem1,
     });
     assert.equal(draft4a.artifactType, "repo-targeted-skill");
-    assert.equal(draft4a.relativePath, "skills/typespec-azure-team-notes/SKILL.md");
-    assert.equal(draft4a.extraFiles.length, 1);
-    assert.equal(draft4a.extraFiles[0].relativePath, "skills/typespec-azure-team-notes/references/tcgc-minimal-diff.md");
+    assert.equal(draft4a.relativePath, "skills/tcgc-minimal-diff/SKILL.md");
+    assert.equal(draft4a.extraFiles.length, 0);
+    assert.ok(draft4a.content.includes("repository: \"Azure/typespec-azure\""));
 
     const pub4a = await publishSharedGuidance({
       evoHome: userAEvo,
@@ -215,10 +220,9 @@ test("shared guidance syncs across two users, protects user-authored files, and 
       copilotHome: userACopilot,
       memory: repoMem2,
     });
-    assert.equal(draft4b.relativePath, "skills/typespec-azure-team-notes/SKILL.md");
-    assert.equal(draft4b.extraFiles[0].relativePath, "skills/typespec-azure-team-notes/references/dist-build-before-vitest.md");
-    assert.ok(draft4b.content.includes("references/tcgc-minimal-diff.md"));
-    assert.ok(draft4b.content.includes("references/dist-build-before-vitest.md"));
+    assert.equal(draft4b.relativePath, "skills/dist-build-before-vitest/SKILL.md");
+    assert.equal(draft4b.extraFiles.length, 0);
+    assert.ok(draft4b.content.includes("repository: \"Azure/typespec-azure\""));
 
     const pub4b = await publishSharedGuidance({
       evoHome: userAEvo,
@@ -236,10 +240,8 @@ test("shared guidance syncs across two users, protects user-authored files, and 
     assert.equal(fs.existsSync(path.join(instrDirA, "markdown-formatting.instructions.md")), true);
     assert.equal(fs.existsSync(path.join(instrDirA, "concise-comments.instructions.md")), true);
     assert.equal(fs.existsSync(path.join(skillsRootA, "npm-401-fallback", "SKILL.md")), true);
-    assert.equal(
-      fs.existsSync(path.join(skillsRootA, "typespec-azure-team-notes", "references", "dist-build-before-vitest.md")),
-      true
-    );
+    assert.equal(fs.existsSync(path.join(skillsRootA, "tcgc-minimal-diff", "SKILL.md")), true);
+    assert.equal(fs.existsSync(path.join(skillsRootA, "dist-build-before-vitest", "SKILL.md")), true);
     assert.equal(fs.readFileSync(userARootInstr, "utf8"), "# My root instructions\n");
     assert.equal(fs.readFileSync(userAPersonalInstr, "utf8"), "---\napplyTo: \"**\"\n---\nKeep me untouched.\n");
     assert.equal(fs.readFileSync(userAPersonalSkill, "utf8").includes("Personal skill."), true);
@@ -247,14 +249,13 @@ test("shared guidance syncs across two users, protects user-authored files, and 
     // Verify listing classifies all 4 artifact types accurately
     const listA = listSharedGuidance({ evoHome: userAEvo, copilotHome: userACopilot });
     assert.equal(listA.connected, true);
-    assert.equal(listA.items.length, 4);
+    assert.equal(listA.items.length, 5);
     const byType = new Map(listA.items.map((i) => [i.artifactType, i]));
     assert.ok(byType.has("path-scoped-instruction"));
     assert.ok(byType.has("always-on-instruction"));
     assert.ok(byType.has("cross-repo-skill"));
     assert.ok(byType.has("repo-targeted-skill"));
     assert.equal(byType.get("repo-targeted-skill").targetRepo, "Azure/typespec-azure");
-    assert.equal(byType.get("repo-targeted-skill").references.length, 2);
 
     // User B has a colliding user-authored skill named `npm-401-fallback` — must NEVER be overwritten!
     const userBCopilot = path.join(root, "user-b", ".copilot");
@@ -284,7 +285,7 @@ test("shared guidance syncs across two users, protects user-authored files, and 
       true
     );
     assert.equal(
-      fs.existsSync(path.join(getManagedSkillsRoot(userBCopilot), "typespec-azure-team-notes", "SKILL.md")),
+      fs.existsSync(path.join(getManagedSkillsRoot(userBCopilot), "tcgc-minimal-diff", "SKILL.md")),
       true
     );
 
@@ -310,12 +311,12 @@ test("shared guidance syncs across two users, protects user-authored files, and 
     const remA = await removeSharedGuidanceItem({
       evoHome: userAEvo,
       copilotHome: userACopilot,
-      relativePath: "skills/typespec-azure-team-notes/SKILL.md",
+      relativePath: "skills/tcgc-minimal-diff/SKILL.md",
       confirm: true,
     });
     assert.equal(remA.ok, true, remA.error);
     assert.equal(
-      fs.existsSync(path.join(skillsRootA, "typespec-azure-team-notes")),
+      fs.existsSync(path.join(skillsRootA, "tcgc-minimal-diff")),
       false,
       "deleted skill removed from User A managed skills"
     );
@@ -334,7 +335,7 @@ test("shared guidance syncs across two users, protects user-authored files, and 
         .includes("Updated guidance.")
     );
     assert.equal(
-      fs.existsSync(path.join(getManagedSkillsRoot(userBCopilot), "typespec-azure-team-notes")),
+      fs.existsSync(path.join(getManagedSkillsRoot(userBCopilot), "tcgc-minimal-diff")),
       false
     );
     // Colliding skill is STILL preserved!
@@ -538,5 +539,112 @@ test("publishSharedGuidance rolls back local clone cleanly when remote push fail
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("buildShareDraft normalizes string citations and omits personal User input quotes", () => {
+  const userInputDraft = buildShareDraft({
+    memory: {
+      id: "mem-str-cit-1",
+      scope: "user",
+      subject: "code review",
+      fact: "Prefix drafted PR review comments with a severity level.",
+      citations: 'User input: "include a comment level, like nit, warning"',
+    },
+  });
+  assert.equal(userInputDraft.content.includes("## References"), false);
+  assert.equal(userInputDraft.content.includes("- U\n"), false);
+
+  const fileCitDraft = buildShareDraft({
+    memory: {
+      id: "mem-str-cit-2",
+      scope: "repository",
+      repository: "owner/repo",
+      subject: "build step",
+      fact: "Run npm run build before running tests.",
+      citations: "scripts/build.mjs:12",
+    },
+  });
+  assert.ok(fileCitDraft.content.includes("- scripts/build.mjs:12"));
+  assert.equal(fileCitDraft.content.includes("- s\n"), false);
+});
+
+test("collectRecentEvents uses real vote timestamps, sync update counts, shared items, and removed activity", () => {
+  const tmpEvo = fs.mkdtempSync(path.join(os.tmpdir(), "evo-events-test-"));
+  try {
+    recordActivityEvent({
+      evoHome: tmpEvo,
+      event: {
+        kind: "removed",
+        label: "Removed",
+        title: "Old shared rule",
+        summary: "instructions/old-rule.instructions.md",
+        meta: "owner/evo-data",
+        timestamp: "2026-12-08T12:30:00.000Z",
+      },
+    });
+
+    const events = collectRecentEvents({
+      observedMemories: {
+        memories: [
+          {
+            id: "mem-1",
+            scope: "user",
+            subject: "documentation",
+            fact: "Write docs as current state.",
+            firstSeenAt: "2026-11-24T02:00:00.000Z",
+            lastSeenAt: "2026-12-08T12:27:59.000Z",
+            lastVotedAt: "2026-11-25T10:00:00.000Z",
+            observedUpvotes: 2,
+            sessionIds: ["sess-save", "sess-recall-today"],
+            recentActivity: [
+              { type: "recalled", ts: "2026-12-08T12:27:59.000Z", sessionId: "sess-recall-today" },
+              { type: "voted", ts: "2026-11-25T10:00:00.000Z", sessionId: "sess-vote" },
+            ],
+          },
+        ],
+      },
+      shared: {
+        connected: true,
+        config: {
+          repo: "owner/evo-data",
+          lastSyncAt: "2026-12-08T12:20:00.000Z",
+          lastSyncStats: {
+            instructionsAdded: 1,
+            instructionsUpdated: 2,
+            instructionsRemoved: 0,
+            skillsAdded: 0,
+            skillsUpdated: 0,
+            skillsRemoved: 1,
+          },
+        },
+        items: [
+          {
+            id: "exp-1",
+            relativePath: "instructions/doc-style.instructions.md",
+            title: "Doc style",
+            description: "Write docs as current state.",
+            updatedAt: "2026-12-08T12:25:00.000Z",
+          },
+        ],
+      },
+      activityEvents: readActivityEvents({ evoHome: tmpEvo }),
+    });
+
+    const voteEv = events.find((e) => e.kind === "upvoted");
+    assert.equal(voteEv?.timestamp, "2026-11-25T10:00:00.000Z");
+    assert.equal(voteEv?.sessionId, "sess-vote");
+
+    const syncEv = events.find((e) => e.kind === "synced");
+    assert.equal(syncEv?.summary, "+1 added, 2 updated, -1 removed · 1 total");
+
+    const sharedEv = events.find((e) => e.kind === "shared");
+    assert.equal(sharedEv?.sharedId, "exp-1");
+
+    const removedEv = events.find((e) => e.kind === "removed");
+    assert.equal(removedEv?.title, "Old shared rule");
+    assert.equal(removedEv?.meta, "owner/evo-data");
+  } finally {
+    fs.rmSync(tmpEvo, { recursive: true, force: true });
   }
 });

@@ -13,6 +13,7 @@ import {
   writeJson,
 } from "./common.mjs";
 import { fullLeakCheck, normalizeEvidenceLink, redactString } from "./sanitize.mjs";
+import { recordActivityEvent } from "./local-assets.mjs";
 
 export const ARTIFACT_TYPES = [
   "path-scoped-instruction",
@@ -24,6 +25,29 @@ export const ARTIFACT_TYPES = [
 const MANAGED_INSTRUCTIONS_SUBDIR = "evo-shared";
 const SKILL_DIR_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const REPO_SLUG_IN_TEXT_RE = /\b([A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*)\b/g;
+
+// Serialize git/reconcile mutations per local clone so concurrent async shares, removes, and syncs never race.
+const repoLocks = new Map();
+
+async function withRepoLock(repoPath, fn) {
+  const key = path.resolve(String(repoPath || "")).toLowerCase();
+  const prev = repoLocks.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.then(() => current, () => current);
+  repoLocks.set(key, tail);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (repoLocks.get(key) === tail) {
+      repoLocks.delete(key);
+    }
+  }
+}
 
 function configPath(evoHome) {
   return path.join(evoHome, "shared-config.json");
@@ -993,44 +1017,47 @@ export async function syncSharedGuidance({
     }
   }
 
-  try {
-    if ((await hasGitHead(config.repoPath)) && (await hasOriginRemote(config.repoPath))) {
-      await runGit(config.repoPath, ["pull", "--ff-only"]);
+  return withRepoLock(config.repoPath, async () => {
+    try {
+      if ((await hasGitHead(config.repoPath)) && (await hasOriginRemote(config.repoPath))) {
+        await runGit(config.repoPath, ["pull", "--ff-only"]);
+      }
+      const { stats, conflicts } = reconcileManagedLocalPaths({
+        evoHome: resolvedEvoHome,
+        copilotHome: resolvedCopilotHome,
+        repoPath: config.repoPath,
+        repo: config.repo,
+      });
+      const commit = await getGitHeadSha(config.repoPath);
+      const now = new Date().toISOString();
+      saveSharedConfig(resolvedEvoHome, {
+        lastSyncAt: now,
+        lastSyncCommit: commit,
+        lastSyncError: "",
+        lastSyncStats: stats,
+      });
+      const listing = listSharedGuidance({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome });
+      return {
+        ok: true,
+        connected: true,
+        repo: config.repo,
+        commit,
+        syncedAt: now,
+        synced: stats,
+        conflicts,
+        itemsCount: listing.items.length,
+      };
+    } catch (err) {
+      const message = err?.message || "Failed to sync shared guidance repository.";
+      saveSharedConfig(resolvedEvoHome, { lastSyncError: message });
+      return {
+        ok: false,
+        connected: true,
+        repo: config.repo,
+        error: message,
+      };
     }
-    const { stats, conflicts } = reconcileManagedLocalPaths({
-      evoHome: resolvedEvoHome,
-      copilotHome: resolvedCopilotHome,
-      repoPath: config.repoPath,
-      repo: config.repo,
-    });
-    const commit = await getGitHeadSha(config.repoPath);
-    const now = new Date().toISOString();
-    saveSharedConfig(resolvedEvoHome, {
-      lastSyncAt: now,
-      lastSyncCommit: commit,
-      lastSyncError: "",
-    });
-    const listing = listSharedGuidance({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome });
-    return {
-      ok: true,
-      connected: true,
-      repo: config.repo,
-      commit,
-      syncedAt: now,
-      synced: stats,
-      conflicts,
-      itemsCount: listing.items.length,
-    };
-  } catch (err) {
-    const message = err?.message || "Failed to sync shared guidance repository.";
-    saveSharedConfig(resolvedEvoHome, { lastSyncError: message });
-    return {
-      ok: false,
-      connected: true,
-      repo: config.repo,
-      error: message,
-    };
-  }
+  });
 }
 
 function inferApplyToFromCitations(citations) {
@@ -1059,11 +1086,19 @@ export function recommendShareArtifactType(memory) {
   return "cross-repo-skill";
 }
 
+function normalizeCitationList(citations) {
+  if (Array.isArray(citations)) return citations;
+  if (typeof citations === "string" && citations.trim()) return [citations.trim()];
+  return [];
+}
+
 function sanitizeCitationsForShare(citations) {
   const clean = [];
-  for (const raw of citations || []) {
+  for (const raw of normalizeCitationList(citations)) {
     const str = String(raw || "").trim();
     if (!str) continue;
+    // Skip personal chat quotations when generating team-shared references.
+    if (/^user\s+input\s*:/i.test(str)) continue;
     if (/^https?:\/\//i.test(str)) {
       const normalized = normalizeEvidenceLink(str);
       if (normalized) clean.push(`[${normalized.label}](${normalized.url})`);
@@ -1122,7 +1157,7 @@ export function buildShareDraft({
   const rawTitle = String(title || localAsset?.title || memory?.subject || "Shared guidance").trim();
   const rawFact = String(fact || memory?.fact || "").trim();
   const rawReason = String(reason || memory?.reason || "").trim();
-  const rawCitations = Array.isArray(citations) ? citations : memory?.citations || [];
+  const rawCitations = normalizeCitationList(citations !== null && citations !== undefined ? citations : memory?.citations);
   const rawContentInput = String(content || "");
   const localRawContent = !rawContentInput && localAsset ? String(localAsset.rawContent || localAsset.content || "") : "";
   const localBodyRedacted = localRawContent ? redactString(parseFrontmatter(localRawContent).body).trim() : "";
@@ -1170,14 +1205,16 @@ export function buildShareDraft({
       .filter(Boolean);
   };
 
+  const nowIso = new Date().toISOString();
+
   if (resolvedArtifactType === "path-scoped-instruction" || resolvedArtifactType === "always-on-instruction") {
     const fileSlug = slugify(effectiveSlugInput || cleanTitle, 48);
     relativePath = `instructions/${fileSlug}.instructions.md`;
     effectiveApplyTo =
       resolvedArtifactType === "always-on-instruction"
         ? "**"
-        : String(applyTo || localAsset?.applyTo || "").trim() || inferApplyToFromCitations(rawCitations) || "**/*";
-    effectiveDescription = effectiveDescription || cleanTitle;
+        : String(applyTo || localAsset?.applyTo || "").trim() || inferApplyToFromCitations(rawCitations) || "**";
+    effectiveDescription = effectiveDescription || cleanFact || cleanTitle;
 
     if (rawContentInput) {
       draftContent = redactString(rawContentInput);
@@ -1186,6 +1223,7 @@ export function buildShareDraft({
         "---",
         `description: ${yamlQuote(effectiveDescription)}`,
         `applyTo: ${yamlQuote(effectiveApplyTo)}`,
+        `updatedAt: ${nowIso}`,
         "---",
         "",
         localBodyRedacted,
@@ -1196,6 +1234,7 @@ export function buildShareDraft({
         "---",
         `description: ${yamlQuote(effectiveDescription)}`,
         `applyTo: ${yamlQuote(effectiveApplyTo)}`,
+        `updatedAt: ${nowIso}`,
         "---",
         "",
         `# ${cleanTitle}`,
@@ -1225,6 +1264,7 @@ export function buildShareDraft({
         "---",
         `name: ${skillSlug}`,
         `description: ${yamlQuote(effectiveDescription)}`,
+        `updatedAt: ${nowIso}`,
         "---",
         "",
         localBodyRedacted,
@@ -1235,6 +1275,7 @@ export function buildShareDraft({
         "---",
         `name: ${skillSlug}`,
         `description: ${yamlQuote(effectiveDescription)}`,
+        `updatedAt: ${nowIso}`,
         "---",
         "",
         `# ${cleanTitle}`,
@@ -1253,24 +1294,14 @@ export function buildShareDraft({
 
     extraFiles = collectLocalSkillReferences(skillSlug);
   } else {
-    // repo-targeted-skill: SKILL.md + references/<topic>.md
-    const existingRepoSkill =
-      !localAsset && !slug && cleanRepo
-        ? existingShared.items.find(
-            (item) => item.artifactType === "repo-targeted-skill" && item.targetRepo.toLowerCase() === cleanRepo.toLowerCase()
-          )
-        : null;
-
-    const repoNamePart = cleanRepo ? cleanRepo.split("/")[1] : cleanTitle;
-    const skillSlug = existingRepoSkill?.skillDir || slugify(effectiveSlugInput || `${repoNamePart}-team-notes`, 48);
-    const topicSlug = slugify(cleanTitle, 40);
+    // repo-targeted-skill: standalone skills/<topic-slug>/SKILL.md scoped to targetRepo
+    const skillSlug = slugify(effectiveSlugInput || cleanTitle, 48);
     relativePath = `skills/${skillSlug}/SKILL.md`;
-    const refRelPath = `skills/${skillSlug}/references/${topicSlug}.md`;
     const repoLabel = cleanRepo || "<owner/repo>";
 
     effectiveDescription =
       effectiveDescription ||
-      `Private internal team guidance and troubleshooting notes for ${repoLabel}. Load when working in ${repoLabel}.`;
+      `Use when working on ${cleanTitle.toLowerCase()} in ${repoLabel}.`;
 
     if (rawContentInput) {
       draftContent = redactString(rawContentInput);
@@ -1280,6 +1311,7 @@ export function buildShareDraft({
         `name: ${skillSlug}`,
         `description: ${yamlQuote(effectiveDescription)}`,
         ...(cleanRepo ? [`repository: ${yamlQuote(cleanRepo)}`] : []),
+        `updatedAt: ${nowIso}`,
         "---",
         "",
         localBodyRedacted,
@@ -1287,45 +1319,34 @@ export function buildShareDraft({
       ].join("\n");
       extraFiles = collectLocalSkillReferences(skillSlug);
     } else {
-      const refLines = [`# ${cleanTitle}`, "", cleanFact || "Document the repository-specific practice or fix here."];
+      const lines = [
+        "---",
+        `name: ${skillSlug}`,
+        `description: ${yamlQuote(effectiveDescription)}`,
+        ...(cleanRepo ? [`repository: ${yamlQuote(cleanRepo)}`] : []),
+        `updatedAt: ${nowIso}`,
+        "---",
+        "",
+        `# ${cleanTitle}`,
+        "",
+        cleanFact || "Document the repository-specific practice or fix here.",
+      ];
       if (cleanReason) {
-        refLines.push("", "## Why", "", cleanReason);
+        lines.push("", "## Why", "", cleanReason);
       }
       if (cleanCitations.length > 0) {
-        refLines.push("", "## Evidence", "", ...cleanCitations.map((c) => `- ${c}`));
+        lines.push("", "## Evidence", "", ...cleanCitations.map((c) => `- ${c}`));
       }
-      refLines.push("");
-      extraFiles = [{ relativePath: refRelPath, content: refLines.join("\n") }];
-
-      if (existingRepoSkill) {
-        const bullet = `- [${cleanTitle}](references/${topicSlug}.md)`;
-        draftContent = existingRepoSkill.content.includes(`references/${topicSlug}.md`)
-          ? existingRepoSkill.content
-          : `${existingRepoSkill.content.trimEnd()}\n${bullet}\n`;
-      } else {
-        draftContent = [
-          "---",
-          `name: ${skillSlug}`,
-          `description: ${yamlQuote(effectiveDescription)}`,
-          ...(cleanRepo ? [`repository: ${yamlQuote(cleanRepo)}`] : []),
-          "---",
-          "",
-          `# ${repoLabel} team guidance`,
-          "",
-          `Private team practices and troubleshooting notes for \`${repoLabel}\`. Read the relevant reference file below when working in this repository:`,
-          "",
-          `- [${cleanTitle}](references/${topicSlug}.md)`,
-          "",
-        ].join("\n");
-      }
+      lines.push("");
+      draftContent = lines.join("\n");
     }
   }
 
   const alreadyExists = existingShared.items.some(
     (item) => String(item.relativePath || "").toLowerCase() === relativePath.toLowerCase()
   );
-  if (alreadyExists && !(resolvedArtifactType === "repo-targeted-skill" && !localAsset && !content)) {
-    warnings.push(`A shared item already exists at ${relativePath}. Publishing will update it.`);
+  if (alreadyExists) {
+    warnings.push(`A shared item already exists at ${relativePath}. Sharing will update it.`);
   }
 
   const leakResult = fullLeakCheck([draftContent, ...extraFiles.map((f) => f.content)].join("\n"));
@@ -1358,60 +1379,63 @@ export function buildShareDraft({
 }
 
 async function commitPushAndReconcile({ evoHome, copilotHome, repoPath, repo, commitMessage, mutateFn }) {
-  const hasCommits = await hasGitHead(repoPath);
-  const hasOrigin = await hasOriginRemote(repoPath);
+  return withRepoLock(repoPath, async () => {
+    const hasCommits = await hasGitHead(repoPath);
+    const hasOrigin = await hasOriginRemote(repoPath);
 
-  if (hasCommits && hasOrigin) {
-    await runGit(repoPath, ["pull", "--rebase", "--autostash"]);
-  }
-
-  const beforeSha = hasCommits ? await runGit(repoPath, ["rev-parse", "HEAD"], 5000) : "";
-
-  mutateFn();
-
-  const status = await runGit(repoPath, ["status", "--porcelain"]);
-  if (!status) {
-    const reconciled = reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, repo });
-    return { ok: true, changed: false, pushed: false, synced: reconciled.stats, conflicts: reconciled.conflicts };
-  }
-
-  await runGit(repoPath, ["add", "-A"]);
-  await runGit(repoPath, ["commit", "-m", commitMessage]);
-
-  let pushed = false;
-  if (hasOrigin) {
-    try {
-      await runGit(repoPath, ["push", "-u", "origin", "HEAD"]);
-      pushed = true;
-    } catch (pushErr) {
-      // Roll back the unpushed local commit so future inbound syncs stay clean.
-      if (beforeSha) {
-        try {
-          await runGit(repoPath, ["reset", "--hard", beforeSha]);
-        } catch {
-          // ignore reset error
-        }
-      }
-      throw new Error(`Push to shared repository failed (local clone restored): ${pushErr.message}`);
+    if (hasCommits && hasOrigin) {
+      await runGit(repoPath, ["pull", "--rebase", "--autostash"]);
     }
-  }
 
-  const reconciled = reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, repo });
-  const commit = await getGitHeadSha(repoPath);
-  saveSharedConfig(evoHome, {
-    lastSyncAt: new Date().toISOString(),
-    lastSyncCommit: commit,
-    lastSyncError: "",
+    const beforeSha = hasCommits ? await runGit(repoPath, ["rev-parse", "HEAD"], 5000) : "";
+
+    mutateFn();
+
+    const status = await runGit(repoPath, ["status", "--porcelain"]);
+    if (!status) {
+      const reconciled = reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, repo });
+      return { ok: true, changed: false, pushed: false, synced: reconciled.stats, conflicts: reconciled.conflicts };
+    }
+
+    await runGit(repoPath, ["add", "-A"]);
+    await runGit(repoPath, ["commit", "-m", commitMessage]);
+
+    let pushed = false;
+    if (hasOrigin) {
+      try {
+        await runGit(repoPath, ["push", "-u", "origin", "HEAD"]);
+        pushed = true;
+      } catch (pushErr) {
+        // Roll back the unpushed local commit so future inbound syncs stay clean.
+        if (beforeSha) {
+          try {
+            await runGit(repoPath, ["reset", "--hard", beforeSha]);
+          } catch {
+            // ignore reset error
+          }
+        }
+        throw new Error(`Push to shared repository failed (local clone restored): ${pushErr.message}`);
+      }
+    }
+
+    const reconciled = reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, repo });
+    const commit = await getGitHeadSha(repoPath);
+    saveSharedConfig(evoHome, {
+      lastSyncAt: new Date().toISOString(),
+      lastSyncCommit: commit,
+      lastSyncError: "",
+      lastSyncStats: reconciled.stats,
+    });
+
+    return {
+      ok: true,
+      changed: true,
+      pushed,
+      commit,
+      synced: reconciled.stats,
+      conflicts: reconciled.conflicts,
+    };
   });
-
-  return {
-    ok: true,
-    changed: true,
-    pushed,
-    commit,
-    synced: reconciled.stats,
-    conflicts: reconciled.conflicts,
-  };
 }
 
 export async function publishSharedGuidance({
@@ -1548,6 +1572,12 @@ export async function removeSharedGuidanceItem({
     return { ok: false, error: `Shared guidance item not found: ${check.normalized}` };
   }
 
+  const existingItem = getSharedGuidanceItem({
+    evoHome: resolvedEvoHome,
+    copilotHome: resolvedCopilotHome,
+    relativePath: check.normalized,
+  });
+
   const msg = commitMessage || `chore(shared): remove ${check.normalized}`;
   try {
     const res = await commitPushAndReconcile({
@@ -1560,6 +1590,19 @@ export async function removeSharedGuidanceItem({
         fs.rmSync(targetAbs, { recursive: true, force: true });
       },
     });
+    if (res?.ok) {
+      recordActivityEvent({
+        evoHome: resolvedEvoHome,
+        copilotHome: resolvedCopilotHome,
+        event: {
+          kind: "removed",
+          label: "Removed",
+          title: existingItem?.title || check.normalized,
+          summary: check.normalized,
+          meta: existingItem?.targetRepo || config.repo || "Shared",
+        },
+      });
+    }
     return { ...res, removed: check.normalized };
   } catch (err) {
     return { ok: false, error: err?.message || "Failed to remove shared guidance item." };

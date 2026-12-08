@@ -20,7 +20,7 @@ import {
 } from "./shared-guidance.mjs";
 import { countUnminedSessions, DREAMING_NOTE, loadMineState } from "./mining.mjs";
 import { CAPTURE_MODES, readCaptureConfig, saveCaptureConfig } from "./memory-capture.mjs";
-import { collectRecentEvents, deleteLocalAsset, findLocalUserAsset, listLocalAssets, readFullLocalUserAsset } from "./local-assets.mjs";
+import { collectRecentEvents, deleteLocalAsset, findLocalUserAsset, listLocalAssets, readActivityEvents, readFullLocalUserAsset } from "./local-assets.mjs";
 import {
   applyUserGraduation,
   clearMemoryProposal,
@@ -145,6 +145,10 @@ export function createEvoCanvasServer({
       graduations,
       mineState,
       shared,
+      activityEvents: readActivityEvents({
+        evoHome: resolvedEvoHome,
+        copilotHome: resolvedCopilotHome,
+      }),
     });
     const capture = readCaptureConfig(resolvedEvoHome);
     const unminedSessions = countUnminedSessions({
@@ -583,6 +587,7 @@ export function createEvoCanvasServer({
             copilotHome: resolvedCopilotHome,
           });
           result = deleteLocalAsset({
+            evoHome: resolvedEvoHome,
             copilotHome: resolvedCopilotHome,
             relativePath: String(body.relativePath || ""),
             sharedItems: shared.items,
