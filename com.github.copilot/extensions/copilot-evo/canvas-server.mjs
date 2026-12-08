@@ -139,7 +139,6 @@ export function createEvoCanvasServer({
     const unminedSessions = countUnminedSessions({
       evoHome: resolvedEvoHome,
       sessionStateDir: resolvedSessionStateDir,
-      days: 7,
     });
 
     return {
@@ -564,7 +563,7 @@ export function createEvoCanvasServer({
         } else {
           await onMineRequest({
             mode: body.mode === "schedule" ? "schedule" : "now",
-            days: Number(body.days) || 7,
+            ...(Number(body.days) > 0 ? { days: Number(body.days) } : {}),
             repo: String(body.repo || ""),
           });
           result = { ok: true, launched: true };

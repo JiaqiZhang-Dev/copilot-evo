@@ -6,6 +6,7 @@ import path from "node:path";
 
 import {
   buildMemoriesImportJsonl,
+  countUnminedSessions,
   importMemoriesToCopilot,
   loadMineState,
   markSessionsMined,
@@ -303,4 +304,134 @@ test("stripRuntimePromptMetadata strips wrapper tags cleanly", () => {
     "<memories>old</memories><system_reminder>note</system_reminder>[[TAG]] Always verify tests."
   );
   assert.equal(cleaned, "Always verify tests.");
+});
+
+test("scanSessionsForMining paginates without a max cap and supports topic query filtering", () => {
+  const root = makeTempDir("copilot-evo-mine-page-");
+  try {
+    const evoHome = path.join(root, "evo");
+    const sessionStateDir = path.join(root, "session-state");
+
+    for (let i = 1; i <= 5; i++) {
+      const sessDir = path.join(sessionStateDir, `sess-${i}`);
+      fs.mkdirSync(sessDir, { recursive: true });
+      fs.writeFileSync(path.join(sessDir, "workspace.yaml"), `repository: acme/repo-${i}\n`, "utf8");
+      writeJsonl(path.join(sessDir, "events.jsonl"), [
+        {
+          type: "session.start",
+          timestamp: `2026-12-0${i}T00:59:00Z`,
+          data: { pad: "x".repeat(220) },
+        },
+        {
+          type: "user.message",
+          timestamp: `2026-12-0${i}T01:00:00Z`,
+          data: {
+            content:
+              i % 2 === 0
+                ? `Always run docker compose build before testing service ${i}.`
+                : `Always run npm test before pushing change ${i}.`,
+          },
+        },
+      ]);
+    }
+
+    // Page 1 (limit 2, offset 0)
+    const p1 = scanSessionsForMining({ evoHome, sessionStateDir, limit: 2, offset: 0 });
+    assert.equal(p1.ok, true);
+    assert.equal(p1.sessions.length, 2);
+    assert.equal(p1.hasMore, true);
+    assert.equal(p1.nextOffset, 2);
+
+    // Page 2 (limit 2, offset 2)
+    const p2 = scanSessionsForMining({ evoHome, sessionStateDir, limit: 2, offset: 2 });
+    assert.equal(p2.sessions.length, 2);
+    assert.equal(p2.hasMore, true);
+    assert.equal(p2.nextOffset, 4);
+
+    // Page 3 (limit 2, offset 4)
+    const p3 = scanSessionsForMining({ evoHome, sessionStateDir, limit: 2, offset: 4 });
+    assert.equal(p3.sessions.length, 1);
+    assert.equal(p3.hasMore, false);
+    assert.equal(p3.nextOffset, 5);
+
+    // limit: 0 returns all matching sessions without a cap
+    const all = scanSessionsForMining({ evoHome, sessionStateDir, limit: 0 });
+    assert.equal(all.sessions.length, 5);
+    assert.equal(all.hasMore, false);
+
+    // query filters by topic keyword
+    const dockerOnly = scanSessionsForMining({ evoHome, sessionStateDir, query: "docker", limit: 0 });
+    assert.equal(dockerOnly.sessions.length, 2);
+    assert.equal(dockerOnly.hasMore, false);
+
+    // Startup-only sessions with no user.message or checkpoints are excluded from unmined count
+    const emptySessDir = path.join(sessionStateDir, "sess-empty");
+    fs.mkdirSync(emptySessDir, { recursive: true });
+    writeJsonl(path.join(emptySessDir, "events.jsonl"), [
+      { type: "session.start", timestamp: "2026-12-08T01:00:00Z", data: { pad: "x".repeat(400) } },
+      { type: "session.shutdown", timestamp: "2026-12-08T01:01:00Z", data: {} },
+    ]);
+    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 5);
+
+    // Trailing non-turn events do not re-inflate unmined count and still emit refreshed watermarks
+    markSessionsMined(evoHome, all.watermarks);
+    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 0);
+    const sess1Events = path.join(sessionStateDir, "sess-1", "events.jsonl");
+    fs.appendFileSync(
+      sess1Events,
+      `${JSON.stringify({
+        type: "assistant.message",
+        timestamp: "2026-12-09T01:00:00Z",
+        data: { content: "A".repeat(260) },
+      })}\n`,
+      "utf8"
+    );
+    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 0);
+    const refreshScan = scanSessionsForMining({ evoHome, sessionStateDir });
+    assert.equal(refreshScan.sessions.length, 0);
+    assert.equal(refreshScan.watermarks.length, 2);
+    markSessionsMined(evoHome, refreshScan.watermarks);
+    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 0);
+
+    // Paginated scan stays stable across live mtime shifts and emits trailing-event watermarks on later pages
+    const sessA = path.join(sessionStateDir, "sess-a");
+    const sessB = path.join(sessionStateDir, "sess-b");
+    fs.mkdirSync(sessA, { recursive: true });
+    fs.mkdirSync(sessB, { recursive: true });
+    const evA = path.join(sessA, "events.jsonl");
+    const evB = path.join(sessB, "events.jsonl");
+    writeJsonl(evA, [
+      { type: "session.start", timestamp: "2026-12-10T01:00:00Z", data: { pad: "x".repeat(220) } },
+      { type: "user.message", timestamp: "2026-12-10T01:01:00Z", data: { content: "Rule A" } },
+    ]);
+    writeJsonl(evB, [
+      { type: "session.start", timestamp: "2026-12-10T01:00:00Z", data: { pad: "x".repeat(220) } },
+      { type: "user.message", timestamp: "2026-12-10T01:01:00Z", data: { content: "Rule B" } },
+    ]);
+    // Ensure deterministic order: sess-a newest, sess-b middle, sess-1 oldest (with trailing event)
+    const nowSec = Date.now() / 1000;
+    fs.utimesSync(evA, nowSec + 20, nowSec + 20);
+    fs.utimesSync(evB, nowSec + 10, nowSec + 10);
+    fs.appendFileSync(
+      sess1Events,
+      `${JSON.stringify({ type: "session.shutdown", timestamp: "2026-12-10T02:00:00Z", data: {} })}\n`,
+      "utf8"
+    );
+    fs.utimesSync(sess1Events, nowSec - 10, nowSec - 10);
+
+    const pageA = scanSessionsForMining({ evoHome, sessionStateDir, limit: 1, offset: 0 });
+    assert.equal(pageA.sessions.length, 1);
+    assert.equal(pageA.sessions[0].sessionId, "sess-a");
+    assert.equal(pageA.hasMore, true);
+
+    // Mutate sess-b's mtime ahead of sess-a between pages; snapshot keeps page 2 stable with no dupes/skips
+    fs.utimesSync(evB, nowSec + 30, nowSec + 30);
+    const pageB = scanSessionsForMining({ evoHome, sessionStateDir, limit: 1, offset: pageA.nextOffset });
+    assert.equal(pageB.sessions.length, 1);
+    assert.equal(pageB.sessions[0].sessionId, "sess-b");
+    assert.equal(pageB.hasMore, false);
+    assert.ok(pageB.watermarks.some((w) => w.sessionId === "sess-1"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

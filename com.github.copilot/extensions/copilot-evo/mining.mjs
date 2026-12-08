@@ -147,17 +147,105 @@ export function isTrivialToolFailure(toolName, text) {
   return Boolean(re && re.test(String(text || "")));
 }
 
+const _userTurnCountCache = new Map();
+const MAX_USER_TURN_CACHE_ENTRIES = 2000;
+const FAST_PEEK_BYTES = 65536;
+
+function countUserMessagesInText(text, stopAt = Infinity) {
+  let turns = 0;
+  const lines = text.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line || !line.includes("user.message")) continue;
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed?.type === "user.message") {
+        turns++;
+        if (turns >= stopAt) return turns;
+      }
+    } catch {
+      // Ignore malformed or truncated boundary lines
+    }
+  }
+  return turns;
+}
+
+function hasEnoughUserTurns(eventsPath, stat, minTurns) {
+  const cached = _userTurnCountCache.get(eventsPath);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.sizeBytes === stat.size) {
+    if (cached.turns >= minTurns) return true;
+    if (cached.exact) return false;
+  }
+
+  // Fast path: when we only need to know if >= 1 user turn exists in a large log, peek the head first.
+  if (minTurns === 1 && stat.size > FAST_PEEK_BYTES) {
+    let fd;
+    try {
+      fd = fs.openSync(eventsPath, "r");
+      const buf = Buffer.allocUnsafe(FAST_PEEK_BYTES);
+      const bytesRead = fs.readSync(fd, buf, 0, FAST_PEEK_BYTES, 0);
+      const head = buf.toString("utf8", 0, bytesRead);
+      if (countUserMessagesInText(head, 1) >= 1) {
+        if (_userTurnCountCache.size >= MAX_USER_TURN_CACHE_ENTRIES) {
+          _userTurnCountCache.clear();
+        }
+        _userTurnCountCache.set(eventsPath, { mtimeMs: stat.mtimeMs, sizeBytes: stat.size, turns: 1, exact: false });
+        return true;
+      }
+    } catch {
+      return false;
+    } finally {
+      if (fd !== undefined) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  let turns = 0;
+  try {
+    const raw = fs.readFileSync(eventsPath, "utf8");
+    turns = countUserMessagesInText(raw);
+  } catch {
+    return false;
+  }
+
+  if (_userTurnCountCache.size >= MAX_USER_TURN_CACHE_ENTRIES) {
+    _userTurnCountCache.clear();
+  }
+  _userTurnCountCache.set(eventsPath, { mtimeMs: stat.mtimeMs, sizeBytes: stat.size, turns, exact: true });
+  return turns >= minTurns;
+}
+
+function hasNewerCheckpoint(sessionDir, previousCheckpoint = "") {
+  const cpDir = path.join(sessionDir, "checkpoints");
+  if (!fs.existsSync(cpDir)) return false;
+  try {
+    const files = fs
+      .readdirSync(cpDir)
+      .filter((name) => name.endsWith(".md") && name.toLowerCase() !== "index.md");
+    if (!files.length) return false;
+    if (!previousCheckpoint) return true;
+    return files.some((name) => name > previousCheckpoint);
+  } catch {
+    return false;
+  }
+}
+
 export function countUnminedSessions({
   evoHome,
   sessionStateDir,
-  days = 7,
+  days = 0,
 } = {}) {
   const resolvedEvoHome = getEvoHome(evoHome);
   const resolvedSessionStateDir = getSessionStateDir(sessionStateDir);
   if (!fs.existsSync(resolvedSessionStateDir)) return 0;
 
   const state = loadMineState(resolvedEvoHome);
-  const cutoffMs = Date.now() - Math.max(1, Math.min(90, Number(days) || 7)) * 24 * 60 * 60 * 1000;
+  const numericDays = Number(days) || 0;
+  const cutoffMs = numericDays > 0 ? Date.now() - numericDays * 24 * 60 * 60 * 1000 : 0;
   let entries;
   try {
     entries = fs.readdirSync(resolvedSessionStateDir, { withFileTypes: true });
@@ -168,7 +256,8 @@ export function countUnminedSessions({
   let count = 0;
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const eventsPath = path.join(resolvedSessionStateDir, entry.name, "events.jsonl");
+    const sessionDir = path.join(resolvedSessionStateDir, entry.name);
+    const eventsPath = path.join(sessionDir, "events.jsonl");
     let stat;
     try {
       stat = fs.statSync(eventsPath);
@@ -178,10 +267,19 @@ export function countUnminedSessions({
     if (!stat.isFile() || stat.size < 256 || stat.mtimeMs < cutoffMs) continue;
     const prev = state.sessions[entry.name];
     if (!prev) {
-      count++;
+      if (hasEnoughUserTurns(eventsPath, stat, 1) || hasNewerCheckpoint(sessionDir, "")) {
+        count++;
+      }
       continue;
     }
-    if (stat.size > Number(prev.sizeBytes || 0) || stat.mtimeMs > Number(prev.mtimeMs || 0) + 1000) {
+    const prevSize = Number(prev.sizeBytes || 0);
+    const changed = stat.size !== prevSize || stat.mtimeMs > Number(prev.mtimeMs || 0) + 1000;
+    if (!changed) continue;
+    const prevOffset = stat.size < prevSize ? 0 : Number(prev.turnOffset || 0);
+    if (
+      hasEnoughUserTurns(eventsPath, stat, prevOffset + 1) ||
+      hasNewerCheckpoint(sessionDir, String(prev.latestCheckpoint || ""))
+    ) {
       count++;
     }
   }
@@ -307,34 +405,11 @@ function scanIncrementalEvents(eventsPath, previousTurnOffset = 0, maxTurns = 8)
   };
 }
 
-export function scanSessionsForMining({
-  evoHome,
-  copilotHome,
-  sessionStateDir,
-  days = 7,
-  repo = "",
-  limit = 10,
-  includeMined = false,
-} = {}) {
-  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
-  const resolvedSessionDir = getSessionStateDir(sessionStateDir, copilotHome);
-  const safeDays = Math.max(1, Math.min(90, Number(days) || 7));
-  const safeLimit = Math.max(1, Math.min(30, Number(limit) || 10));
-  const cutoffMs = Date.now() - safeDays * 86400000;
-  const repoFilter = normalizeRepoSlug(repo).toLowerCase();
-  const mineState = loadMineState(resolvedEvoHome);
+const _scanPaginationCache = new Map();
+const SCAN_PAGINATION_TTL_MS = 5 * 60 * 1000;
+const MAX_SCAN_PAGINATION_ENTRIES = 16;
 
-  if (!fs.existsSync(resolvedSessionDir)) {
-    return {
-      ok: true,
-      scannedCount: 0,
-      skippedUnchanged: 0,
-      sessions: [],
-      watermarks: [],
-      dreamingNote: DREAMING_NOTE,
-    };
-  }
-
+function buildScanDirsSnapshot(resolvedSessionDir, cutoffMs) {
   let entries = [];
   try {
     entries = fs.readdirSync(resolvedSessionDir, { withFileTypes: true }).filter((d) => d.isDirectory());
@@ -350,7 +425,7 @@ export function scanSessionsForMining({
     try {
       const hasEvents = fs.existsSync(eventsPath);
       const stat = hasEvents ? fs.statSync(eventsPath) : fs.existsSync(wsPath) ? fs.statSync(wsPath) : fs.statSync(dirPath);
-      if (stat.mtimeMs < cutoffMs) continue;
+      if (cutoffMs > 0 && stat.mtimeMs < cutoffMs) continue;
       dirs.push({
         id: entry.name,
         dirPath,
@@ -365,16 +440,80 @@ export function scanSessionsForMining({
     }
   }
 
-  dirs.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  // Deterministic descending mtime order with session ID tie-breaker.
+  dirs.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.id.localeCompare(b.id));
+  return { ok: true, dirs };
+}
+
+export function scanSessionsForMining({
+  evoHome,
+  copilotHome,
+  sessionStateDir,
+  days = 0,
+  repo = "",
+  query = "",
+  limit = 20,
+  offset = 0,
+  includeMined = false,
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedSessionDir = getSessionStateDir(sessionStateDir, copilotHome);
+  const numericDays = Number(days) || 0;
+  const cutoffMs = numericDays > 0 ? Date.now() - numericDays * 86400000 : 0;
+  // limit=0 returns all matching sessions; positive limits paginate without an artificial max cap.
+  const safeLimit = limit === 0 ? Infinity : Math.max(1, Number(limit) || 20);
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+  const repoFilter = normalizeRepoSlug(repo).toLowerCase();
+  const queryFilter = String(query || "").trim().toLowerCase();
+  const mineState = loadMineState(resolvedEvoHome);
+
+  if (!fs.existsSync(resolvedSessionDir)) {
+    return {
+      ok: true,
+      scannedCount: 0,
+      skippedUnchanged: 0,
+      offset: safeOffset,
+      hasMore: false,
+      nextOffset: safeOffset,
+      sessions: [],
+      watermarks: [],
+      dreamingNote: DREAMING_NOTE,
+    };
+  }
+
+  // Reuse a short-lived directory snapshot + cursor across sequential pages to keep ordering
+  // stable and avoid O(N^2) reparsing of earlier pages.
+  const cacheKey = `${resolvedEvoHome}|${resolvedSessionDir}|${numericDays}|${repoFilter}|${queryFilter}|${Boolean(includeMined)}`;
+  const now = Date.now();
+  const cachedPage = _scanPaginationCache.get(cacheKey);
+  const canResume =
+    safeOffset > 0 &&
+    cachedPage &&
+    now - cachedPage.createdAt < SCAN_PAGINATION_TTL_MS &&
+    cachedPage.matchedSoFar === safeOffset;
+
+  let dirs;
+  let startDirIndex = 0;
+  let matchedIndex = 0;
+  if (canResume) {
+    dirs = cachedPage.dirs;
+    startDirIndex = cachedPage.nextDirIndex;
+    matchedIndex = cachedPage.matchedSoFar;
+  } else {
+    const snap = buildScanDirsSnapshot(resolvedSessionDir, cutoffMs);
+    if (!snap.ok) return snap;
+    dirs = snap.dirs;
+  }
 
   let scannedCount = 0;
   let skippedUnchanged = 0;
+  let hasMore = false;
+  let nextDirIndex = dirs.length;
   const sessions = [];
   const watermarks = [];
 
-  for (const item of dirs) {
-    if (sessions.length >= safeLimit) break;
-
+  for (let i = startDirIndex; i < dirs.length; i++) {
+    const item = dirs[i];
     const prev = mineState.sessions[item.id];
     const isUnchanged =
       !includeMined &&
@@ -409,8 +548,6 @@ export function scanSessionsForMining({
       : { totalTurns: 0, newTurnsScanned: 0, latestTimestamp: "", highSignalTurns: [] };
     const cpScan = scanNewCheckpoints(item.dirPath, previousCheckpoint);
 
-    scannedCount++;
-
     const watermark = {
       sessionId: item.id,
       turnOffset: eventScan.totalTurns,
@@ -419,12 +556,46 @@ export function scanSessionsForMining({
       sizeBytes: item.sizeBytes,
       latestCheckpoint: cpScan.latestCheckpoint,
     };
-    watermarks.push(watermark);
 
     if (eventScan.newTurnsScanned === 0 && cpScan.checkpoints.length === 0) {
+      // Emit refresh watermark on whichever page visits this session (not earlier skipped pages).
+      if (!queryFilter && matchedIndex >= safeOffset) {
+        watermarks.push(watermark);
+      }
       skippedUnchanged++;
       continue;
     }
+
+    if (queryFilter) {
+      const searchable = [
+        sessionRepo,
+        ws.branch || "",
+        ws.cwd || "",
+        ...cpScan.checkpoints.map((c) => `${c.file} ${c.excerpt}`),
+        ...eventScan.highSignalTurns.map((t) => `${t.prompt || ""} ${t.error || ""} ${t.toolName || ""}`),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!searchable.includes(queryFilter)) {
+        continue;
+      }
+    }
+
+    if (matchedIndex < safeOffset) {
+      matchedIndex++;
+      continue;
+    }
+
+    if (sessions.length >= safeLimit) {
+      hasMore = true;
+      nextDirIndex = i;
+      break;
+    }
+
+    matchedIndex++;
+    scannedCount++;
+
+    watermarks.push(watermark);
 
     sessions.push({
       sessionId: item.id,
@@ -442,10 +613,28 @@ export function scanSessionsForMining({
     });
   }
 
+  const nextOffset = safeOffset + sessions.length;
+  if (hasMore) {
+    if (_scanPaginationCache.size >= MAX_SCAN_PAGINATION_ENTRIES) {
+      _scanPaginationCache.clear();
+    }
+    _scanPaginationCache.set(cacheKey, {
+      dirs,
+      nextDirIndex,
+      matchedSoFar: nextOffset,
+      createdAt: now,
+    });
+  } else {
+    _scanPaginationCache.delete(cacheKey);
+  }
+
   return {
     ok: true,
     scannedCount,
     skippedUnchanged,
+    offset: safeOffset,
+    hasMore,
+    nextOffset,
     sessions,
     watermarks,
     dreamingNote: DREAMING_NOTE,
