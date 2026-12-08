@@ -569,6 +569,35 @@ test("buildShareDraft normalizes string citations and omits personal User input 
   assert.equal(fileCitDraft.content.includes("- s\n"), false);
 });
 
+test("buildShareDraft repo-targeted-skill preserves local references on content override and names target repo in description", () => {
+  const localSkill = {
+    kind: "skill",
+    title: "Release checklist",
+    description: "Run release checks before tagging.",
+    relativePath: "skills/release-checklist/SKILL.md",
+    content: "---\nname: release-checklist\ndescription: Run release checks before tagging.\n---\n\n# Release checklist\n\nVerify builds.\n",
+    references: [{ relativePath: "references/steps.md", content: "# Steps\n\n1. Run npm test.\n" }],
+  };
+
+  const generated = buildShareDraft({
+    localAsset: localSkill,
+    artifactType: "repo-targeted-skill",
+    targetRepo: "owner/service-repo",
+  });
+  assert.ok(generated.description.includes("owner/service-repo"));
+  assert.ok(generated.content.includes("Use when working in owner/service-repo: Run release checks before tagging."));
+  assert.equal(generated.extraFiles.length, 1);
+
+  const overridden = buildShareDraft({
+    localAsset: localSkill,
+    artifactType: "repo-targeted-skill",
+    targetRepo: "owner/service-repo",
+    content: "---\nname: release-checklist\ndescription: Custom body\n---\n\n# Release checklist\n\nCustom.\n",
+  });
+  assert.equal(overridden.extraFiles.length, 1);
+  assert.equal(overridden.extraFiles[0].relativePath, "skills/release-checklist/references/steps.md");
+});
+
 test("collectRecentEvents uses real vote timestamps, sync update counts, shared items, and removed activity", () => {
   const tmpEvo = fs.mkdtempSync(path.join(os.tmpdir(), "evo-events-test-"));
   try {

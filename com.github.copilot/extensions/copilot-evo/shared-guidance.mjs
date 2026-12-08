@@ -1299,9 +1299,12 @@ export function buildShareDraft({
     relativePath = `skills/${skillSlug}/SKILL.md`;
     const repoLabel = cleanRepo || "<owner/repo>";
 
-    effectiveDescription =
-      effectiveDescription ||
-      `Use when working on ${cleanTitle.toLowerCase()} in ${repoLabel}.`;
+    if (!effectiveDescription) {
+      effectiveDescription = `Use when working on ${cleanTitle.toLowerCase()} in ${repoLabel}.`;
+    } else if (cleanRepo && !effectiveDescription.toLowerCase().includes(cleanRepo.toLowerCase())) {
+      // Native skill loading matches on description text, so name the target repository explicitly.
+      effectiveDescription = `Use when working in ${cleanRepo}: ${effectiveDescription}`;
+    }
 
     if (rawContentInput) {
       draftContent = redactString(rawContentInput);
@@ -1317,7 +1320,6 @@ export function buildShareDraft({
         localBodyRedacted,
         "",
       ].join("\n");
-      extraFiles = collectLocalSkillReferences(skillSlug);
     } else {
       const lines = [
         "---",
@@ -1340,6 +1342,8 @@ export function buildShareDraft({
       lines.push("");
       draftContent = lines.join("\n");
     }
+
+    extraFiles = collectLocalSkillReferences(skillSlug);
   }
 
   const alreadyExists = existingShared.items.some(
