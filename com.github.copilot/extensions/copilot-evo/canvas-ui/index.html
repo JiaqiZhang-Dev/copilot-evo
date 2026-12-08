@@ -168,6 +168,8 @@
             <button class="chip" type="button" data-event-kind="upvoted">Voted</button>
             <button class="chip" type="button" data-event-kind="downvoted">Downvoted</button>
             <button class="chip" type="button" data-event-kind="graduated">Graduated</button>
+            <button class="chip" type="button" data-event-kind="shared">Shared</button>
+            <button class="chip" type="button" data-event-kind="removed">Removed</button>
             <button class="chip" type="button" data-event-kind="mined">Mined</button>
           </div>
           <div class="subbar-right">
@@ -272,59 +274,27 @@
 
     <!-- Share with Team Modal -->
     <div id="modal-share" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-share-title">
-      <div class="modal modal-wide">
+      <div class="modal">
         <div class="modal-head">
-          <h2 id="modal-share-title">Share Sanitized Copy to Team</h2>
+          <h2 id="modal-share-title">Share with team</h2>
           <button class="btn-close" type="button" data-close-modal="modal-share" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
-          <p class="help-text">
-            Creates a sanitized copy in your connected shared guidance repository. Your original Copilot memory is never modified or deleted.
-          </p>
           <div id="share-modal-error" class="safety-box safety-danger hidden"></div>
-          <div class="form-grid">
-            <label class="field">
-              <span>Artifact format</span>
-              <select id="share-artifact-type" class="text-input">
-                <option value="path-scoped-instruction">Path-scoped instruction (applyTo)</option>
-                <option value="always-on-instruction">Always-on instruction (concise rule)</option>
-                <option value="cross-repo-skill">Cross-repo skill (SKILL.md)</option>
-                <option value="repo-targeted-skill">Repo-targeted skill (SKILL.md + references)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Slug / name</span>
-              <input id="share-slug" class="text-input" type="text" placeholder="my-guidance-slug" />
-            </label>
-          </div>
-          <div class="form-grid">
-            <label id="share-applyto-field" class="field">
-              <span>applyTo glob</span>
-              <input id="share-applyto" class="text-input" type="text" placeholder="**/*.ts" />
-            </label>
-            <label id="share-targetrepo-field" class="field hidden">
-              <span>Target repository (<code>owner/repo</code>)</span>
-              <input id="share-targetrepo" class="text-input" type="text" placeholder="owner/repo" />
-            </label>
-            <label class="field">
-              <span>Commit message</span>
-              <input id="share-commit-msg" class="text-input" type="text" placeholder="copilot-evo: share guidance" />
-            </label>
-          </div>
-          <div class="preview-toolbar">
-            <span id="share-target-path" class="mono-path"></span>
-            <button id="btn-share-refresh" class="btn btn-quiet btn-xs" type="button">Regenerate sanitized draft</button>
+          <div id="share-summary-card" class="share-summary-card">
+            <div class="share-summary-top">
+              <strong id="share-summary-title" class="share-summary-title">Loading…</strong>
+              <span id="share-summary-badge" class="badge"></span>
+            </div>
+            <div id="share-summary-preview" class="share-summary-preview"></div>
+            <div id="share-summary-extra" class="share-summary-extra hidden"></div>
           </div>
           <div id="share-safety-box" class="safety-box hidden"></div>
-          <label class="field">
-            <span>Review &amp; edit sanitized Markdown before publishing</span>
-            <textarea id="share-content" class="code-textarea" rows="11"></textarea>
-          </label>
-          <div id="share-extra-files" class="extra-files hidden"></div>
         </div>
         <div class="modal-foot">
+          <button id="btn-share-refine-copilot" class="btn btn-quiet modal-foot-left" type="button" title="Launch a dedicated Copilot session to rewrite, generalize, or merge with existing shared guidance">Refine in Copilot</button>
           <button class="btn btn-quiet" type="button" data-close-modal="modal-share">Cancel</button>
-          <button id="btn-share-publish" class="btn btn-primary" type="button">Confirm &amp; Publish to Shared Repo</button>
+          <button id="btn-share-publish" class="btn btn-primary" type="button">Share</button>
         </div>
       </div>
     </div>
