@@ -392,6 +392,45 @@ test("scanSessionsForMining paginates without a max cap and supports topic query
     assert.equal(refreshScan.watermarks.length, 2);
     markSessionsMined(evoHome, refreshScan.watermarks);
     assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 0);
+
+    // Paginated scan stays stable across live mtime shifts and emits trailing-event watermarks on later pages
+    const sessA = path.join(sessionStateDir, "sess-a");
+    const sessB = path.join(sessionStateDir, "sess-b");
+    fs.mkdirSync(sessA, { recursive: true });
+    fs.mkdirSync(sessB, { recursive: true });
+    const evA = path.join(sessA, "events.jsonl");
+    const evB = path.join(sessB, "events.jsonl");
+    writeJsonl(evA, [
+      { type: "session.start", timestamp: "2026-12-10T01:00:00Z", data: { pad: "x".repeat(220) } },
+      { type: "user.message", timestamp: "2026-12-10T01:01:00Z", data: { content: "Rule A" } },
+    ]);
+    writeJsonl(evB, [
+      { type: "session.start", timestamp: "2026-12-10T01:00:00Z", data: { pad: "x".repeat(220) } },
+      { type: "user.message", timestamp: "2026-12-10T01:01:00Z", data: { content: "Rule B" } },
+    ]);
+    // Ensure deterministic order: sess-a newest, sess-b middle, sess-1 oldest (with trailing event)
+    const nowSec = Date.now() / 1000;
+    fs.utimesSync(evA, nowSec + 20, nowSec + 20);
+    fs.utimesSync(evB, nowSec + 10, nowSec + 10);
+    fs.appendFileSync(
+      sess1Events,
+      `${JSON.stringify({ type: "session.shutdown", timestamp: "2026-12-10T02:00:00Z", data: {} })}\n`,
+      "utf8"
+    );
+    fs.utimesSync(sess1Events, nowSec - 10, nowSec - 10);
+
+    const pageA = scanSessionsForMining({ evoHome, sessionStateDir, limit: 1, offset: 0 });
+    assert.equal(pageA.sessions.length, 1);
+    assert.equal(pageA.sessions[0].sessionId, "sess-a");
+    assert.equal(pageA.hasMore, true);
+
+    // Mutate sess-b's mtime ahead of sess-a between pages; snapshot keeps page 2 stable with no dupes/skips
+    fs.utimesSync(evB, nowSec + 30, nowSec + 30);
+    const pageB = scanSessionsForMining({ evoHome, sessionStateDir, limit: 1, offset: pageA.nextOffset });
+    assert.equal(pageB.sessions.length, 1);
+    assert.equal(pageB.sessions[0].sessionId, "sess-b");
+    assert.equal(pageB.hasMore, false);
+    assert.ok(pageB.watermarks.some((w) => w.sessionId === "sess-1"));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

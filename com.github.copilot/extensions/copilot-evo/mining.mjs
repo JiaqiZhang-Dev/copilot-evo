@@ -405,6 +405,46 @@ function scanIncrementalEvents(eventsPath, previousTurnOffset = 0, maxTurns = 8)
   };
 }
 
+const _scanPaginationCache = new Map();
+const SCAN_PAGINATION_TTL_MS = 5 * 60 * 1000;
+const MAX_SCAN_PAGINATION_ENTRIES = 16;
+
+function buildScanDirsSnapshot(resolvedSessionDir, cutoffMs) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(resolvedSessionDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+  } catch (err) {
+    return { ok: false, error: `Failed to read session-state directory: ${err.message}` };
+  }
+
+  const dirs = [];
+  for (const entry of entries) {
+    const dirPath = path.join(resolvedSessionDir, entry.name);
+    const eventsPath = path.join(dirPath, "events.jsonl");
+    const wsPath = path.join(dirPath, "workspace.yaml");
+    try {
+      const hasEvents = fs.existsSync(eventsPath);
+      const stat = hasEvents ? fs.statSync(eventsPath) : fs.existsSync(wsPath) ? fs.statSync(wsPath) : fs.statSync(dirPath);
+      if (cutoffMs > 0 && stat.mtimeMs < cutoffMs) continue;
+      dirs.push({
+        id: entry.name,
+        dirPath,
+        eventsPath,
+        wsPath,
+        hasEvents,
+        mtimeMs: stat.mtimeMs,
+        sizeBytes: hasEvents ? stat.size : 0,
+      });
+    } catch {
+      // skip unreadable session
+    }
+  }
+
+  // Deterministic descending mtime order with session ID tie-breaker.
+  dirs.sort((a, b) => (b.mtimeMs - a.mtimeMs) || a.id.localeCompare(b.id));
+  return { ok: true, dirs };
+}
+
 export function scanSessionsForMining({
   evoHome,
   copilotHome,
@@ -441,46 +481,39 @@ export function scanSessionsForMining({
     };
   }
 
-  let entries = [];
-  try {
-    entries = fs.readdirSync(resolvedSessionDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-  } catch (err) {
-    return { ok: false, error: `Failed to read session-state directory: ${err.message}` };
-  }
+  // Reuse a short-lived directory snapshot + cursor across sequential pages to keep ordering
+  // stable and avoid O(N^2) reparsing of earlier pages.
+  const cacheKey = `${resolvedEvoHome}|${resolvedSessionDir}|${numericDays}|${repoFilter}|${queryFilter}|${Boolean(includeMined)}`;
+  const now = Date.now();
+  const cachedPage = _scanPaginationCache.get(cacheKey);
+  const canResume =
+    safeOffset > 0 &&
+    cachedPage &&
+    now - cachedPage.createdAt < SCAN_PAGINATION_TTL_MS &&
+    cachedPage.matchedSoFar === safeOffset;
 
-  const dirs = [];
-  for (const entry of entries) {
-    const dirPath = path.join(resolvedSessionDir, entry.name);
-    const eventsPath = path.join(dirPath, "events.jsonl");
-    const wsPath = path.join(dirPath, "workspace.yaml");
-    try {
-      const hasEvents = fs.existsSync(eventsPath);
-      const stat = hasEvents ? fs.statSync(eventsPath) : fs.existsSync(wsPath) ? fs.statSync(wsPath) : fs.statSync(dirPath);
-      if (cutoffMs > 0 && stat.mtimeMs < cutoffMs) continue;
-      dirs.push({
-        id: entry.name,
-        dirPath,
-        eventsPath,
-        wsPath,
-        hasEvents,
-        mtimeMs: stat.mtimeMs,
-        sizeBytes: hasEvents ? stat.size : 0,
-      });
-    } catch {
-      // skip unreadable session
-    }
+  let dirs;
+  let startDirIndex = 0;
+  let matchedIndex = 0;
+  if (canResume) {
+    dirs = cachedPage.dirs;
+    startDirIndex = cachedPage.nextDirIndex;
+    matchedIndex = cachedPage.matchedSoFar;
+  } else {
+    const snap = buildScanDirsSnapshot(resolvedSessionDir, cutoffMs);
+    if (!snap.ok) return snap;
+    dirs = snap.dirs;
   }
-
-  dirs.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
   let scannedCount = 0;
   let skippedUnchanged = 0;
-  let matchedIndex = 0;
   let hasMore = false;
+  let nextDirIndex = dirs.length;
   const sessions = [];
   const watermarks = [];
 
-  for (const item of dirs) {
+  for (let i = startDirIndex; i < dirs.length; i++) {
+    const item = dirs[i];
     const prev = mineState.sessions[item.id];
     const isUnchanged =
       !includeMined &&
@@ -525,8 +558,8 @@ export function scanSessionsForMining({
     };
 
     if (eventScan.newTurnsScanned === 0 && cpScan.checkpoints.length === 0) {
-      // Emit refreshed watermark on the first unfiltered page so trailing non-turn events clear the unmined badge.
-      if (!queryFilter && safeOffset === 0) {
+      // Emit refresh watermark on whichever page visits this session (not earlier skipped pages).
+      if (!queryFilter && matchedIndex >= safeOffset) {
         watermarks.push(watermark);
       }
       skippedUnchanged++;
@@ -555,6 +588,7 @@ export function scanSessionsForMining({
 
     if (sessions.length >= safeLimit) {
       hasMore = true;
+      nextDirIndex = i;
       break;
     }
 
@@ -579,13 +613,28 @@ export function scanSessionsForMining({
     });
   }
 
+  const nextOffset = safeOffset + sessions.length;
+  if (hasMore) {
+    if (_scanPaginationCache.size >= MAX_SCAN_PAGINATION_ENTRIES) {
+      _scanPaginationCache.clear();
+    }
+    _scanPaginationCache.set(cacheKey, {
+      dirs,
+      nextDirIndex,
+      matchedSoFar: nextOffset,
+      createdAt: now,
+    });
+  } else {
+    _scanPaginationCache.delete(cacheKey);
+  }
+
   return {
     ok: true,
     scannedCount,
     skippedUnchanged,
     offset: safeOffset,
     hasMore,
-    nextOffset: safeOffset + sessions.length,
+    nextOffset,
     sessions,
     watermarks,
     dreamingNote: DREAMING_NOTE,
