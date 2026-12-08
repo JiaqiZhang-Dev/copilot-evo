@@ -151,6 +151,19 @@ test("checkForPluginUpdate caches for 24h, falls back to raw plugin.json, and su
     });
     assert.equal(offline.fromCache, true);
     assert.equal(offline.latestVersion, "0.25.0");
+
+    // 7. Unwritable cache path degrades gracefully without throwing
+    const blockingFile = path.join(root, "not-a-dir");
+    fs.writeFileSync(blockingFile, "x", "utf8");
+    const unwritable = await checkForPluginUpdate({
+      evoHome: blockingFile,
+      currentVersion: "0.23.0",
+      fetchImpl: releaseFetch,
+      nowMs: tFail + 2 * 60 * 60 * 1000,
+    });
+    assert.equal(unwritable.updateAvailable, true);
+    assert.equal(unwritable.latestVersion, "0.24.0");
+    assert.equal(unwritable.updatedCache, false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

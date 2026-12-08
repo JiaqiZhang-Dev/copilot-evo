@@ -56,6 +56,15 @@ function getCachePath(evoHome, copilotHome) {
   return path.join(getEvoHome(evoHome, copilotHome), "update-check.json");
 }
 
+function tryWriteCache(cachePath, data) {
+  try {
+    writeJson(cachePath, data);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function buildUpdateState(cache, currentVersion) {
   const current = normalizeSemver(currentVersion) || getInstalledPluginVersion();
   const latest = normalizeSemver(cache?.latestVersion || "");
@@ -193,7 +202,7 @@ export async function checkForPluginUpdate({
       releaseUrl: sanitizeReleaseUrl(latestOnDisk?.releaseUrl),
       dismissedVersion: String(latestOnDisk?.dismissedVersion || ""),
     };
-    writeJson(cachePath, failedCache);
+    tryWriteCache(cachePath, failedCache);
     return { ...buildUpdateState(failedCache, currentVersion), fromCache: true, updatedCache: false };
   }
 
@@ -204,6 +213,6 @@ export async function checkForPluginUpdate({
     releaseUrl: sanitizeReleaseUrl(releaseUrl),
     dismissedVersion: String(latestOnDisk?.dismissedVersion || ""),
   };
-  writeJson(cachePath, nextCache);
-  return { ...buildUpdateState(nextCache, currentVersion), fromCache: false, updatedCache: true };
+  const persisted = tryWriteCache(cachePath, nextCache);
+  return { ...buildUpdateState(nextCache, currentVersion), fromCache: false, updatedCache: persisted };
 }
