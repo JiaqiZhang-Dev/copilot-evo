@@ -318,6 +318,11 @@ test("scanSessionsForMining paginates without a max cap and supports topic query
       fs.writeFileSync(path.join(sessDir, "workspace.yaml"), `repository: acme/repo-${i}\n`, "utf8");
       writeJsonl(path.join(sessDir, "events.jsonl"), [
         {
+          type: "session.start",
+          timestamp: `2026-12-0${i}T00:59:00Z`,
+          data: { pad: "x".repeat(220) },
+        },
+        {
           type: "user.message",
           timestamp: `2026-12-0${i}T01:00:00Z`,
           data: {
@@ -359,7 +364,16 @@ test("scanSessionsForMining paginates without a max cap and supports topic query
     assert.equal(dockerOnly.sessions.length, 2);
     assert.equal(dockerOnly.hasMore, false);
 
-    // Trailing non-turn events still emit refreshed watermarks so unmined count clears on mark_mined
+    // Startup-only sessions with no user.message or checkpoints are excluded from unmined count
+    const emptySessDir = path.join(sessionStateDir, "sess-empty");
+    fs.mkdirSync(emptySessDir, { recursive: true });
+    writeJsonl(path.join(emptySessDir, "events.jsonl"), [
+      { type: "session.start", timestamp: "2026-12-08T01:00:00Z", data: { pad: "x".repeat(400) } },
+      { type: "session.shutdown", timestamp: "2026-12-08T01:01:00Z", data: {} },
+    ]);
+    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 5);
+
+    // Trailing non-turn events do not re-inflate unmined count and still emit refreshed watermarks
     markSessionsMined(evoHome, all.watermarks);
     assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 0);
     const sess1Events = path.join(sessionStateDir, "sess-1", "events.jsonl");
@@ -372,10 +386,10 @@ test("scanSessionsForMining paginates without a max cap and supports topic query
       })}\n`,
       "utf8"
     );
-    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 1);
+    assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 0);
     const refreshScan = scanSessionsForMining({ evoHome, sessionStateDir });
     assert.equal(refreshScan.sessions.length, 0);
-    assert.equal(refreshScan.watermarks.length, 1);
+    assert.equal(refreshScan.watermarks.length, 2);
     markSessionsMined(evoHome, refreshScan.watermarks);
     assert.equal(countUnminedSessions({ evoHome, sessionStateDir }), 0);
   } finally {

@@ -147,6 +147,93 @@ export function isTrivialToolFailure(toolName, text) {
   return Boolean(re && re.test(String(text || "")));
 }
 
+const _userTurnCountCache = new Map();
+const MAX_USER_TURN_CACHE_ENTRIES = 2000;
+const FAST_PEEK_BYTES = 65536;
+
+function countUserMessagesInText(text, stopAt = Infinity) {
+  let turns = 0;
+  const lines = text.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line || !line.includes("user.message")) continue;
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed?.type === "user.message") {
+        turns++;
+        if (turns >= stopAt) return turns;
+      }
+    } catch {
+      // Ignore malformed or truncated boundary lines
+    }
+  }
+  return turns;
+}
+
+function hasEnoughUserTurns(eventsPath, stat, minTurns) {
+  const cached = _userTurnCountCache.get(eventsPath);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.sizeBytes === stat.size) {
+    if (cached.turns >= minTurns) return true;
+    if (cached.exact) return false;
+  }
+
+  // Fast path: when we only need to know if >= 1 user turn exists in a large log, peek the head first.
+  if (minTurns === 1 && stat.size > FAST_PEEK_BYTES) {
+    let fd;
+    try {
+      fd = fs.openSync(eventsPath, "r");
+      const buf = Buffer.allocUnsafe(FAST_PEEK_BYTES);
+      const bytesRead = fs.readSync(fd, buf, 0, FAST_PEEK_BYTES, 0);
+      const head = buf.toString("utf8", 0, bytesRead);
+      if (countUserMessagesInText(head, 1) >= 1) {
+        if (_userTurnCountCache.size >= MAX_USER_TURN_CACHE_ENTRIES) {
+          _userTurnCountCache.clear();
+        }
+        _userTurnCountCache.set(eventsPath, { mtimeMs: stat.mtimeMs, sizeBytes: stat.size, turns: 1, exact: false });
+        return true;
+      }
+    } catch {
+      return false;
+    } finally {
+      if (fd !== undefined) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  let turns = 0;
+  try {
+    const raw = fs.readFileSync(eventsPath, "utf8");
+    turns = countUserMessagesInText(raw);
+  } catch {
+    return false;
+  }
+
+  if (_userTurnCountCache.size >= MAX_USER_TURN_CACHE_ENTRIES) {
+    _userTurnCountCache.clear();
+  }
+  _userTurnCountCache.set(eventsPath, { mtimeMs: stat.mtimeMs, sizeBytes: stat.size, turns, exact: true });
+  return turns >= minTurns;
+}
+
+function hasNewerCheckpoint(sessionDir, previousCheckpoint = "") {
+  const cpDir = path.join(sessionDir, "checkpoints");
+  if (!fs.existsSync(cpDir)) return false;
+  try {
+    const files = fs
+      .readdirSync(cpDir)
+      .filter((name) => name.endsWith(".md") && name.toLowerCase() !== "index.md");
+    if (!files.length) return false;
+    if (!previousCheckpoint) return true;
+    return files.some((name) => name > previousCheckpoint);
+  } catch {
+    return false;
+  }
+}
+
 export function countUnminedSessions({
   evoHome,
   sessionStateDir,
@@ -169,7 +256,8 @@ export function countUnminedSessions({
   let count = 0;
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const eventsPath = path.join(resolvedSessionStateDir, entry.name, "events.jsonl");
+    const sessionDir = path.join(resolvedSessionStateDir, entry.name);
+    const eventsPath = path.join(sessionDir, "events.jsonl");
     let stat;
     try {
       stat = fs.statSync(eventsPath);
@@ -179,10 +267,19 @@ export function countUnminedSessions({
     if (!stat.isFile() || stat.size < 256 || stat.mtimeMs < cutoffMs) continue;
     const prev = state.sessions[entry.name];
     if (!prev) {
-      count++;
+      if (hasEnoughUserTurns(eventsPath, stat, 1) || hasNewerCheckpoint(sessionDir, "")) {
+        count++;
+      }
       continue;
     }
-    if (stat.size > Number(prev.sizeBytes || 0) || stat.mtimeMs > Number(prev.mtimeMs || 0) + 1000) {
+    const prevSize = Number(prev.sizeBytes || 0);
+    const changed = stat.size !== prevSize || stat.mtimeMs > Number(prev.mtimeMs || 0) + 1000;
+    if (!changed) continue;
+    const prevOffset = stat.size < prevSize ? 0 : Number(prev.turnOffset || 0);
+    if (
+      hasEnoughUserTurns(eventsPath, stat, prevOffset + 1) ||
+      hasNewerCheckpoint(sessionDir, String(prev.latestCheckpoint || ""))
+    ) {
       count++;
     }
   }
