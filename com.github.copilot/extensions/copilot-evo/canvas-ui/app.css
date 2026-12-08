@@ -312,6 +312,21 @@ code {
   line-height: 1;
 }
 
+.btn-update {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg);
+}
+
+.btn-update:hover {
+  background: var(--bg-subtle);
+}
+
+a.dropdown-item {
+  text-decoration: none;
+  color: inherit;
+}
+
 .dropdown-title {
   font-size: 12.5px;
   font-weight: 500;

@@ -25,6 +25,28 @@
           </div>
         </div>
         <div class="actions">
+          <div id="update-menu-wrap" class="menu-wrap hidden">
+            <button id="btn-update-menu" class="btn btn-update btn-icon" type="button" aria-haspopup="menu" aria-expanded="false" title="A newer version of Copilot Evo is available">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 12.5V3.5M4.5 7 8 3.5 11.5 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span id="update-badge-label">Update</span>
+            </button>
+            <div id="update-menu" class="dropdown-menu hidden" role="menu" aria-label="Plugin update actions">
+              <button id="btn-update-copy-cmd" class="dropdown-item" type="button" role="menuitem">
+                <span class="dropdown-title">Copy update command</span>
+                <span id="update-cmd-desc" class="dropdown-desc">copilot plugin update copilot-evo</span>
+              </button>
+              <a id="link-update-release" class="dropdown-item" href="https://github.com/JiaqiZhang-Dev/copilot-evo/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" role="menuitem">
+                <span class="dropdown-title">View release notes ↗</span>
+                <span id="update-version-desc" class="dropdown-desc">See what changed</span>
+              </a>
+              <button id="btn-update-dismiss" class="dropdown-item" type="button" role="menuitem">
+                <span class="dropdown-title">Dismiss</span>
+                <span class="dropdown-desc">Hide until a newer version is released</span>
+              </button>
+            </div>
+          </div>
           <div class="menu-wrap">
             <button id="btn-capture-menu" class="btn btn-quiet btn-icon" type="button" aria-haspopup="menu" aria-expanded="false">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
