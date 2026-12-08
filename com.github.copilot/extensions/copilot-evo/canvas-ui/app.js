@@ -1858,8 +1858,7 @@
 
       <div class="detail-action-bar">
         <div class="detail-action-group">
-          <button id="btn-local-edit-copilot" class="btn btn-primary" type="button" title="Launch a dedicated Copilot session to edit this local file">${ICON_SPARKLE}Edit in Copilot</button>
-          <button id="btn-local-share-team" class="btn btn-quiet" type="button" title="Publish a sanitized copy to your connected team shared repository">${ICON_PEOPLE}Share with team</button>
+          <button id="btn-local-share-team" class="btn btn-primary" type="button" title="Publish a sanitized copy to your connected team shared repository">${ICON_PEOPLE}Share with team</button>
         </div>
       </div>
 
@@ -1895,9 +1894,6 @@
       state.selectedId = "";
       render();
     });
-    $("btn-local-edit-copilot")?.addEventListener("click", () =>
-      openCopilotLaunchModal({ mode: "edit-local", asset })
-    );
     $("btn-local-share-team")?.addEventListener("click", () =>
       openCopilotLaunchModal({ mode: "share-local", asset })
     );
@@ -2458,13 +2454,6 @@
       ctxEl.innerHTML = `<strong>${escapeHtml(config.item.title || config.item.relativePath)}</strong> · <code>${escapeHtml(config.item.relativePath)}</code> (${escapeHtml(repoLabel)})`;
       notesEl.placeholder = 'e.g. "Tighten the rules for TypeScript", "Add a concrete example", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Edit in Copilot`;
-    } else if (config.mode === "edit-local") {
-      titleEl.textContent = "Edit local file in Copilot";
-      descEl.textContent =
-        "Copilot will start a new session to refine this local instruction or skill, show a diff preview, and confirm before writing.";
-      ctxEl.innerHTML = `<strong>${escapeHtml(config.asset.title || config.asset.relativePath)}</strong> · <code>~/.copilot/${escapeHtml(config.asset.relativePath)}</code>`;
-      notesEl.placeholder = 'e.g. "Narrow applyTo to **/*.ts", "Add an example", or leave blank…';
-      submitBtn.innerHTML = `${SPARKLE_SVG}Edit in Copilot`;
     } else if (config.mode === "share-local") {
       const repoLabel = snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
       titleEl.textContent = "Share local file with team";
@@ -2521,8 +2510,6 @@
         await launchShareWithTeam(pendingCopilotLaunch.memory, userNotes);
       } else if (pendingCopilotLaunch.mode === "edit-shared") {
         await launchSharedEdit(pendingCopilotLaunch.item, userNotes);
-      } else if (pendingCopilotLaunch.mode === "edit-local") {
-        await launchLocalEdit(pendingCopilotLaunch.asset, userNotes);
       } else if (pendingCopilotLaunch.mode === "share-local") {
         await launchLocalShare(pendingCopilotLaunch.asset, userNotes);
       } else if (pendingCopilotLaunch.mode === "update-memory") {
