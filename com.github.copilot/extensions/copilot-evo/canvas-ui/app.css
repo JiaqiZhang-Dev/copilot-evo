@@ -2125,6 +2125,10 @@ a.dropdown-item {
   background: var(--bg-subtle);
 }
 
+.modal-foot-left {
+  margin-right: auto;
+}
+
 .help-text {
   margin: 0;
   color: var(--muted);

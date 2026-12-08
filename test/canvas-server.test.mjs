@@ -429,6 +429,60 @@ test("v2 evo canvas server lists personal local instructions/skills, excludes sh
     assert.equal(localShareLaunches.length, 1);
     assert.equal(localShareLaunches[0].asset.relativePath, "skills/my-local-skill/SKILL.md");
 
+    // Direct in-Canvas share draft for local instruction and local skill (with references) works and publishes.
+    fs.writeFileSync(path.join(copilotHome, "skills", "my-local-skill", "references", ".hidden.md"), "skip\n", "utf8");
+    const localInstrDraftRes = await post("/api/shared/draft", {
+      localRelativePath: "instructions/npm-registry.instructions.md",
+      applyTo: "**/*.ts",
+    });
+    assert.equal(localInstrDraftRes.status, 200);
+    const localInstrDraft = (await localInstrDraftRes.json()).draft;
+    assert.equal(localInstrDraft.artifactType, "path-scoped-instruction");
+    assert.equal(localInstrDraft.relativePath, "instructions/npm-registry.instructions.md");
+    assert.equal(localInstrDraft.applyTo, "**/*.ts");
+    assert.match(localInstrDraft.content, /applyTo:\s*"\*\*\/\*\.ts"/);
+    assert.match(localInstrDraft.content, /Retry with localauth disabled/);
+    assert.equal(localInstrDraft.alreadyExists, false);
+
+    const localSkillDraftRes = await post("/api/shared/draft", {
+      localRelativePath: "skills/my-local-skill/SKILL.md",
+    });
+    assert.equal(localSkillDraftRes.status, 200);
+    const localSkillDraft = (await localSkillDraftRes.json()).draft;
+    assert.equal(localSkillDraft.artifactType, "cross-repo-skill");
+    assert.equal(localSkillDraft.relativePath, "skills/my-local-skill/SKILL.md");
+    assert.equal(localSkillDraft.extraFiles.length, 1);
+    assert.equal(localSkillDraft.extraFiles[0].relativePath, "skills/my-local-skill/references/checklist.md");
+
+    // Publishing directly persists to shared repo, and a subsequent draft flags alreadyExists.
+    const pubRes = await post("/api/shared/publish", {
+      relativePath: localInstrDraft.relativePath,
+      content: localInstrDraft.content,
+      commitMessage: "copilot-evo: share npm-registry",
+      confirm: true,
+    });
+    assert.equal(pubRes.status, 200);
+    const redraftRes = await post("/api/shared/draft", {
+      localRelativePath: "instructions/npm-registry.instructions.md",
+    });
+    assert.equal(redraftRes.status, 200);
+    const redraft = (await redraftRes.json()).draft;
+    assert.equal(redraft.alreadyExists, true);
+    assert.ok(redraft.warnings.some((w) => w.includes("already exists")));
+
+    // Re-seed synced-team-skill and manifest entry after publish reconciled against remote.
+    fs.mkdirSync(path.join(copilotHome, "skills", "synced-team-skill"), { recursive: true });
+    fs.writeFileSync(
+      path.join(copilotHome, "skills", "synced-team-skill", "SKILL.md"),
+      "---\nname: synced-team-skill\ndescription: \"Synced from team\"\n---\n\n# Synced\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(evoHome, "shared-manifest.json"),
+      JSON.stringify({ version: 1, managedInstructions: [], managedSkills: ["synced-team-skill"], conflicts: [] }),
+      "utf8"
+    );
+
     // Delete requires boolean confirm === true, blocks traversal, symlinks & managed shared skills, and removes valid local files.
     const noConfirm = await post("/api/local/delete", { relativePath: "instructions/npm-registry.instructions.md" });
     assert.equal(noConfirm.status, 400);

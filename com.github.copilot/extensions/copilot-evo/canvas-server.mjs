@@ -20,7 +20,7 @@ import {
 } from "./shared-guidance.mjs";
 import { countUnminedSessions, DREAMING_NOTE, loadMineState } from "./mining.mjs";
 import { CAPTURE_MODES, readCaptureConfig, saveCaptureConfig } from "./memory-capture.mjs";
-import { collectRecentEvents, deleteLocalAsset, findLocalUserAsset, listLocalAssets } from "./local-assets.mjs";
+import { collectRecentEvents, deleteLocalAsset, findLocalUserAsset, listLocalAssets, readFullLocalUserAsset } from "./local-assets.mjs";
 import {
   applyUserGraduation,
   clearMemoryProposal,
@@ -289,22 +289,38 @@ export function createEvoCanvasServer({
         const memory = body.memoryId
           ? findObservedMemoryById(body.memoryId, { sessionStateDir: resolvedSessionStateDir })
           : body.memory || null;
-        const draft = buildShareDraft({
-          evoHome: resolvedEvoHome,
-          copilotHome: resolvedCopilotHome,
-          memory,
-          artifactType: body.artifactType || "",
-          title: body.title || "",
-          fact: body.fact || "",
-          reason: body.reason || "",
-          citations: body.citations || null,
-          slug: body.slug || "",
-          applyTo: body.applyTo || "",
-          targetRepo: body.targetRepo || "",
-          description: body.description || "",
-          content: body.content || "",
-        });
-        result = { ok: true, draft };
+        let localAsset = null;
+        if (body.localRelativePath) {
+          const shared = listSharedGuidance({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome });
+          localAsset = readFullLocalUserAsset({
+            copilotHome: resolvedCopilotHome,
+            relativePath: String(body.localRelativePath),
+            sharedItems: shared.items || [],
+            managedSkills: shared.manifest?.managedSkills || [],
+          });
+          if (!localAsset) {
+            result = { ok: false, error: "Personal local instruction or skill not found." };
+          }
+        }
+        if (!result) {
+          const draft = buildShareDraft({
+            evoHome: resolvedEvoHome,
+            copilotHome: resolvedCopilotHome,
+            memory,
+            localAsset,
+            artifactType: body.artifactType || "",
+            title: body.title || "",
+            fact: body.fact || "",
+            reason: body.reason || "",
+            citations: body.citations || null,
+            slug: body.slug || "",
+            applyTo: body.applyTo || "",
+            targetRepo: body.targetRepo || "",
+            description: body.description || "",
+            content: body.content || "",
+          });
+          result = { ok: true, draft };
+        }
       } else if (reqUrl.pathname === "/api/shared/publish") {
         result = await publishSharedGuidance({
           evoHome: resolvedEvoHome,

@@ -46,8 +46,12 @@
   };
 
   let activeShareMemory = null;
+  let activeShareLocalAsset = null;
+  let activeShareProposal = null;
   let activeShareExtraFiles = [];
   let activeShareBlocked = false;
+  let activeShareAlreadyExists = false;
+  let shareDraftRequestSeq = 0;
   let activeUserGradMemory = null;
   let activeRemoveSharedItem = null;
   let activeDeleteLocalAsset = null;
@@ -1148,7 +1152,7 @@
       openCopilotLaunchModal({ mode: "update-memory", memory, proposal: openProposal })
     );
     $("btn-detail-share")?.addEventListener("click", () =>
-      openCopilotLaunchModal({ mode: "share", memory, proposal: openProposal })
+      openShareModal({ source: "memory", memory, proposal: openProposal })
     );
     $("btn-detail-grad-user")?.addEventListener("click", () =>
       openCopilotLaunchModal({ mode: "grad-user", memory, proposal: openProposal })
@@ -1895,7 +1899,7 @@
       render();
     });
     $("btn-local-share-team")?.addEventListener("click", () =>
-      openCopilotLaunchModal({ mode: "share-local", asset })
+      openShareModal({ source: "local", asset })
     );
     $("btn-local-delete")?.addEventListener("click", () => openDeleteLocalModal(asset));
 
@@ -2127,16 +2131,25 @@
   }
 
   async function refreshShareDraft() {
-    if (!activeShareMemory) return;
+    if (!activeShareMemory && !activeShareLocalAsset) return;
+    const reqSeq = ++shareDraftRequestSeq;
     syncShareFieldVisibility();
+    setModalError("share-modal-error", "");
+    $("btn-share-publish").disabled = true;
     try {
-      const res = await apiPost("/api/shared/draft", {
-        memoryId: activeShareMemory.id,
+      const payload = {
         artifactType: $("share-artifact-type").value,
         slug: $("share-slug").value.trim(),
         applyTo: $("share-applyto").value.trim(),
         targetRepo: $("share-targetrepo").value.trim(),
-      });
+      };
+      if (activeShareLocalAsset) {
+        payload.localRelativePath = activeShareLocalAsset.relativePath;
+      } else if (activeShareMemory) {
+        payload.memoryId = activeShareMemory.id;
+      }
+      const res = await apiPost("/api/shared/draft", payload);
+      if (reqSeq !== shareDraftRequestSeq) return;
       const draft = res.draft;
       const derivedSlug =
         draft.relativePath
@@ -2151,6 +2164,7 @@
       $("share-commit-msg").value = `copilot-evo: share ${derivedSlug || "guidance"}`;
       activeShareExtraFiles = draft.extraFiles || [];
       activeShareBlocked = Boolean(draft.hasLeaks);
+      activeShareAlreadyExists = Boolean(draft.alreadyExists);
 
       const box = $("share-safety-box");
       if (draft.hasLeaks) {
@@ -2188,25 +2202,78 @@
       }
 
       const connected = Boolean(snapshot?.shared?.connected);
-      $("btn-share-publish").disabled = !connected || activeShareBlocked;
+      const publishBtn = $("btn-share-publish");
+      publishBtn.textContent = activeShareAlreadyExists
+        ? "Confirm & Update Shared Item"
+        : "Confirm & Publish to Shared Repo";
+      publishBtn.disabled = !connected || activeShareBlocked;
       if (!connected) {
         box.className = "safety-box safety-warn";
         box.textContent = "Connect a private shared repository first before publishing.";
       }
     } catch (err) {
+      if (reqSeq !== shareDraftRequestSeq) return;
+      activeShareExtraFiles = [];
+      activeShareBlocked = true;
+      $("btn-share-publish").disabled = true;
+      setModalError("share-modal-error", err.message);
       showToast(err.message, true);
     }
   }
 
-  async function openShareModal(memory) {
+  async function openShareModal(target) {
     setModalError("share-modal-error", "");
-    activeShareMemory = memory;
-    const defaultType =
-      memory.scope === "repository" ? "repo-targeted-skill" : "path-scoped-instruction";
+    const isLocal = target?.source === "local" && target?.asset;
+    activeShareLocalAsset = isLocal ? target.asset : null;
+    activeShareMemory = isLocal ? null : target?.memory || target || null;
+    activeShareProposal = isLocal ? null : target?.proposal || null;
+    activeShareExtraFiles = [];
+    activeShareBlocked = false;
+    activeShareAlreadyExists = false;
+
+    // Clear previous draft UI before loading the new draft to avoid publishing stale content.
+    $("share-target-path").textContent = "";
+    $("share-content").value = "";
+    $("share-commit-msg").value = "";
+    $("share-extra-files").classList.add("hidden");
+    $("share-extra-files").innerHTML = "";
+    $("share-safety-box").className = "safety-box hidden";
+    $("share-safety-box").textContent = "";
+    $("btn-share-publish").disabled = true;
+    $("btn-share-publish").textContent = "Confirm & Publish to Shared Repo";
+
+    const helpEl = $("share-modal-help");
+    if (helpEl) {
+      helpEl.textContent = isLocal
+        ? "Creates a sanitized copy in your connected shared guidance repository. Your original local file in ~/.copilot/ is never modified or deleted."
+        : "Creates a sanitized copy in your connected shared guidance repository. Your original Copilot memory is never modified or deleted.";
+    }
+
+    let defaultType = "path-scoped-instruction";
+    if (isLocal) {
+      const asset = activeShareLocalAsset;
+      defaultType =
+        asset.kind === "skill"
+          ? "cross-repo-skill"
+          : asset.applyTo === "**" || asset.artifactType === "always-on-instruction"
+            ? "always-on-instruction"
+            : "path-scoped-instruction";
+    } else if (activeShareMemory?.scope === "repository") {
+      defaultType = "repo-targeted-skill";
+    }
+
     $("share-artifact-type").value = defaultType;
     $("share-slug").value = "";
-    $("share-applyto").value = "";
-    $("share-targetrepo").value = memory.repository || snapshot?.currentRepo || "";
+    $("share-applyto").value = isLocal ? activeShareLocalAsset?.applyTo || "" : "";
+    $("share-targetrepo").value = isLocal
+      ? snapshot?.currentRepo || ""
+      : activeShareMemory?.repository || snapshot?.currentRepo || "";
+
+    const refineBtn = $("btn-share-refine-copilot");
+    if (refineBtn) {
+      refineBtn.innerHTML = `${ICON_SPARKLE}Refine in Copilot`;
+    }
+
     openModal("modal-share");
     await refreshShareDraft();
   }
@@ -2217,6 +2284,9 @@
     const content = $("share-content").value;
     const commitMessage = $("share-commit-msg").value.trim();
     const btn = $("btn-share-publish");
+    const defaultLabel = activeShareAlreadyExists
+      ? "Confirm & Update Shared Item"
+      : "Confirm & Publish to Shared Repo";
     btn.disabled = true;
     btn.textContent = "Publishing…";
     try {
@@ -2225,6 +2295,7 @@
         content,
         extraFiles: activeShareExtraFiles,
         commitMessage,
+        memoryId: activeShareMemory?.id || "",
         confirm: true,
       });
       closeModal("modal-share");
@@ -2237,7 +2308,7 @@
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Confirm & Publish to Shared Repo";
+      btn.textContent = defaultLabel;
     }
   }
 
@@ -2862,8 +2933,23 @@
     $("btn-repo-disconnect").addEventListener("click", handleDisconnectRepo);
 
     $("share-artifact-type").addEventListener("change", refreshShareDraft);
+    $("share-slug").addEventListener("change", refreshShareDraft);
+    $("share-content").addEventListener("input", () => {
+      if (activeShareBlocked && snapshot?.shared?.connected) {
+        activeShareBlocked = false;
+        $("btn-share-publish").disabled = false;
+      }
+    });
     $("btn-share-refresh").addEventListener("click", refreshShareDraft);
     $("btn-share-publish").addEventListener("click", handleSharePublish);
+    $("btn-share-refine-copilot")?.addEventListener("click", () => {
+      closeModal("modal-share");
+      if (activeShareLocalAsset) {
+        openCopilotLaunchModal({ mode: "share-local", asset: activeShareLocalAsset });
+      } else if (activeShareMemory) {
+        openCopilotLaunchModal({ mode: "share", memory: activeShareMemory, proposal: activeShareProposal });
+      }
+    });
 
     $("ugrad-target-type").addEventListener("change", refreshUserGradPlan);
     $("btn-ugrad-refresh").addEventListener("click", refreshUserGradPlan);

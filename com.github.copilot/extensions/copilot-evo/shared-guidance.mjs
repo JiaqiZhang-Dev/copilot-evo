@@ -1086,6 +1086,7 @@ export function buildShareDraft({
   evoHome,
   copilotHome,
   memory = null,
+  localAsset = null,
   artifactType = "",
   title = "",
   fact = "",
@@ -1097,14 +1098,34 @@ export function buildShareDraft({
   description = "",
   content = "",
 } = {}) {
+  const defaultLocalType = localAsset
+    ? localAsset.kind === "skill"
+      ? "cross-repo-skill"
+      : localAsset.applyTo === "**" || localAsset.artifactType === "always-on-instruction"
+        ? "always-on-instruction"
+        : "path-scoped-instruction"
+    : "";
   const resolvedArtifactType = ARTIFACT_TYPES.includes(artifactType)
     ? artifactType
-    : recommendShareArtifactType(memory);
+    : defaultLocalType || recommendShareArtifactType(memory);
 
-  const rawTitle = String(title || memory?.subject || "Shared guidance").trim();
+  const localDerivedSlug = localAsset?.relativePath
+    ? String(localAsset.relativePath)
+        .replace(/^instructions\//, "")
+        .replace(/\.instructions\.md$/i, "")
+        .replace(/^skills\//, "")
+        .replace(/\/SKILL\.md$/i, "")
+        .replace(/\.md$/i, "")
+    : "";
+  const effectiveSlugInput = String(slug || localDerivedSlug || "").trim();
+
+  const rawTitle = String(title || localAsset?.title || memory?.subject || "Shared guidance").trim();
   const rawFact = String(fact || memory?.fact || "").trim();
   const rawReason = String(reason || memory?.reason || "").trim();
   const rawCitations = Array.isArray(citations) ? citations : memory?.citations || [];
+  const rawContentInput = String(content || "");
+  const localRawContent = !rawContentInput && localAsset ? String(localAsset.rawContent || localAsset.content || "") : "";
+  const localBodyRedacted = localRawContent ? redactString(parseFrontmatter(localRawContent).body).trim() : "";
 
   const cleanTitle = redactString(rawTitle) || "Shared guidance";
   const cleanFact = redactString(rawFact);
@@ -1122,23 +1143,54 @@ export function buildShareDraft({
     warnings.push("Specify targetRepo (owner/repo) so Copilot knows which repository this private skill applies to.");
   }
 
+  const existingShared =
+    evoHome || copilotHome ? listSharedGuidance({ evoHome, copilotHome }) : { items: [] };
+
   let relativePath = "";
   let draftContent = "";
   let extraFiles = [];
+  let extraRedacted = false;
   let effectiveApplyTo = "";
-  let effectiveDescription = redactString(String(description || "").trim());
+  let effectiveDescription = redactString(String(description || localAsset?.description || "").trim());
+
+  const collectLocalSkillReferences = (skillSlug) => {
+    if (!Array.isArray(localAsset?.references) || localAsset.references.length === 0) return [];
+    return localAsset.references
+      .map((ref) => {
+        const refName = path.basename(String(ref.name || ref.relativePath || "reference.md"));
+        if (!refName || refName.startsWith(".") || !refName.endsWith(".md")) return null;
+        const rawRef = String(ref.content || "");
+        const cleanRef = redactString(rawRef);
+        if (cleanRef !== rawRef) extraRedacted = true;
+        return {
+          relativePath: `skills/${skillSlug}/references/${refName}`,
+          content: cleanRef,
+        };
+      })
+      .filter(Boolean);
+  };
 
   if (resolvedArtifactType === "path-scoped-instruction" || resolvedArtifactType === "always-on-instruction") {
-    const fileSlug = slugify(slug || cleanTitle, 48);
+    const fileSlug = slugify(effectiveSlugInput || cleanTitle, 48);
     relativePath = `instructions/${fileSlug}.instructions.md`;
     effectiveApplyTo =
       resolvedArtifactType === "always-on-instruction"
         ? "**"
-        : String(applyTo || "").trim() || inferApplyToFromCitations(rawCitations) || "**/*";
+        : String(applyTo || localAsset?.applyTo || "").trim() || inferApplyToFromCitations(rawCitations) || "**/*";
     effectiveDescription = effectiveDescription || cleanTitle;
 
-    if (content) {
-      draftContent = redactString(content);
+    if (rawContentInput) {
+      draftContent = redactString(rawContentInput);
+    } else if (localRawContent) {
+      draftContent = [
+        "---",
+        `description: ${yamlQuote(effectiveDescription)}`,
+        `applyTo: ${yamlQuote(effectiveApplyTo)}`,
+        "---",
+        "",
+        localBodyRedacted,
+        "",
+      ].join("\n");
     } else {
       const lines = [
         "---",
@@ -1160,14 +1212,24 @@ export function buildShareDraft({
       draftContent = lines.join("\n");
     }
   } else if (resolvedArtifactType === "cross-repo-skill") {
-    const skillSlug = slugify(slug || cleanTitle, 48);
+    const skillSlug = slugify(effectiveSlugInput || cleanTitle, 48);
     relativePath = `skills/${skillSlug}/SKILL.md`;
     effectiveDescription =
       effectiveDescription ||
       `Use when working on ${cleanTitle.toLowerCase()} across repositories.`;
 
-    if (content) {
-      draftContent = redactString(content);
+    if (rawContentInput) {
+      draftContent = redactString(rawContentInput);
+    } else if (localRawContent) {
+      draftContent = [
+        "---",
+        `name: ${skillSlug}`,
+        `description: ${yamlQuote(effectiveDescription)}`,
+        "---",
+        "",
+        localBodyRedacted,
+        "",
+      ].join("\n");
     } else {
       const lines = [
         "---",
@@ -1188,18 +1250,19 @@ export function buildShareDraft({
       lines.push("");
       draftContent = lines.join("\n");
     }
+
+    extraFiles = collectLocalSkillReferences(skillSlug);
   } else {
     // repo-targeted-skill: SKILL.md + references/<topic>.md
-    const existingShared =
-      evoHome || copilotHome ? listSharedGuidance({ evoHome, copilotHome }) : { items: [] };
-    const existingRepoSkill = cleanRepo
-      ? existingShared.items.find(
-          (item) => item.artifactType === "repo-targeted-skill" && item.targetRepo.toLowerCase() === cleanRepo.toLowerCase()
-        )
-      : null;
+    const existingRepoSkill =
+      !localAsset && !slug && cleanRepo
+        ? existingShared.items.find(
+            (item) => item.artifactType === "repo-targeted-skill" && item.targetRepo.toLowerCase() === cleanRepo.toLowerCase()
+          )
+        : null;
 
     const repoNamePart = cleanRepo ? cleanRepo.split("/")[1] : cleanTitle;
-    const skillSlug = existingRepoSkill?.skillDir || slugify(slug || `${repoNamePart}-team-notes`, 48);
+    const skillSlug = existingRepoSkill?.skillDir || slugify(effectiveSlugInput || `${repoNamePart}-team-notes`, 48);
     const topicSlug = slugify(cleanTitle, 40);
     relativePath = `skills/${skillSlug}/SKILL.md`;
     const refRelPath = `skills/${skillSlug}/references/${topicSlug}.md`;
@@ -1209,24 +1272,9 @@ export function buildShareDraft({
       effectiveDescription ||
       `Private internal team guidance and troubleshooting notes for ${repoLabel}. Load when working in ${repoLabel}.`;
 
-    const refLines = [`# ${cleanTitle}`, "", cleanFact || "Document the repository-specific practice or fix here."];
-    if (cleanReason) {
-      refLines.push("", "## Why", "", cleanReason);
-    }
-    if (cleanCitations.length > 0) {
-      refLines.push("", "## Evidence", "", ...cleanCitations.map((c) => `- ${c}`));
-    }
-    refLines.push("");
-    extraFiles = [{ relativePath: refRelPath, content: refLines.join("\n") }];
-
-    if (content) {
-      draftContent = redactString(content);
-    } else if (existingRepoSkill) {
-      const bullet = `- [${cleanTitle}](references/${topicSlug}.md)`;
-      draftContent = existingRepoSkill.content.includes(`references/${topicSlug}.md`)
-        ? existingRepoSkill.content
-        : `${existingRepoSkill.content.trimEnd()}\n${bullet}\n`;
-    } else {
+    if (rawContentInput) {
+      draftContent = redactString(rawContentInput);
+    } else if (localRawContent) {
       draftContent = [
         "---",
         `name: ${skillSlug}`,
@@ -1234,17 +1282,54 @@ export function buildShareDraft({
         ...(cleanRepo ? [`repository: ${yamlQuote(cleanRepo)}`] : []),
         "---",
         "",
-        `# ${repoLabel} team guidance`,
-        "",
-        `Private team practices and troubleshooting notes for \`${repoLabel}\`. Read the relevant reference file below when working in this repository:`,
-        "",
-        `- [${cleanTitle}](references/${topicSlug}.md)`,
+        localBodyRedacted,
         "",
       ].join("\n");
+      extraFiles = collectLocalSkillReferences(skillSlug);
+    } else {
+      const refLines = [`# ${cleanTitle}`, "", cleanFact || "Document the repository-specific practice or fix here."];
+      if (cleanReason) {
+        refLines.push("", "## Why", "", cleanReason);
+      }
+      if (cleanCitations.length > 0) {
+        refLines.push("", "## Evidence", "", ...cleanCitations.map((c) => `- ${c}`));
+      }
+      refLines.push("");
+      extraFiles = [{ relativePath: refRelPath, content: refLines.join("\n") }];
+
+      if (existingRepoSkill) {
+        const bullet = `- [${cleanTitle}](references/${topicSlug}.md)`;
+        draftContent = existingRepoSkill.content.includes(`references/${topicSlug}.md`)
+          ? existingRepoSkill.content
+          : `${existingRepoSkill.content.trimEnd()}\n${bullet}\n`;
+      } else {
+        draftContent = [
+          "---",
+          `name: ${skillSlug}`,
+          `description: ${yamlQuote(effectiveDescription)}`,
+          ...(cleanRepo ? [`repository: ${yamlQuote(cleanRepo)}`] : []),
+          "---",
+          "",
+          `# ${repoLabel} team guidance`,
+          "",
+          `Private team practices and troubleshooting notes for \`${repoLabel}\`. Read the relevant reference file below when working in this repository:`,
+          "",
+          `- [${cleanTitle}](references/${topicSlug}.md)`,
+          "",
+        ].join("\n");
+      }
     }
   }
 
+  const alreadyExists = existingShared.items.some(
+    (item) => String(item.relativePath || "").toLowerCase() === relativePath.toLowerCase()
+  );
+  if (alreadyExists && !(resolvedArtifactType === "repo-targeted-skill" && !localAsset && !content)) {
+    warnings.push(`A shared item already exists at ${relativePath}. Publishing will update it.`);
+  }
+
   const leakResult = fullLeakCheck([draftContent, ...extraFiles.map((f) => f.content)].join("\n"));
+  const localBodyRaw = localRawContent ? parseFrontmatter(localRawContent).body.trim() : "";
 
   return {
     artifactType: resolvedArtifactType,
@@ -1259,11 +1344,16 @@ export function buildShareDraft({
       cleanTitle !== rawTitle ||
       cleanFact !== rawFact ||
       cleanReason !== rawReason ||
-      cleanCitations.length !== rawCitations.length,
+      cleanCitations.length !== rawCitations.length ||
+      (Boolean(rawContentInput) && draftContent !== rawContentInput) ||
+      (Boolean(localRawContent) && localBodyRedacted !== localBodyRaw) ||
+      extraRedacted,
     hasLeaks: leakResult.found,
     leaks: leakResult.leaks,
     warnings,
+    alreadyExists,
     sourceMemoryId: memory?.id || "",
+    sourceLocalRelativePath: localAsset?.relativePath || "",
   };
 }
 

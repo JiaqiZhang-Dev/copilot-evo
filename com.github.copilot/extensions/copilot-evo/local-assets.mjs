@@ -24,7 +24,7 @@ function readSkillReferences(skillDir) {
   const references = [];
   try {
     for (const name of fs.readdirSync(refDir).sort()) {
-      if (!name.endsWith(".md")) continue;
+      if (name.startsWith(".") || !name.endsWith(".md")) continue;
       const abs = join(refDir, name);
       try {
         const stat = fs.statSync(abs);
@@ -234,6 +234,41 @@ export function findLocalUserAsset({ copilotHome, relativePath = "", sharedItems
       (item) => item.scope === "user" && !item.managedByShared && (item.relativePath === normalized || item.id === normalized)
     ) || null
   );
+}
+
+export function readFullLocalUserAsset({ copilotHome, relativePath = "", sharedItems = [], managedSkills } = {}) {
+  const asset = findLocalUserAsset({ copilotHome, relativePath, sharedItems, managedSkills });
+  if (!asset) return null;
+  let rawContent = asset.content || "";
+  try {
+    rawContent = fs.readFileSync(asset.filePath, "utf8");
+  } catch {
+    // Fall back to preview content if re-read fails.
+  }
+  const references = [];
+  if (asset.kind === "skill") {
+    const refDir = join(dirname(asset.filePath), "references");
+    try {
+      for (const name of fs.readdirSync(refDir).sort()) {
+        if (name.startsWith(".") || !name.endsWith(".md")) continue;
+        const abs = join(refDir, name);
+        try {
+          const stat = fs.statSync(abs);
+          if (!stat.isFile()) continue;
+          references.push({
+            name,
+            relativePath: `references/${name}`,
+            content: fs.readFileSync(abs, "utf8"),
+          });
+        } catch {
+          // Skip unreadable reference files.
+        }
+      }
+    } catch {
+      // references/ directory is optional.
+    }
+  }
+  return { ...asset, rawContent, references };
 }
 
 function verifySafeDeleteTarget(copilotHome, segments) {
