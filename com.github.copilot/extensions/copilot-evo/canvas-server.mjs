@@ -30,6 +30,12 @@ import {
   planUserGraduation,
   refreshRepoGraduationPrStatus,
 } from "./graduation.mjs";
+import {
+  checkForPluginUpdate,
+  dismissPluginUpdate,
+  getInstalledPluginVersion,
+  readCachedUpdateState,
+} from "./update-check.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const UI_ROOT = join(__dirname, "canvas-ui");
@@ -94,11 +100,15 @@ export function createEvoCanvasServer({
   onLocalShareLaunchRequest = null,
   onMemoryUpdateLaunchRequest = null,
   onMineRequest = null,
+  currentVersion = getInstalledPluginVersion(),
+  enableUpdateCheck = false,
+  updateCheckFetch = undefined,
   idleCloseDelayMs = 15_000,
 } = {}) {
   const resolvedCopilotHome = getCopilotHome(copilotHome);
   const resolvedEvoHome = getEvoHome(evoHome, resolvedCopilotHome);
   const resolvedSessionStateDir = getSessionStateDir(sessionStateDir, resolvedCopilotHome);
+  const resolvedVersion = String(currentVersion || getInstalledPluginVersion());
 
   const canvasToken = randomBytes(32).toString("hex");
   const sseClients = new Set();
@@ -109,6 +119,7 @@ export function createEvoCanvasServer({
   let fsWatcher = null;
   let watchTimer = null;
   let idleCloseTimer = null;
+  let updateCheckController = null;
 
   function buildSnapshot() {
     const observedMemories = observeCopilotMemories({
@@ -140,12 +151,17 @@ export function createEvoCanvasServer({
       evoHome: resolvedEvoHome,
       sessionStateDir: resolvedSessionStateDir,
     });
+    const pluginUpdate = readCachedUpdateState({
+      evoHome: resolvedEvoHome,
+      currentVersion: resolvedVersion,
+    });
 
     return {
       evoHome: resolvedEvoHome,
       copilotHome: resolvedCopilotHome,
       currentRepo: getCurrentRepo(),
       currentSession: getSessionInfo(),
+      pluginUpdate,
       observedMemories,
       localAssets,
       shared,
@@ -568,6 +584,13 @@ export function createEvoCanvasServer({
           });
           result = { ok: true, launched: true };
         }
+      } else if (reqUrl.pathname === "/api/update/dismiss") {
+        const pluginUpdate = dismissPluginUpdate({
+          evoHome: resolvedEvoHome,
+          version: String(body.version || ""),
+          currentVersion: resolvedVersion,
+        });
+        result = { ok: true, pluginUpdate };
       } else {
         sendJson(res, 404, { ok: false, error: "Unknown endpoint." });
         return;
@@ -647,6 +670,25 @@ export function createEvoCanvasServer({
         } catch {
           // Ignore fs.watch failures on unsupported filesystems.
         }
+        if (enableUpdateCheck) {
+          updateCheckController?.abort();
+          updateCheckController = new AbortController();
+          const { signal } = updateCheckController;
+          checkForPluginUpdate({
+            evoHome: resolvedEvoHome,
+            currentVersion: resolvedVersion,
+            signal,
+            ...(updateCheckFetch ? { fetchImpl: updateCheckFetch } : {}),
+          })
+            .then((res) => {
+              if (!signal.aborted && res?.updatedCache && res?.updateAvailable) {
+                broadcastUpdate("update-check");
+              }
+            })
+            .catch(() => {
+              // Silent offline fallback
+            });
+        }
         return serverInfo;
       })().catch((err) => {
         serverPromise = null;
@@ -657,6 +699,10 @@ export function createEvoCanvasServer({
   }
 
   async function shutdownServer() {
+    if (updateCheckController) {
+      updateCheckController.abort();
+      updateCheckController = null;
+    }
     if (idleCloseTimer) {
       clearTimeout(idleCloseTimer);
       idleCloseTimer = null;

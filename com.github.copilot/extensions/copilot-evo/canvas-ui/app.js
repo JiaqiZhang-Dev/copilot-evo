@@ -729,6 +729,24 @@
           : "Launch a dedicated session for unmined turns";
     }
 
+    const pluginUpdate = snapshot.pluginUpdate || null;
+    const showUpdate = Boolean(pluginUpdate?.updateAvailable && !pluginUpdate?.dismissed);
+    const updateWrap = $("update-menu-wrap");
+    if (updateWrap) {
+      updateWrap.classList.toggle("hidden", !showUpdate);
+      if (showUpdate) {
+        const latest = String(pluginUpdate.latestVersion || "");
+        const current = String(pluginUpdate.currentVersion || "");
+        $("update-badge-label").textContent = latest ? `v${latest}` : "Update";
+        $("update-cmd-desc").textContent = pluginUpdate.updateCommand || "copilot plugin update copilot-evo";
+        $("update-version-desc").textContent = current && latest ? `v${current} → v${latest}` : "See what changed";
+        const rawReleaseUrl = String(pluginUpdate.releaseUrl || "");
+        $("link-update-release").href = rawReleaseUrl.startsWith("https://github.com/")
+          ? rawReleaseUrl
+          : "https://github.com/JiaqiZhang-Dev/copilot-evo/blob/main/CHANGELOG.md";
+      }
+    }
+
     const baseSettingsUrl = snapshot.observedMemories?.settingsUrl || "https://github.com/settings/copilot/memory";
     const settingsUrl =
       state.scope === "repository" && state.repo !== "all"
@@ -2727,7 +2745,38 @@
       $("btn-capture-menu").setAttribute("aria-expanded", "false");
       $("shared-repo-menu").classList.add("hidden");
       $("btn-shared-repo").setAttribute("aria-expanded", "false");
+      $("update-menu").classList.add("hidden");
+      $("btn-update-menu").setAttribute("aria-expanded", "false");
     }
+
+    // Plugin update menu toggle & actions.
+    $("btn-update-menu").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const wasOpen = !$("update-menu").classList.contains("hidden");
+      closeAllTopbarMenus();
+      if (!wasOpen) {
+        $("update-menu").classList.remove("hidden");
+        $("btn-update-menu").setAttribute("aria-expanded", "true");
+      }
+    });
+    $("btn-update-copy-cmd").addEventListener("click", async () => {
+      closeAllTopbarMenus();
+      const cmd = snapshot?.pluginUpdate?.updateCommand || "copilot plugin update copilot-evo";
+      await copyText(cmd, "Copied! Run in your terminal, then reload extensions.");
+    });
+    $("link-update-release").addEventListener("click", () => {
+      closeAllTopbarMenus();
+    });
+    $("btn-update-dismiss").addEventListener("click", async () => {
+      closeAllTopbarMenus();
+      const version = snapshot?.pluginUpdate?.latestVersion || "";
+      try {
+        await apiPost("/api/update/dismiss", { version });
+        await loadSnapshot();
+      } catch (err) {
+        showToast(err.message || "Failed to dismiss update notice.", true);
+      }
+    });
 
     // Capture mode menu toggle.
     $("btn-capture-menu").addEventListener("click", (e) => {

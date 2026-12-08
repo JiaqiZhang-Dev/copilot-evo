@@ -64,8 +64,9 @@ import {
   USER_GRADUATION_TARGETS,
 } from "./graduation.mjs";
 import { createEvoCanvasServer } from "./canvas-server.mjs";
+import { checkForPluginUpdate, getInstalledPluginVersion } from "./update-check.mjs";
 
-const EXTENSION_VERSION = "0.23.0";
+const EXTENSION_VERSION = getInstalledPluginVersion();
 const PASSIVE_SYNC_THROTTLE_MS = 5 * 60 * 1000;
 
 const copilotHome = getCopilotHome();
@@ -110,6 +111,8 @@ const canvasServer = createEvoCanvasServer({
   evoHome,
   copilotHome,
   sessionStateDir,
+  currentVersion: EXTENSION_VERSION,
+  enableUpdateCheck: true,
   getCurrentRepo: () => detectRepoSlug(lastWorkingDirectory),
   getWorkingDirectory: () => lastWorkingDirectory,
   getSessionInfo: getActiveSessionMeta,
@@ -1119,10 +1122,22 @@ const session = await joinSession({
           sharedItems: sharedList.items,
           managedSkills: sharedManifest.managedSkills || [],
         }).filter((a) => a.scope === "user" && !a.managedByShared);
+        const pluginUpdate = await checkForPluginUpdate({
+          evoHome,
+          currentVersion: EXTENSION_VERSION,
+        });
 
         return JSON.stringify(
           {
             version: EXTENSION_VERSION,
+            pluginUpdate: {
+              currentVersion: pluginUpdate.currentVersion,
+              latestVersion: pluginUpdate.latestVersion,
+              updateAvailable: pluginUpdate.updateAvailable,
+              releaseUrl: pluginUpdate.releaseUrl,
+              updateCommand: pluginUpdate.updateCommand,
+              checkedAt: pluginUpdate.checkedAt,
+            },
             architecture: "native-loading-v2",
             currentRepo: detectRepoSlug(lastWorkingDirectory),
             copilotHome,
