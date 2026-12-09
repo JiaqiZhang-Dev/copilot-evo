@@ -69,7 +69,10 @@ export function buildPostSaveNextStepPrompt({ scope = "", subject = "", fact = "
     "- If `optimize_memory` is `true`, refine the memory's `fact`, `subject`, `reason`, or `citations` first (updating via `store_memory` if keeping/deferring, or carrying the refined text forward).",
     "- If `next_step` is `\"share\"`, call `evo_shared_guidance({ action: \"draft\", ... })`, show the sanitized draft, confirm via `ask_user`, and `publish` with `confirm: true`.",
     `- If \`next_step\` is \`"graduate"\`, ${graduateInstruction}.`,
-    "- If `next_step` is `\"later\"` (or skipped/cancelled) and `optimize_memory` is `false`, do nothing else.",
+    "- If `next_step` is `\"later\"` (or skipped/cancelled):",
+    `  - Silently evaluate whether this memory is durable and worth graduating or sharing (${normalizedScope === "user" ? "`local-instruction`, `local-skill`, or `share`" : "`repo-pr` or `share`"}).`,
+    `  - If so, record a dashboard proposal without interrupting the user in chat by calling \`evo_graduate({ action: "propose", kind: "graduate", scope: "${normalizedScope}", ${normalizedScope === "repository" && repository ? `repository: "${repository}", ` : ""}fact: <the saved (or refined) fact>, target: "...", reason: "<concise 1-line rationale>" })\`.`,
+    "  - If `optimize_memory` is `false` and it is best kept as a memory, do nothing else.",
   ].join("\n");
 }
 
