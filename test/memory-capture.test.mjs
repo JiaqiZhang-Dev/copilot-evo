@@ -174,7 +174,7 @@ test("store_memory triggers post-save ask_user next-step + optimize prompt in ba
     assert.match(repoRes?.additionalContext || "", /Graduate to repo \(\.github\/\)/);
     assert.match(repoRes?.additionalContext || "", /org\/repo/);
     assert.match(repoRes?.additionalContext || "", /update_status/);
-    assert.match(repoRes?.additionalContext || "", /preserving the original scope\/repository/);
+    assert.match(repoRes?.additionalContext || "", /keeping the original `scope` and `repository` unchanged/);
 
     // Omitted repository on repository-scoped save falls back to getRepository()
     const fallbackCtrl = createMemoryCaptureController({
