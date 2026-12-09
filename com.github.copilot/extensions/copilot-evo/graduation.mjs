@@ -277,9 +277,15 @@ function findPotentialDuplicates(existingFiles, candidateText, targetRelativePat
   return duplicates;
 }
 
+function normalizeCitationList(citations) {
+  if (Array.isArray(citations)) return citations;
+  if (typeof citations === "string" && citations.trim()) return [citations.trim()];
+  return [];
+}
+
 function inferApplyToGlob(citations = []) {
   const counts = new Map();
-  for (const raw of citations || []) {
+  for (const raw of normalizeCitationList(citations)) {
     const text = String(raw || "");
     const matches = text.match(/\.[a-z0-9]{1,8}(?=[:\s,)\]]|$)/gi) || [];
     for (const m of matches) {
@@ -315,7 +321,7 @@ export function inspectLocalUserCustomizations({ copilotHome, evoHome } = {}) {
   const resolvedCopilotHome = getCopilotHome(copilotHome);
   const resolvedEvoHome = getEvoHome(evoHome, resolvedCopilotHome);
   const sharedManifest = readSharedManifest(resolvedEvoHome);
-  const managedSkillSet = new Set(sharedManifest.managedSkills || []);
+  const managedSkillSet = new Set((sharedManifest.managedSkills || []).map((s) => String(s).toLowerCase()));
   const files = [];
 
   const rootInstr = path.join(resolvedCopilotHome, "copilot-instructions.md");
@@ -356,7 +362,7 @@ export function inspectLocalUserCustomizations({ copilotHome, evoHome } = {}) {
       skillDir: s.dirName,
       relativePath: `skills/${s.rel}`,
       fullPath: s.full,
-      managedByShared: managedSkillSet.has(s.dirName),
+      managedByShared: managedSkillSet.has(String(s.dirName || "").toLowerCase()),
       description: frontmatter.description || "",
       content,
     });
@@ -453,7 +459,8 @@ export function planUserGraduation({
     // personal skill -> ~/.copilot/skills/<slug>/SKILL.md
     targetRelativePath = `skills/${baseSlug}/SKILL.md`;
     const sharedManifest = readSharedManifest(resolvedEvoHome);
-    if ((sharedManifest.managedSkills || []).includes(baseSlug)) {
+    const managedSkillsLower = new Set((sharedManifest.managedSkills || []).map((s) => String(s).toLowerCase()));
+    if (managedSkillsLower.has(baseSlug.toLowerCase())) {
       conflicts.push(
         `Skill directory "${baseSlug}" is currently managed by shared guidance sync. Choose a different slug.`
       );

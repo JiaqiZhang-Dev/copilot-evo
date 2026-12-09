@@ -1062,7 +1062,7 @@ export async function syncSharedGuidance({
 
 function inferApplyToFromCitations(citations) {
   const extCounts = new Map();
-  for (const raw of citations || []) {
+  for (const raw of normalizeCitationList(citations)) {
     const text = String(raw || "");
     const matches = text.match(/\.[a-z0-9]{1,8}(?=[:\s,)\]]|$)/gi) || [];
     for (const m of matches) {

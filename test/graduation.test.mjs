@@ -16,6 +16,8 @@ import {
   loadMemoryProposals,
   planRepoGraduation,
   planUserGraduation,
+  recommendRepoGraduationTarget,
+  recommendUserGraduationTarget,
   recordMemoryProposal,
   refreshRepoGraduationPrStatus,
   updateRepoGraduationStatus,
@@ -455,6 +457,63 @@ test("Vote-triggered memory proposals record, dismiss, and auto-clear on graduat
       fact: "Nonexistent fact not in any session.",
     });
     assert.equal(unresolvedVote, null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("recommend targets infer applyTo from string citations and block managed skills case-insensitively", () => {
+  const userRec = recommendUserGraduationTarget({
+    scope: "user",
+    subject: "TypeScript style",
+    fact: "Prefer explicit return types on exported functions.",
+    citations: "src/app.ts:42, src/utils.ts:10",
+  });
+  assert.equal(userRec.targetType, "instructions-file");
+  assert.equal(userRec.applyTo, "**/*.ts");
+
+  const repoRec = recommendRepoGraduationTarget({
+    scope: "repository",
+    repository: "acme/app",
+    subject: "Python tests",
+    fact: "Use pytest fixtures for DB setup.",
+    citations: "tests/test_db.py:18",
+  });
+  assert.equal(repoRec.targetType, "instructions-file");
+  assert.equal(repoRec.applyTo, "**/*.py");
+
+  const root = makeTempDir("copilot-evo-grad-case-");
+  try {
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+    fs.mkdirSync(path.join(copilotHome, "skills", "Team-Shared-Skill"), { recursive: true });
+    fs.writeFileSync(
+      path.join(copilotHome, "skills", "Team-Shared-Skill", "SKILL.md"),
+      "---\nname: Team-Shared-Skill\ndescription: Managed\n---\nTeam skill\n",
+      "utf8"
+    );
+    writeJson(path.join(evoHome, "shared-manifest.json"), {
+      version: 1,
+      repo: "org/shared",
+      managedInstructions: [],
+      managedSkills: ["Team-Shared-Skill"],
+      conflicts: [],
+    });
+
+    const conflict = planUserGraduation({
+      copilotHome,
+      evoHome,
+      memory: {
+        id: "m-case",
+        scope: "user",
+        subject: "Team Shared Skill",
+        fact: "Checklist workflow.",
+      },
+      targetType: "skill",
+      slug: "team-shared-skill",
+    });
+    assert.equal(conflict.ok, false);
+    assert.ok(conflict.conflicts.length > 0);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

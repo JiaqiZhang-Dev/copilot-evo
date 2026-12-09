@@ -299,7 +299,8 @@
     const factLen = String(m.fact || "").trim().length;
     const hasSubject = String(m.subject || "").trim().length >= 3;
     const hasEvidence =
-      (Array.isArray(m.citations) && m.citations.length > 0) || String(m.reason || "").trim().length >= 10;
+      (Array.isArray(m.citations) ? m.citations.length > 0 : String(m.citations || "").trim().length > 0) ||
+      String(m.reason || "").trim().length >= 10;
     const clarity = Math.min(100, (factLen >= 25 ? 50 : 25) + (hasSubject ? 20 : 0) + (hasEvidence ? 30 : 0));
 
     const ts = m.lastSeenAt || m.firstSeenAt;
@@ -2413,7 +2414,7 @@
       } else if ((plan.potentialDuplicates || []).length > 0) {
         box.className = "safety-box safety-warn";
         box.textContent = `Similar local guidance found: ${plan.potentialDuplicates
-          .map((d) => `${d.relativePath} (${Math.round((d.overlap || 0) * 100)}% overlap)`)
+          .map((d) => `${d.relativePath} (${Math.round((d.similarity ?? d.overlap ?? 0) * 100)}% overlap)`)
           .join("; ")}. Consider merging before writing.`;
         $("btn-ugrad-apply").disabled = false;
       } else {
@@ -2579,7 +2580,8 @@
     notesEl.value = "";
 
     if (config.mode === "share") {
-      const repoLabel = snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
+      const repoLabel =
+        snapshot?.shared?.config?.repo || snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
       titleEl.textContent = "Share with team";
       descEl.textContent =
         "Copilot will start a new session to check for duplicates, refine phrasing for teammates, and confirm before publishing.";
@@ -2590,7 +2592,8 @@
       notesEl.placeholder = 'e.g. "Apply only to TypeScript repos", "Merge into our PR review skill", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Share with team`;
     } else if (config.mode === "edit-shared") {
-      const repoLabel = snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
+      const repoLabel =
+        snapshot?.shared?.config?.repo || snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
       titleEl.textContent = "Edit in new Copilot session";
       descEl.textContent =
         "Copilot will start a new session to refine this shared guidance, show a diff preview, and confirm before committing and pushing.";
@@ -2598,7 +2601,8 @@
       notesEl.placeholder = 'e.g. "Tighten the rules for TypeScript", "Add a concrete example", or leave blank…';
       submitBtn.innerHTML = `${SPARKLE_SVG}Edit in Copilot`;
     } else if (config.mode === "share-local") {
-      const repoLabel = snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
+      const repoLabel =
+        snapshot?.shared?.config?.repo || snapshot?.shared?.repo || snapshot?.shared?.repoUrl || "connected team repository";
       titleEl.textContent = "Share local file with team";
       descEl.textContent =
         "Copilot will start a new session to check for duplicates, sanitize this local guidance for teammates, and confirm before publishing.";

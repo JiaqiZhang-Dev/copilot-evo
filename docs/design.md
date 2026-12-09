@@ -115,7 +115,7 @@ Promotes a repository memory (`repository` scope) or shared guidance item into c
 ### 5. Manage personal local instructions, skills, and events
 
 - **Local view:** Lists personal `~/.copilot/copilot-instructions.md`, `~/.copilot/instructions/*.md`, and user-authored `~/.copilot/skills/*/SKILL.md` (with `references/*.md` previews), excluding Evo-managed synced Shared items.
-- **Curate in Local:** Inspect rendered content, launch a dedicated Copilot session via **Edit in Copilot** or **Share with team**, or delete personal files with explicit confirmation and symlink-safe containment checks.
+- **Curate in Local:** Inspect rendered content, launch a dedicated Copilot edit session via the inline hint input or **Share with team**, or delete personal files with explicit confirmation and symlink-safe containment checks.
 - **Events view:** Displays a chronological stream of observed memory saves, votes, graduations, and mining activity across sessions.
 
 ## Privacy and governance

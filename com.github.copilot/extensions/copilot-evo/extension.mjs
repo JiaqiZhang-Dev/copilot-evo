@@ -256,7 +256,11 @@ const canvasServer = createEvoCanvasServer({
             "[copilot-evo schedule mining] Configure or review a personal recurring mining automation:",
             "1. Call `list_workflows({})` to check if a Copilot Evo mining automation already exists.",
             "2. If one exists, summarize it and ask via `ask_user` whether to keep, update, or run it now.",
-            "3. Otherwise call `save_workflow` with `user_confirmation: \"dialog\"` (default: global daily at 19:00 local time, named `Daily Copilot Evo Session Mining`, running in a new session with the mining workflow prompt above). Also mention that if GitHub Copilot Dreaming is enabled, teams can use Dreaming instead.",
+            "3. Otherwise call `save_workflow` with `user_confirmation: \"dialog\"` (default: global daily at 19:00 local time, named `Daily Copilot Evo Session Mining`, running in a new session with the mining workflow prompt below). Also mention that if GitHub Copilot Dreaming is enabled, teams can use Dreaming instead.",
+            "",
+            "```markdown",
+            miningKickoffPrompt,
+            "```",
           ].join("\n")
         : [
             `[copilot-evo mine session history] Launch a **new dedicated session** to mine local session history (${scopeNote}) without disturbing active work:`,
