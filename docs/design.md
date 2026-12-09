@@ -73,7 +73,7 @@ Copilot Evo exposes five workflows through its four-tab dashboard (**Memories**,
 
 ### 1. Review Copilot memories
 
-- **Proactive capture & end-of-turn cue:** Supports configurable capture modes (`Default` / `Active` / `Max`) and shows one grouped, non-blocking prompt after a turn with confirmed memory saves (such as **"Copilot saved 2 memories · Review"**).
+- **Proactive capture & post-save prompt:** Supports configurable capture modes (`Default` / `Active` / `Max`), shows one grouped, non-blocking prompt after a turn with confirmed memory saves (such as **"Copilot saved 2 memories · Review"**), and in `Active` and `Max` modes prompts once per turn after `store_memory` with a single `ask_user` form to **Share with team**, **Graduate to local** (`user`) or **Graduate to repo** (`repository`), or **Handle later**, plus an optional **Optimize / refine this memory?** toggle.
 - **Memories view:** Lists observed user (`user`) and repository (`repository`) memories (sorted newest-first by default) with scope, repository, and signal filters, local `vote_memory` counts, vote-triggered AI graduation or revision proposals, and links to personal [GitHub's memory settings](https://github.com/settings/copilot/memory) or repository Copilot Memory settings (`https://github.com/<owner>/<repo>/settings/copilot/memory`) for authoritative inventory and deletion.
 - **Next steps:** Keep a memory as-is, **Graduate to local** (user memories) or **Graduate to repo** (repository memories), or **Share with team**.
 

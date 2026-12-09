@@ -1035,7 +1035,7 @@ const session = await joinSession({
             type: "string",
             enum: CAPTURE_MODES,
             description:
-              "Proactive memory capture mode for action='set': 'passive' (Default — Copilot built-in only), 'balanced' (Active — session-start guidance plus correction & failure-recovery nudges), or 'aggressive' (Max — adds guarded end-of-task memory check).",
+              "Proactive memory capture mode for action='set': 'passive' (Default — Copilot built-in only), 'balanced' (Active — session-start guidance, correction & failure-recovery nudges, plus post-save next-step prompt), or 'aggressive' (Max — adds guarded end-of-task memory check).",
           },
         },
       },
@@ -1043,7 +1043,7 @@ const session = await joinSession({
         const action = args.action || "get";
         const modeLabels = {
           passive: "Default (Copilot built-in only)",
-          balanced: "Active (session-start guidance + correction & failure-recovery nudges)",
+          balanced: "Active (session-start guidance + correction/failure-recovery nudges + post-save next-step prompt)",
           aggressive: "Max (Active + guarded end-of-task memory check)",
         };
         if (action === "set") {
