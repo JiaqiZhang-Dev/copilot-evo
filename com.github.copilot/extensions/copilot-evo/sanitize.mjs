@@ -22,7 +22,7 @@ const REDACT_PATTERNS = [
   /(?<=:\/\/)[^@\s]+:[^@\s]+(?=@)/g,
   /\/home\/[^\s"',;)}\]]+/g,
   /\/Users\/[^\s"',;)}\]]+/g,
-  /[A-Z]:\\Users\\[^\s"',;)}\]]+/g,
+  /[A-Za-z]:[/\\]Users[/\\][^\s"',;)}\]]+/g,
   /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g,
 ];
 
@@ -47,7 +47,7 @@ const LEAK_SCANNERS = [
   { type: "bearer_token", pattern: /Bearer\s+[A-Za-z0-9\-._~+\/]{20,}=*/g, suggest: "process.env.AUTH_TOKEN" },
   { type: "private_key", pattern: /-----BEGIN\s+(?:RSA\s+|EC\s+|DSA\s+|OPENSSH\s+)?PRIVATE\s+KEY-----/g, suggest: "process.env.PRIVATE_KEY_PATH" },
   { type: "db_url", pattern: /(?:mongodb|postgres|postgresql|mysql|redis|amqp):\/\/[^\s"',;)}\]]{10,}/gi, suggest: "process.env.DATABASE_URL" },
-  { type: "local_path", pattern: /(?:\/home\/[a-zA-Z0-9_.-]+\/|\/Users\/[a-zA-Z0-9_.-]+\/|[A-Z]:\\Users\\[a-zA-Z0-9_.-]+\\)/g, suggest: "<user-home>" },
+  { type: "local_path", pattern: /(?:\/home\/[a-zA-Z0-9_.-]+\/|\/Users\/[a-zA-Z0-9_.-]+\/|[A-Za-z]:[/\\]Users[/\\][a-zA-Z0-9_.-]+[/\\])/g, suggest: "<user-home>" },
   { type: "internal_ip", pattern: /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})(?::\d{2,5})?\b/g, suggest: "<internal-host>" },
   { type: "basic_auth", pattern: /:\/\/[^@\s:]+:[^@\s]+@/g, suggest: "process.env.SERVICE_URL" },
 ];

@@ -27,6 +27,15 @@ test("redactString masks tokens, user paths, emails, and basic auth", () => {
   assert.ok(!cleaned.includes("bob"));
   assert.ok(!cleaned.includes("supersecret"));
   assert.ok(!cleaned.includes("alice@company.com"));
+
+  // Lowercase drive letters and forward-slash Windows home paths must also be redacted and caught as leaks.
+  const winVariants = "c:\\Users\\carol\\proj\\a.ts and C:/Users/dave/proj/b.ts and d:/Users/eve/c.js";
+  const redactedWin = redactString(winVariants);
+  assert.ok(!redactedWin.includes("carol"));
+  assert.ok(!redactedWin.includes("dave"));
+  assert.ok(!redactedWin.includes("eve"));
+  assert.equal(scanForLeaks("c:\\Users\\carol\\proj\\a.ts").found, true);
+  assert.equal(scanForLeaks("C:/Users/dave/proj/b.ts").found, true);
 });
 
 test("redactString preserves allowlisted CI paths, noreply emails, and benign env filenames", () => {

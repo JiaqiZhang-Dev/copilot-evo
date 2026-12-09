@@ -677,3 +677,69 @@ test("collectRecentEvents uses real vote timestamps, sync update counts, shared 
     fs.rmSync(tmpEvo, { recursive: true, force: true });
   }
 });
+
+test("recommendShareArtifactType and buildShareDraft infer applyTo from string citations", () => {
+  const mem = {
+    id: "mem-ts-1",
+    scope: "user",
+    subject: "TypeScript rules",
+    fact: "Prefer type-only imports when importing interfaces.",
+    citations: "src/client.ts:14",
+  };
+  assert.equal(recommendShareArtifactType(mem), "path-scoped-instruction");
+  const draft = buildShareDraft({ memory: mem });
+  assert.equal(draft.artifactType, "path-scoped-instruction");
+  assert.equal(draft.applyTo, "**/*.ts");
+});
+
+test("collectRecentEvents includes local/repo graduations and mined sessions using persisted field names", () => {
+  const events = collectRecentEvents({
+    graduations: [
+      {
+        id: "grad-user-1",
+        path: "local-user",
+        sourceType: "user-memory",
+        sourceId: "mem-user-1",
+        targetRelativePath: "instructions/markdown.instructions.md",
+        status: "applied",
+        appliedAt: "2026-12-08T10:00:00.000Z",
+      },
+      {
+        id: "grad-repo-1",
+        path: "repository-pr",
+        sourceType: "repository-memory",
+        sourceId: "mem-repo-1",
+        targetRelativePath: ".github/instructions/build.instructions.md",
+        prUrl: "https://github.com/owner/repo/pull/12",
+        status: "pending",
+        createdAt: "2026-12-08T11:00:00.000Z",
+      },
+    ],
+    mineState: {
+      sessions: {
+        "sess-mined-1": {
+          minedAt: "2026-12-08T12:00:00.000Z",
+          turnOffset: 9,
+          repository: "owner/repo",
+        },
+      },
+    },
+  });
+
+  const userGradEv = events.find((e) => e.id === "grad:grad-user-1");
+  assert.equal(userGradEv?.title, "instructions/markdown.instructions.md");
+  assert.equal(userGradEv?.summary, "Target: instructions/markdown.instructions.md");
+  assert.equal(userGradEv?.memoryId, "mem-user-1");
+  assert.equal(userGradEv?.timestamp, "2026-12-08T10:00:00.000Z");
+
+  const repoGradEv = events.find((e) => e.id === "grad:grad-repo-1");
+  assert.equal(repoGradEv?.title, ".github/instructions/build.instructions.md");
+  assert.equal(repoGradEv?.summary, "Target: .github/instructions/build.instructions.md");
+  assert.equal(repoGradEv?.memoryId, "mem-repo-1");
+  assert.equal(repoGradEv?.prUrl, "https://github.com/owner/repo/pull/12");
+
+  const minedEv = events.find((e) => e.id === "mine:sess-mined-1");
+  assert.equal(minedEv?.timestamp, "2026-12-08T12:00:00.000Z");
+  assert.equal(minedEv?.summary, "Scanned up to turn 9");
+  assert.equal(minedEv?.meta, "owner/repo");
+});

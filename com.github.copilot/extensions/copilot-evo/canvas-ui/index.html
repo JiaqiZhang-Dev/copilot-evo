@@ -62,22 +62,22 @@
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M8.7 1.8 3.6 9h4l-.4 5.2L12.4 7h-4l.3-5.2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
               </svg>
-              <span id="capture-mode-label">Memory: Active</span>
+              <span id="capture-mode-label">Memory: Balanced</span>
               <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
             <div id="capture-menu" class="dropdown-menu hidden" role="menu" aria-label="Memory saving mode">
               <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="passive" aria-checked="false">
-                <span class="dropdown-title">Default</span>
+                <span class="dropdown-title">Passive</span>
                 <span class="dropdown-desc">Copilot's built-in saving only</span>
               </button>
               <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="balanced" aria-checked="true">
-                <span class="dropdown-title">Active · Recommended</span>
+                <span class="dropdown-title">Balanced (Default)</span>
                 <span class="dropdown-desc">Save reminders &amp; post-save next-step prompt</span>
               </button>
               <button class="dropdown-item" type="button" role="menuitemradio" data-capture-mode="aggressive" aria-checked="false">
-                <span class="dropdown-title">Max</span>
+                <span class="dropdown-title">Aggressive</span>
                 <span class="dropdown-desc">Also check for new memories after each task</span>
               </button>
             </div>
@@ -179,6 +179,7 @@
             <button class="chip" type="button" data-event-kind="downvoted">Downvoted</button>
             <button class="chip" type="button" data-event-kind="graduated">Graduated</button>
             <button class="chip" type="button" data-event-kind="shared">Shared</button>
+            <button class="chip" type="button" data-event-kind="synced">Synced</button>
             <button class="chip" type="button" data-event-kind="removed">Removed</button>
             <button class="chip" type="button" data-event-kind="mined">Mined</button>
           </div>
@@ -305,53 +306,6 @@
           <button id="btn-share-refine-copilot" class="btn btn-quiet modal-foot-left" type="button" title="Launch a dedicated Copilot session to rewrite, generalize, or merge with existing shared guidance">Refine in Copilot</button>
           <button class="btn btn-quiet" type="button" data-close-modal="modal-share">Cancel</button>
           <button id="btn-share-publish" class="btn btn-primary" type="button">Share</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Local User Graduation Modal (Path 4a) -->
-    <div id="modal-user-grad" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-user-grad-title">
-      <div class="modal modal-wide">
-        <div class="modal-head">
-          <h2 id="modal-user-grad-title">Graduate User Memory to ~/.copilot/</h2>
-          <button class="btn-close" type="button" data-close-modal="modal-user-grad" aria-label="Close">×</button>
-        </div>
-        <div class="modal-body">
-          <p class="help-text">
-            Promotes this personal user memory directly into your local Copilot customization files so Copilot loads it deterministically across repositories.
-          </p>
-          <div id="ugrad-modal-error" class="safety-box safety-danger hidden"></div>
-          <div class="form-grid">
-            <label class="field">
-              <span>Target asset</span>
-              <select id="ugrad-target-type" class="text-input">
-                <option value="copilot-instructions">~/.copilot/copilot-instructions.md (append)</option>
-                <option value="instructions-file">~/.copilot/instructions/&lt;slug&gt;.instructions.md</option>
-                <option value="skill">~/.copilot/skills/&lt;slug&gt;/SKILL.md</option>
-              </select>
-            </label>
-            <label id="ugrad-slug-field" class="field">
-              <span>Slug / name</span>
-              <input id="ugrad-slug" class="text-input" type="text" placeholder="my-rule" />
-            </label>
-            <label id="ugrad-applyto-field" class="field hidden">
-              <span>applyTo glob</span>
-              <input id="ugrad-applyto" class="text-input" type="text" placeholder="**/*" />
-            </label>
-          </div>
-          <div class="preview-toolbar">
-            <span id="ugrad-target-path" class="mono-path"></span>
-            <button id="btn-ugrad-refresh" class="btn btn-quiet btn-xs" type="button">Check duplicates &amp; preview</button>
-          </div>
-          <div id="ugrad-warnings-box" class="safety-box hidden"></div>
-          <label class="field">
-            <span>Review &amp; edit content to write</span>
-            <textarea id="ugrad-content" class="code-textarea" rows="10"></textarea>
-          </label>
-        </div>
-        <div class="modal-foot">
-          <button class="btn btn-quiet" type="button" data-close-modal="modal-user-grad">Cancel</button>
-          <button id="btn-ugrad-apply" class="btn btn-primary" type="button">Confirm &amp; Write to ~/.copilot/</button>
         </div>
       </div>
     </div>

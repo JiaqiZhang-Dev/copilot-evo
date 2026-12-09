@@ -127,6 +127,7 @@ export function markSessionsMined(evoHome, entries = []) {
         sizeBytes: Number(prev.sizeBytes || 0),
       };
     } else {
+      const repo = item.repository || prev.repository || "";
       state.sessions[id] = {
         minedAt: nowIso,
         lastTimestamp: item.lastTimestamp || prev.lastTimestamp || nowIso,
@@ -134,6 +135,7 @@ export function markSessionsMined(evoHome, entries = []) {
         mtimeMs: Number(item.mtimeMs ?? prev.mtimeMs ?? Date.now()),
         sizeBytes: Number(item.sizeBytes ?? prev.sizeBytes ?? 0),
         latestCheckpoint: item.latestCheckpoint || prev.latestCheckpoint || "",
+        ...(repo ? { repository: repo } : {}),
       };
     }
   }
@@ -555,6 +557,7 @@ export function scanSessionsForMining({
       mtimeMs: item.mtimeMs,
       sizeBytes: item.sizeBytes,
       latestCheckpoint: cpScan.latestCheckpoint,
+      ...(sessionRepo ? { repository: sessionRepo } : {}),
     };
 
     if (eventScan.newTurnsScanned === 0 && cpScan.checkpoints.length === 0) {

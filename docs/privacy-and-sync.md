@@ -15,7 +15,9 @@ Plugin operational metadata lives locally under `~/.copilot/evo/` (or `$COPILOT_
 | `~/.copilot/evo/mine-state.json` | Incremental per-session mining watermarks (`turnOffset`, `lastTimestamp`) and imported external IDs | Never shared |
 | `~/.copilot/evo/graduations.json` | History of local `~/.copilot/` and repository PR graduations (`pending` until merged) | Never shared |
 | `~/.copilot/evo/proposals.json` | Local AI graduation and revision proposals triggered by `vote_memory` | Never shared |
-| `~/.copilot/evo/shared-repo/` | Local Git clone of the connected private shared guidance repository | Synced via Git |
+| `~/.copilot/evo/activity-log.json` | Local audit log of Evo activity events (such as removed shared guidance) shown in the **Events** tab | Never shared |
+| `~/.copilot/evo/update-check.json` | Cached latest plugin version metadata (24-hour TTL) from read-only GitHub release/manifest checks | Never shared |
+| `~/.copilot/evo/shared-repos/<slug>/` | Local Git clone of the connected private shared guidance repository | Synced via Git |
 
 ## Managed `~/.copilot/` Isolation
 
@@ -31,14 +33,15 @@ When pulling from a connected private shared guidance repository, Copilot Evo re
 2. **Non-destructive sharing**: **Share with team** prepares a sanitized, editable copy of a Copilot Memory without modifying or deleting the original memory entry.
 3. **Explicit outbound confirmation**: Publishing, updating, or removing shared guidance, deleting personal `~/.copilot/` files in the **Local** tab (guarded by strict boolean `confirm: true`, case-insensitive managed-skill protection, and symlink/canonical-containment checks), running `copilot memories import`, writing local `~/.copilot/` graduations, and opening repository `.github/` graduation PRs all require explicit user confirmation (`confirm: true`).
 4. **Push-failure rollback**: If pushing a shared guidance commit fails (for example due to branch protection or permission errors), Copilot Evo resets the local clone back to its pre-commit state and keeps the local managed files consistent with the remote.
+5. **Read-only version checks**: `update-check.mjs` sends periodic unauthenticated read-only requests to `api.github.com` and `raw.githubusercontent.com` (cached for 24 hours in `~/.copilot/evo/update-check.json`) to check for newer `copilot-evo` plugin versions without uploading any user data.
 
 ## Redaction & Leak Detection (`sanitize.mjs`)
 
 Every draft prepared for sharing and every publish or update to the shared repository passes through multi-stage sanitization:
 
-- **Pattern Redaction (`redactString`)**: Masks Bearer tokens, OpenAI/Anthropic keys, GitHub PATs (`ghp_`, `gho_`, `github_pat_`), AWS access keys, npm/Slack tokens, JWTs, Azure connection secrets, private key blocks, URL basic-auth credentials, user home paths (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`), email addresses (preserving `noreply@` / `@users.noreply.github.com`), and `.env*` file references.
+- **Pattern Redaction (`redactString`)**: Masks Bearer tokens, OpenAI/Anthropic keys, GitHub PATs (`ghp_`, `gho_`, `github_pat_`), AWS access keys, npm/Slack tokens, JWTs, Azure connection secrets, private key blocks, URL basic-auth credentials, user home paths (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`, `c:/Users/<name>`), and email addresses (preserving `noreply@` / `@users.noreply.github.com`).
 - **Active Leak Scanning (`fullLeakCheck`)**: Blocks publishing or updating shared guidance if any literal secret pattern, internal RFC-1918 IP address (`10.x`, `172.16-31.x`, `192.168.x`), or live secret environment variable value remains in the payload.
-- **Validation Command Allowlist (`isValidationCommandAllowed`)**: Permits only safe verification commands (`node`, `npm`, `npx`, `pytest`, `python`, `dotnet`, `cargo`, `go`) without shell chaining or command substitution.
+- **Validation Command Allowlist (`isValidationCommandAllowed`)**: Permits only safe verification commands (`node`, `npm`, `npx`, `pytest`, `dotnet`, `cargo`, `go test`) without shell chaining or command substitution.
 - **Evidence URL Safety (`normalizeEvidenceLink`)**: Permits only public `https://` URLs without embedded credentials or private hosts (`localhost`, `127.0.0.1`, RFC-1918 IPs, `.local`) and strips sensitive query parameters (`token`, `pat`, `key`, `secret`, `sig`, `auth`).
 
 ## Shared Repository Setup

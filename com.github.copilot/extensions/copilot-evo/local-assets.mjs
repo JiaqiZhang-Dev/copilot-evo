@@ -513,16 +513,22 @@ export function collectRecentEvents({
   }
 
   for (const g of Array.isArray(graduations) ? graduations : []) {
-    const ts = g.updatedAt || g.createdAt;
+    const ts = g.updatedAt || g.createdAt || g.appliedAt;
     if (!ts) continue;
+    const targetPath = g.targetPath || g.targetRelativePath || "";
+    const isMemorySource =
+      !g.sourceType ||
+      g.sourceType === "user-memory" ||
+      g.sourceType === "repository-memory" ||
+      g.sourceType === "memory";
     events.push({
       id: `grad:${g.id}`,
       kind: "graduated",
       label: "Graduated",
-      title: g.title || g.targetPath || "Graduation",
-      summary: g.targetPath ? `Target: ${g.targetPath}` : g.status || "",
+      title: g.title || targetPath || "Graduation",
+      summary: targetPath ? `Target: ${targetPath}` : g.status || "",
       meta: g.path === "repository-pr" ? `Repo PR · ${g.status || "pending"}` : `~/.copilot/ · ${g.status || "applied"}`,
-      memoryId: g.memoryId || "",
+      memoryId: g.memoryId || (isMemorySource ? g.sourceId || "" : ""),
       prUrl: g.prUrl || "",
       timestamp: ts,
     });
@@ -530,14 +536,14 @@ export function collectRecentEvents({
 
   const minedSessions = mineState?.sessions || {};
   for (const [sessionId, info] of Object.entries(minedSessions)) {
-    const ts = info?.lastMinedAt || info?.updatedAt;
+    const ts = info?.lastMinedAt || info?.minedAt || info?.updatedAt;
     if (!ts) continue;
     events.push({
       id: `mine:${sessionId}`,
       kind: "mined",
       label: "Mined",
       title: `Session mined`,
-      summary: `Scanned up to turn ${info.lastTurnIndex ?? 0}`,
+      summary: `Scanned up to turn ${info.lastTurnIndex ?? info.turnOffset ?? 0}`,
       meta: info.repository || "Local session",
       sessionId,
       timestamp: ts,

@@ -151,9 +151,9 @@ const canvasServer = createEvoCanvasServer({
     ].join("\n");
     await activeSession.send({ prompt });
   },
-  onShareLaunchRequest: async ({ memory, sharedRepoUrl, sharedBranch, userNotes }) => {
+  onShareLaunchRequest: async ({ memory, sharedRepoUrl, userNotes }) => {
     if (!activeSession) throw new Error("Active session unavailable.");
-    const dedicatedPrompt = buildDedicatedSharePrompt({ memory, sharedRepoUrl, sharedBranch, userNotes });
+    const dedicatedPrompt = buildDedicatedSharePrompt({ memory, sharedRepoUrl, userNotes });
     const prompt = [
       `[copilot-evo share with team] Launch a dedicated session to refine and share this memory with the team repo (\`${sharedRepoUrl}\`) without disturbing active work:`,
       "",
@@ -167,9 +167,9 @@ const canvasServer = createEvoCanvasServer({
     ].join("\n");
     await activeSession.send({ prompt });
   },
-  onSharedEditLaunchRequest: async ({ item, sharedRepoUrl, sharedBranch, userNotes }) => {
+  onSharedEditLaunchRequest: async ({ item, sharedRepoUrl, userNotes }) => {
     if (!activeSession) throw new Error("Active session unavailable.");
-    const dedicatedPrompt = buildDedicatedSharedEditPrompt({ item, sharedRepoUrl, sharedBranch, userNotes });
+    const dedicatedPrompt = buildDedicatedSharedEditPrompt({ item, sharedRepoUrl, userNotes });
     const prompt = [
       `[copilot-evo edit shared guidance] Launch a dedicated session to edit \`${item?.relativePath || "shared guidance"}\` in the team repo (\`${sharedRepoUrl}\`) without disturbing active work:`,
       "",
@@ -199,9 +199,9 @@ const canvasServer = createEvoCanvasServer({
     ].join("\n");
     await activeSession.send({ prompt });
   },
-  onLocalShareLaunchRequest: async ({ asset, sharedRepoUrl, sharedBranch, userNotes }) => {
+  onLocalShareLaunchRequest: async ({ asset, sharedRepoUrl, userNotes }) => {
     if (!activeSession) throw new Error("Active session unavailable.");
-    const dedicatedPrompt = buildDedicatedLocalSharePrompt({ asset, sharedRepoUrl, sharedBranch, userNotes });
+    const dedicatedPrompt = buildDedicatedLocalSharePrompt({ asset, sharedRepoUrl, userNotes });
     const prompt = [
       `[copilot-evo share local with team] Launch a dedicated session to share a sanitized copy of \`~/.copilot/${asset?.relativePath || "local file"}\` with the team repo (\`${sharedRepoUrl}\`) without disturbing active work:`,
       "",
@@ -256,7 +256,11 @@ const canvasServer = createEvoCanvasServer({
             "[copilot-evo schedule mining] Configure or review a personal recurring mining automation:",
             "1. Call `list_workflows({})` to check if a Copilot Evo mining automation already exists.",
             "2. If one exists, summarize it and ask via `ask_user` whether to keep, update, or run it now.",
-            "3. Otherwise call `save_workflow` with `user_confirmation: \"dialog\"` (default: global daily at 19:00 local time, named `Daily Copilot Evo Session Mining`, running in a new session with the mining workflow prompt above). Also mention that if GitHub Copilot Dreaming is enabled, teams can use Dreaming instead.",
+            "3. Otherwise call `save_workflow` with `user_confirmation: \"dialog\"` (default: global daily at 19:00 local time, named `Daily Copilot Evo Session Mining`, running in a new session with the mining workflow prompt below). Also mention that if GitHub Copilot Dreaming is enabled, teams can use Dreaming instead.",
+            "",
+            "```markdown",
+            miningKickoffPrompt,
+            "```",
           ].join("\n")
         : [
             `[copilot-evo mine session history] Launch a **new dedicated session** to mine local session history (${scopeNote}) without disturbing active work:`,
@@ -1028,7 +1032,7 @@ const session = await joinSession({
     {
       name: "evo_config",
       description:
-        "Inspect or update local Copilot Evo settings, including proactive memory capture mode ('passive' = Default, 'balanced' = Active, 'aggressive' = Max) and shared guidance repository status.",
+        "Inspect or update local Copilot Evo settings, including proactive memory capture mode ('passive' = Passive, 'balanced' = Balanced (Default), 'aggressive' = Aggressive) and shared guidance repository status.",
       parameters: {
         type: "object",
         properties: {
@@ -1041,16 +1045,16 @@ const session = await joinSession({
             type: "string",
             enum: CAPTURE_MODES,
             description:
-              "Proactive memory capture mode for action='set': 'passive' (Default — Copilot built-in only), 'balanced' (Active — session-start guidance, correction & failure-recovery nudges, plus post-save next-step prompt), or 'aggressive' (Max — adds guarded end-of-task memory check).",
+              "Proactive memory capture mode for action='set': 'passive' (Passive — Copilot built-in only), 'balanced' (Balanced (Default) — session-start guidance, correction & failure-recovery nudges, plus post-save next-step prompt), or 'aggressive' (Aggressive — adds guarded end-of-task memory check).",
           },
         },
       },
       handler: async (args = {}) => {
         const action = args.action || "get";
         const modeLabels = {
-          passive: "Default (Copilot built-in only)",
-          balanced: "Active (session-start guidance + correction/failure-recovery nudges + post-save next-step prompt)",
-          aggressive: "Max (Active + guarded end-of-task memory check)",
+          passive: "Passive (Copilot built-in only)",
+          balanced: "Balanced (Default — session-start guidance + correction/failure-recovery nudges + post-save next-step prompt)",
+          aggressive: "Aggressive (Balanced + guarded end-of-task memory check)",
         };
         if (action === "set") {
           const requested = String(args.captureMode || "").trim().toLowerCase();
@@ -1095,7 +1099,6 @@ const session = await joinSession({
             sharedGuidance: {
               connected: sharedList.connected,
               repo: sharedConfig.repo || "",
-              branch: sharedConfig.branch || "",
               lastSyncAt: sharedConfig.lastSyncAt || "",
             },
             paths: {
