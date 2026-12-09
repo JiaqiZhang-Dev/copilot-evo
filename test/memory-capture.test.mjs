@@ -173,6 +173,20 @@ test("store_memory triggers post-save ask_user next-step + optimize prompt in ba
     });
     assert.match(repoRes?.additionalContext || "", /Graduate to repo \(\.github\/\)/);
     assert.match(repoRes?.additionalContext || "", /org\/repo/);
+    assert.match(repoRes?.additionalContext || "", /update_status/);
+    assert.match(repoRes?.additionalContext || "", /keeping the original `scope` and `repository` unchanged/);
+
+    // Omitted repository on repository-scoped save falls back to getRepository()
+    const fallbackCtrl = createMemoryCaptureController({
+      evoHome: root,
+      getRepository: () => "org/detected-repo",
+    });
+    fallbackCtrl.onUserPromptSubmitted({ prompt: "Remember this repo pitfall" });
+    const omittedRepoRes = fallbackCtrl.onPostToolUse({
+      toolName: "store_memory",
+      toolArgs: { scope: "repository", subject: "build", fact: "Run build before test." },
+    });
+    assert.match(omittedRepoRes?.additionalContext || "", /repository: "org\/detected-repo"/);
 
     // Direct helper check
     const helperPrompt = buildPostSaveNextStepPrompt({ scope: "user", subject: "git", fact: "Never force push." });
