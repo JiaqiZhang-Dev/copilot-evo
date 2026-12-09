@@ -54,8 +54,8 @@ export function buildPostSaveNextStepPrompt({ scope = "", subject = "", fact = "
       : "Graduate to repo (.github/)";
   const graduateInstruction =
     normalizedScope === "user"
-      ? 'graduate this memory into `~/.copilot/` via `evo_graduate` (`path: "local-user"`) directly inline after confirmation'
-      : `graduate this memory into \`${repository || "the target repository"}\` \`.github/\` via \`evo_graduate\` (\`path: "repository-pr"\`) directly inline after confirmation`;
+      ? 'plan with `evo_graduate` (`path: "local-user"`, `action: "plan"`), confirm with the user, then apply (`confirm: true`) into `~/.copilot/`'
+      : `plan with \`evo_graduate\` (\`path: "repository-pr"\`, \`action: "plan"\`) in \`${repository || "the target repository"}\`, confirm with the user, switch to a clean branch or isolated worktree so active work stays clean, apply (\`confirm: true\`), commit/push/open a PR, and attach the PR URL via \`action: "update_status"\``;
 
   return [
     `[Copilot Evo] Memory saved (${normalizedScope}${cleanSubject ? ` · ${cleanSubject}` : ""})${cleanFact ? `: "${cleanFact}"` : ""}.`,
@@ -66,7 +66,7 @@ export function buildPostSaveNextStepPrompt({ scope = "", subject = "", fact = "
     "   - `{ \"const\": \"later\", \"title\": \"Handle later\" }`",
     "2. `optimize_memory` (boolean, default `false`, title `\"Optimize / refine this memory?\"` — optional polish for wording, scope, or citations).",
     "After the user responds (handle everything directly inline in this session; do NOT call `create_session`):",
-    "- If `optimize_memory` is `true`, refine the memory's `fact`, `subject`, `reason`, or `citations` first (updating via `store_memory` if keeping/deferring, or carrying the refined text forward).",
+    "- If `optimize_memory` is `true`, refine the memory's `fact`, `subject`, `reason`, or `citations` first (preserving the original scope/repository, or if scope changed, recomputing and reconfirming the matching `local-user` vs `repository-pr` destination before planning; update via `store_memory` if deferring, or carry the refined text forward).",
     "- If `next_step` is `\"share\"`, call `evo_shared_guidance({ action: \"draft\", ... })`, show the sanitized draft, confirm via `ask_user`, and `publish` with `confirm: true`.",
     `- If \`next_step\` is \`"graduate"\`, ${graduateInstruction}.`,
     "- If `next_step` is `\"later\"` (or skipped/cancelled):",
