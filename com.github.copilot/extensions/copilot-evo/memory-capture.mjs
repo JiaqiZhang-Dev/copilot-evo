@@ -105,6 +105,7 @@ export function saveCaptureConfig(evoHome, { mode } = {}) {
 
 export function createMemoryCaptureController({
   evoHome,
+  getRepository = null,
   nudgeCooldownTurns = 3,
   saveSuppressionTurns = 2,
   reflectCooldownTurns = 6,
@@ -186,12 +187,15 @@ export function createMemoryCaptureController({
       if (mode !== "passive" && state.lastPostSavePromptTurn !== state.turnCount) {
         state.lastPostSavePromptTurn = state.turnCount;
         const parsedArgs = parseToolArgs(input?.toolArgs) || {};
+        const resolvedRepo =
+          String(parsedArgs.repository || input?.repository || "").trim() ||
+          (typeof getRepository === "function" ? String(getRepository() || "").trim() : "");
         return {
           additionalContext: buildPostSaveNextStepPrompt({
             scope: parsedArgs.scope,
             subject: parsedArgs.subject,
             fact: parsedArgs.fact,
-            repository: parsedArgs.repository,
+            repository: resolvedRepo,
           }),
         };
       }
