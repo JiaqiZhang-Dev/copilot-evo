@@ -52,10 +52,14 @@ export function buildPostSaveNextStepPrompt({ scope = "", subject = "", fact = "
     normalizedScope === "user"
       ? "Graduate to local (~/.copilot/)"
       : "Graduate to repo (.github/)";
+  const responseHandlingNote =
+    normalizedScope === "user"
+      ? "After the user responds (handle everything directly inline in this session; do NOT call `create_session`):"
+      : "After the user responds (handle `optimize_memory`, `\"share\"`, and `\"later\"` inline in this session; for `\"graduate\"`, launch a new dedicated session):";
   const graduateInstruction =
     normalizedScope === "user"
       ? 'plan with `evo_graduate` (`path: "local-user"`, `action: "plan"`), confirm with the user, then apply (`confirm: true`) into `~/.copilot/`'
-      : `plan with \`evo_graduate\` (\`path: "repository-pr"\`, \`action: "plan"\`) in \`${repository || "the target repository"}\`, confirm with the user, switch to a clean branch or isolated worktree so active work stays clean, apply (\`confirm: true\`), commit/push/open a PR, and attach the PR URL via \`action: "update_status"\``;
+      : `launch a **new dedicated session** in \`${repository || "the target repository"}\` (using \`create_session\` if available, or directing the user to open a new session and run \`/evo-graduate\` if unavailable; do NOT switch branches or run repository PR graduation inline in active work) to plan with \`evo_graduate\` (\`path: "repository-pr"\`, \`action: "plan"\`), confirm with the user, apply (\`confirm: true\`) on a clean branch, commit/push/open a PR, and attach the PR URL via \`action: "update_status"\``;
 
   return [
     `[Copilot Evo] Memory saved (${normalizedScope}${cleanSubject ? ` · ${cleanSubject}` : ""})${cleanFact ? `: "${cleanFact}"` : ""}.`,
@@ -65,7 +69,7 @@ export function buildPostSaveNextStepPrompt({ scope = "", subject = "", fact = "
     `   - \`{ "const": "graduate", "title": "${graduateLabel}" }\``,
     "   - `{ \"const\": \"later\", \"title\": \"Handle later\" }`",
     "2. `optimize_memory` (boolean, default `false`, title `\"Optimize / refine this memory?\"` — optional polish for wording, scope, or citations).",
-    "After the user responds (handle everything directly inline in this session; do NOT call `create_session`):",
+    responseHandlingNote,
     "- If `optimize_memory` is `true`, refine the memory's `fact`, `subject`, `reason`, or `citations` first while keeping the original `scope` and `repository` unchanged (update via `store_memory` if deferring, or carry the refined text forward).",
     "- If `next_step` is `\"share\"`, call `evo_shared_guidance({ action: \"draft\", ... })`, show the sanitized draft, confirm via `ask_user`, and `publish` with `confirm: true`.",
     `- If \`next_step\` is \`"graduate"\`, ${graduateInstruction}.`,

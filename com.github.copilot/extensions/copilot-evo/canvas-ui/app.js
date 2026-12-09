@@ -51,7 +51,6 @@
   let activeShareDraft = null;
   let shareDraftRequestSeq = 0;
   const inFlightShares = new Set();
-  let activeUserGradMemory = null;
   let activeRemoveSharedItem = null;
   let activeDeleteLocalAsset = null;
   const sharedEditPrompts = new Map();
@@ -734,8 +733,8 @@
 
     // Capture mode & unmined sessions indicator.
     const captureMode = snapshot.capture?.mode || "balanced";
-    const captureLabels = { passive: "Default", balanced: "Active", aggressive: "Max" };
-    $("capture-mode-label").textContent = `Memory: ${captureLabels[captureMode] || "Active"}`;
+    const captureLabels = { passive: "Passive", balanced: "Balanced", aggressive: "Aggressive" };
+    $("capture-mode-label").textContent = `Memory: ${captureLabels[captureMode] || "Balanced"}`;
     document.querySelectorAll("#capture-menu [data-capture-mode]").forEach((btn) => {
       const active = btn.dataset.captureMode === captureMode;
       btn.classList.toggle("is-active", active);
@@ -1297,46 +1296,6 @@
       if (selectedEl) {
         selectedEl.scrollIntoView({ block: "center", behavior: "smooth" });
       }
-    });
-  }
-
-  function renderEventDetail(ev) {
-    const pane = $("detail-content");
-    if (!ev) {
-      pane.innerHTML = "";
-      return;
-    }
-    pane.innerHTML = `
-      <div class="detail-top">
-        <div class="detail-head-main">
-          <h2>${escapeHtml(ev.title)}</h2>
-          <div class="detail-meta-line">
-            ${[escapeHtml(ev.kind), escapeHtml(ev.meta || ""), ev.timestamp ? escapeHtml(formatLocalTime(ev.timestamp)) : ""]
-              .filter(Boolean)
-              .join(" · ")}
-          </div>
-        </div>
-        <div class="detail-actions">
-          ${ev.memoryId ? `<button id="btn-event-open-memory" class="btn btn-xs btn-primary" type="button">View memory</button>` : ""}
-          ${ev.prUrl ? `<a class="btn btn-xs btn-quiet" href="${escapeHtml(ev.prUrl)}" target="_blank" rel="noopener noreferrer">Open PR ↗</a>` : ""}
-          <button id="btn-close-detail" class="btn btn-xs btn-quiet" type="button">Close</button>
-        </div>
-      </div>
-      ${ev.summary ? `<div class="detail-box">${escapeHtml(ev.summary)}</div>` : ""}
-    `;
-    $("btn-close-detail")?.addEventListener("click", () => {
-      state.selectedId = "";
-      render();
-    });
-    $("btn-event-open-memory")?.addEventListener("click", () => {
-      state.tab = "memories";
-      state.scope = "all";
-      state.repo = "all";
-      state.signal = "all";
-      state.search = "";
-      $("search-input").value = "";
-      state.selectedId = ev.memoryId;
-      render();
     });
   }
 
@@ -2017,10 +1976,9 @@
       renderLocalDetail(selectedItem);
     } else if (state.tab === "events") {
       currentItems = getFilteredEvents();
-      selectedItem = currentItems.find((e) => e.id === state.selectedId) || null;
-      if (state.selectedId && !selectedItem) state.selectedId = "";
+      state.selectedId = "";
       renderEventsList(currentItems);
-      renderEventDetail(selectedItem);
+      $("detail-content").innerHTML = "";
     } else {
       currentItems = getFilteredShared();
       selectedItem = currentItems.find((i) => (i.id || i.relativePath) === state.selectedId) || null;
@@ -2383,86 +2341,6 @@
     };
     closeModal("modal-share");
     publishShareInBackground(job);
-  }
-
-  // ---- Local User Graduation Modal (Path 4a) ----
-  function syncUserGradFields() {
-    const type = $("ugrad-target-type").value;
-    $("ugrad-slug-field").classList.toggle("hidden", type === "copilot-instructions");
-    $("ugrad-applyto-field").classList.toggle("hidden", type !== "instructions-file");
-  }
-
-  async function refreshUserGradPlan() {
-    if (!activeUserGradMemory) return;
-    syncUserGradFields();
-    setModalError("ugrad-modal-error", "");
-    try {
-      const plan = await apiPost("/api/graduate/user-plan", {
-        memoryId: activeUserGradMemory.id,
-        targetType: $("ugrad-target-type").value,
-        slug: $("ugrad-slug").value.trim(),
-        applyTo: $("ugrad-applyto").value.trim(),
-      });
-      $("ugrad-target-path").textContent = plan.targetRelativePath || "";
-      $("ugrad-content").value = plan.proposedContent || "";
-
-      const box = $("ugrad-warnings-box");
-      if ((plan.conflicts || []).length > 0) {
-        box.className = "safety-box safety-danger";
-        box.textContent = plan.conflicts.join(" ");
-        $("btn-ugrad-apply").disabled = true;
-      } else if ((plan.potentialDuplicates || []).length > 0) {
-        box.className = "safety-box safety-warn";
-        box.textContent = `Similar local guidance found: ${plan.potentialDuplicates
-          .map((d) => `${d.relativePath} (${Math.round((d.similarity ?? d.overlap ?? 0) * 100)}% overlap)`)
-          .join("; ")}. Consider merging before writing.`;
-        $("btn-ugrad-apply").disabled = false;
-      } else {
-        box.className = "safety-box safety-ok";
-        box.textContent = `Ready to ${plan.writeMode || "write"} ~/.copilot/${plan.targetRelativePath}. ${plan.effectNote || ""}`;
-        $("btn-ugrad-apply").disabled = false;
-      }
-    } catch (err) {
-      setModalError("ugrad-modal-error", err.message);
-      showToast(err.message, true);
-    }
-  }
-
-  async function openUserGradModal(memory) {
-    setModalError("ugrad-modal-error", "");
-    activeUserGradMemory = memory;
-    $("ugrad-target-type").value = "copilot-instructions";
-    $("ugrad-slug").value = "";
-    $("ugrad-applyto").value = "**/*";
-    openModal("modal-user-grad");
-    await refreshUserGradPlan();
-  }
-
-  async function handleUserGradApply() {
-    if (!activeUserGradMemory) return;
-    setModalError("ugrad-modal-error", "");
-    const btn = $("btn-ugrad-apply");
-    btn.disabled = true;
-    btn.textContent = "Writing…";
-    try {
-      const res = await apiPost("/api/graduate/user-apply", {
-        memoryId: activeUserGradMemory.id,
-        targetType: $("ugrad-target-type").value,
-        slug: $("ugrad-slug").value.trim(),
-        applyTo: $("ugrad-applyto").value.trim(),
-        content: $("ugrad-content").value,
-        confirm: true,
-      });
-      closeModal("modal-user-grad");
-      await loadSnapshot();
-      showToast(`Graduated locally to ~/.copilot/${res.targetRelativePath}.`);
-    } catch (err) {
-      setModalError("ugrad-modal-error", err.message);
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Confirm & Write to ~/.copilot/";
-    }
   }
 
   // ---- Remove Shared Item Modal ----
@@ -2929,7 +2807,7 @@
         try {
           const res = await apiPost("/api/capture-config", { mode });
           if (res.ok) {
-            const labels = { passive: "Default", balanced: "Active", aggressive: "Max" };
+            const labels = { passive: "Passive", balanced: "Balanced", aggressive: "Aggressive" };
             showToast(`Memory saving set to ${labels[mode] || mode}.`);
             await loadSnapshot();
           } else {
@@ -3017,10 +2895,6 @@
         openCopilotLaunchModal({ mode: "share", memory: activeShareMemory, proposal: activeShareProposal });
       }
     });
-
-    $("ugrad-target-type").addEventListener("change", refreshUserGradPlan);
-    $("btn-ugrad-refresh").addEventListener("click", refreshUserGradPlan);
-    $("btn-ugrad-apply").addEventListener("click", handleUserGradApply);
 
     $("btn-remove-shared-confirm").addEventListener("click", handleRemoveSharedConfirm);
     $("btn-delete-local-confirm").addEventListener("click", handleDeleteLocalConfirm);

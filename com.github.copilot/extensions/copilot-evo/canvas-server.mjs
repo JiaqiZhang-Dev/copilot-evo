@@ -457,7 +457,6 @@ export function createEvoCanvasServer({
               await onShareLaunchRequest({
                 memory,
                 sharedRepoUrl: sharedConfig.repo,
-                sharedBranch: sharedConfig.branch || "",
                 userNotes: String(body.userNotes || "").trim(),
               });
               result = { ok: true, launched: true };
@@ -483,7 +482,6 @@ export function createEvoCanvasServer({
               await onSharedEditLaunchRequest({
                 item,
                 sharedRepoUrl: sharedConfig.repo,
-                sharedBranch: sharedConfig.branch || "",
                 userNotes: String(body.userNotes || "").trim(),
               });
               result = { ok: true, launched: true };
@@ -571,7 +569,6 @@ export function createEvoCanvasServer({
               await onLocalShareLaunchRequest({
                 asset,
                 sharedRepoUrl: sharedConfig.repo,
-                sharedBranch: sharedConfig.branch || "",
                 userNotes: String(body.userNotes || "").trim(),
               });
               result = { ok: true, launched: true };

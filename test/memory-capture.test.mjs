@@ -165,13 +165,16 @@ test("store_memory triggers post-save ask_user next-step + optimize prompt in ba
       undefined
     );
 
-    // Next turn with repository scope shows Graduate to repo (.github/)
+    // Next turn with repository scope shows Graduate to repo (.github/) and requires a dedicated session for repo PR graduation
     activeCtrl.onUserPromptSubmitted({ prompt: "Remember to run pnpm test in this repo" });
     const repoRes = activeCtrl.onPostToolUse({
       toolName: "store_memory",
       toolArgs: { scope: "repository", repository: "org/repo", subject: "testing", fact: "Run pnpm test." },
     });
     assert.match(repoRes?.additionalContext || "", /Graduate to repo \(\.github\/\)/);
+    assert.match(repoRes?.additionalContext || "", /new dedicated session/);
+    assert.match(repoRes?.additionalContext || "", /do NOT switch branches or run repository PR graduation inline/);
+    assert.doesNotMatch(repoRes?.additionalContext || "", /do NOT call `create_session`/);
     assert.match(repoRes?.additionalContext || "", /org\/repo/);
     assert.match(repoRes?.additionalContext || "", /update_status/);
     assert.match(repoRes?.additionalContext || "", /keeping the original `scope` and `repository` unchanged/);
