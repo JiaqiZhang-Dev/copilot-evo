@@ -77,7 +77,10 @@ fs.mkdirSync(evoHome, { recursive: true });
 let lastWorkingDirectory = process.cwd();
 let activeSession = null;
 const turnMemoryTracker = createTurnMemoryTracker();
-const memoryCapture = createMemoryCaptureController({ evoHome });
+const memoryCapture = createMemoryCaptureController({
+  evoHome,
+  getRepository: () => detectRepoSlug(lastWorkingDirectory),
+});
 
 function getActiveSessionMeta() {
   const repo = detectRepoSlug(lastWorkingDirectory);
@@ -886,12 +889,15 @@ const session = await joinSession({
           return JSON.stringify(loadGraduations(evoHome), null, 2);
         }
         if (args.action === "propose") {
+          const proposeScope = String(args.scope || "").trim().toLowerCase();
           const res = recordMemoryProposal({
             evoHome,
             copilotHome,
             memoryId: args.memoryId || "",
             scope: args.scope || "",
-            repository: args.repository || "",
+            repository:
+              args.repository ||
+              (proposeScope === "repository" ? detectRepoSlug(lastWorkingDirectory) : ""),
             fact: args.fact || "",
             kind: args.kind || "",
             target: args.target || "",
