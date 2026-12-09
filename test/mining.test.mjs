@@ -435,3 +435,42 @@ test("scanSessionsForMining paginates without a max cap and supports topic query
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("markSessionsMined persists repository from scan watermarks and preserves it when later watermarks omit it", () => {
+  const root = makeTempDir("copilot-evo-mine-repo-watermark-");
+  try {
+    const evoHome = path.join(root, "evo");
+    const sessionStateDir = path.join(root, "session-state");
+    const sessDir = path.join(sessionStateDir, "sess-repo-1");
+    fs.mkdirSync(sessDir, { recursive: true });
+    fs.writeFileSync(path.join(sessDir, "workspace.yaml"), "repository: acme/payments\n", "utf8");
+    writeJsonl(path.join(sessDir, "events.jsonl"), [
+      { type: "session.start", timestamp: "2026-12-09T01:00:00Z", data: { pad: "x".repeat(220) } },
+      { type: "user.message", timestamp: "2026-12-09T01:01:00Z", data: { content: "Always run npm test before push." } },
+    ]);
+
+    const scan = scanSessionsForMining({ evoHome, sessionStateDir });
+    assert.equal(scan.watermarks.length, 1);
+    assert.equal(scan.watermarks[0].repository, "acme/payments");
+
+    markSessionsMined(evoHome, scan.watermarks);
+    const saved = loadMineState(evoHome);
+    assert.equal(saved.sessions["sess-repo-1"]?.repository, "acme/payments");
+
+    // A later watermark omitting repository must preserve the previously stored repository.
+    markSessionsMined(evoHome, [
+      {
+        sessionId: "sess-repo-1",
+        turnOffset: 2,
+        lastTimestamp: "2026-12-09T02:00:00Z",
+        mtimeMs: Date.now(),
+        sizeBytes: 512,
+      },
+    ]);
+    const reloaded = loadMineState(evoHome);
+    assert.equal(reloaded.sessions["sess-repo-1"]?.repository, "acme/payments");
+    assert.equal(reloaded.sessions["sess-repo-1"]?.turnOffset, 2);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
