@@ -2,6 +2,25 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.24.0] - 2026-12-09
+
+### Added
+- **Built-in plugin update check (`update-check.mjs`)**: Added cached (24-hour TTL in `~/.copilot/evo/update-check.json`) read-only GitHub version checks surfaced in the Canvas header menu and `evo_status`, with dismissal support (`#19`).
+- **Post-save next-step & optimize prompt**: Added a once-per-turn `ask_user` prompt after `store_memory` saves in `Balanced` and `Aggressive` modes to **Share with team**, **Graduate to local/repo**, or **Handle later** (with optional wording/scope refinement), automatically staging a dashboard proposal when deferred and isolating repository PR graduation in a new dedicated session (`#23`, `#24`, `#25`, `#29`).
+- **Direct async Share flow & standalone shared drafts**: Added background share publishing and standalone shared guidance drafting in the Canvas dashboard, plus a `Synced` filter chip on the **Events** tab (`#21`, `#29`).
+- **CodeQL analysis workflow**: Added `.github/workflows/codeql.yml` for automated code scanning (`#28`).
+
+### Changed
+- **Aligned capture mode labels**: Renamed UI, `evo_config`, `/evo-config`, and documentation capture mode labels from `Default` / `Active` / `Max` to `Passive` / `Balanced (Default)` / `Aggressive` to match `DEFAULT_CAPTURE_MODE = "balanced"` (`#29`).
+- **Simplified Mine menu & uncapped session scanning**: Replaced fixed `7` / `30` day Mine menu options with **Mine now** across all unmined sessions and removed the artificial mining session count cap (`#18`).
+- **Streamlined Local tab & removed dead Canvas UI**: Removed the redundant top-bar **Edit in Copilot** button on the **Local** tab in favor of the inline hint input, and removed unreachable `modal-user-grad` / `renderEventDetail` UI code and unused `sharedConfig.branch` plumbing (`#20`, `#29`).
+- **Updated documentation & branding**: Documented Copilot CLI experimental mode prerequisites, aligned `README.md`, `docs/`, `SECURITY.md`, `AGENTS.md`, `CONTRIBUTING.md`, and `SKILL.md` with current modules and storage paths, and refined the interwoven double-helix logo SVG (`#15`, `#17`, `#26`, `#29`).
+
+### Fixed
+- **Citation normalization & target inference**: Normalized string `citations` before inferring `applyTo` globs and recommended share/graduation targets in `graduation.mjs`, `shared-guidance.mjs`, and Canvas clarity scoring (`#29`).
+- **Events timeline & mining watermark persistence**: Aligned `collectRecentEvents` with persisted graduation (`appliedAt`, `targetRelativePath`, `sourceId`) and `mine-state.json` (`minedAt`, `turnOffset`, `repository`) fields, preserved `repository` across mining watermarks, and fixed real vote timestamps and sync counts (`#21`, `#29`).
+- **Sanitization, managed-skill safety, & prompts**: Expanded Windows user-home path redaction and leak scanning to lowercase drive letters and forward slashes, matched Evo-managed shared skills case-insensitively during local graduation, included the mining workflow prompt in scheduled mining instructions, preserved `references/*.md` on content overrides for repo-targeted skills, and fixed the Canvas launch modal repo label (`#14`, `#22`, `#29`).
+
 ## [0.23.0] - 2026-12-08
 
 ### Added
