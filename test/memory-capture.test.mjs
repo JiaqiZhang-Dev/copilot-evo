@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   AGENT_STOP_REFLECTION_PROMPT,
+  buildPostSaveNextStepPrompt,
   CORRECTION_NUDGE_CONTEXT,
   createMemoryCaptureController,
   readCaptureConfig,
@@ -117,6 +118,64 @@ test("countUnminedSessions counts recent sessions with new activity and drops th
     // Appending new turns makes it unmined again
     fs.appendFileSync(eventsPath, `${JSON.stringify({ type: "user.message", data: { content: "new turn" } })}\n`, "utf8");
     assert.equal(countUnminedSessions({ evoHome, sessionStateDir, days: 7 }), 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("store_memory triggers post-save ask_user next-step + optimize prompt in balanced/aggressive modes (once per turn) and is disabled in passive mode", () => {
+  const root = makeTempDir("copilot-evo-post-save-");
+  try {
+    // Passive mode suppresses post-save prompt
+    saveCaptureConfig(root, { mode: "passive" });
+    const passiveCtrl = createMemoryCaptureController({ evoHome: root });
+    passiveCtrl.onUserPromptSubmitted({ prompt: "Always use single quotes" });
+    assert.equal(
+      passiveCtrl.onPostToolUse({
+        toolName: "store_memory",
+        toolArgs: JSON.stringify({ scope: "user", subject: "style", fact: "Use single quotes." }),
+      }),
+      undefined
+    );
+
+    // Balanced (Active) mode prompts once per turn with scope-aware Graduate label + optimize_memory toggle
+    saveCaptureConfig(root, { mode: "balanced" });
+    const activeCtrl = createMemoryCaptureController({ evoHome: root });
+    activeCtrl.onUserPromptSubmitted({ prompt: "Always use single quotes" });
+
+    const userRes = activeCtrl.onPostToolUse({
+      toolName: "store_memory",
+      toolArgs: JSON.stringify({ scope: "user", subject: "style", fact: "Use single quotes." }),
+    });
+    assert.match(userRes?.additionalContext || "", /ask_user/);
+    assert.match(userRes?.additionalContext || "", /omit `default`/);
+    assert.match(userRes?.additionalContext || "", /do NOT call `create_session`/);
+    assert.match(userRes?.additionalContext || "", /Share with team/);
+    assert.match(userRes?.additionalContext || "", /Graduate to local \(~\/\.copilot\/\)/);
+    assert.match(userRes?.additionalContext || "", /Handle later/);
+    assert.match(userRes?.additionalContext || "", /optimize_memory/);
+
+    // Second store_memory in the same turn is suppressed
+    assert.equal(
+      activeCtrl.onPostToolUse({
+        toolName: "store_memory",
+        toolArgs: { scope: "user", subject: "style", fact: "Another preference." },
+      }),
+      undefined
+    );
+
+    // Next turn with repository scope shows Graduate to repo (.github/)
+    activeCtrl.onUserPromptSubmitted({ prompt: "Remember to run pnpm test in this repo" });
+    const repoRes = activeCtrl.onPostToolUse({
+      toolName: "store_memory",
+      toolArgs: { scope: "repository", repository: "org/repo", subject: "testing", fact: "Run pnpm test." },
+    });
+    assert.match(repoRes?.additionalContext || "", /Graduate to repo \(\.github\/\)/);
+    assert.match(repoRes?.additionalContext || "", /org\/repo/);
+
+    // Direct helper check
+    const helperPrompt = buildPostSaveNextStepPrompt({ scope: "user", subject: "git", fact: "Never force push." });
+    assert.match(helperPrompt, /Graduate to local \(~\/\.copilot\/\)/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

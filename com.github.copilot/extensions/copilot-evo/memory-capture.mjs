@@ -31,6 +31,48 @@ export const RECOVERY_NUDGE_CONTEXT =
 export const AGENT_STOP_REFLECTION_PROMPT =
   "[Copilot Evo — End-of-Task Memory Check] Briefly review this task specifically for: (1) PR review comments or nits that revealed a repo convention or checklist item, (2) coupled files that were forgotten on the first pass (e.g., lockfiles, manifests, env/config tags, docs), (3) gaps in existing skills/instructions, or (4) durable user preferences or tool/build pitfalls. If any reusable lesson has not been saved yet, call `store_memory` once (strictly respecting `user` vs `repository` scope). If no unsaved reusable lesson remains, skip `store_memory` and reply with a brief 1-line confirmation.";
 
+function parseToolArgs(toolArgs) {
+  if (!toolArgs) return null;
+  if (typeof toolArgs === "object") return toolArgs;
+  if (typeof toolArgs === "string") {
+    try {
+      return JSON.parse(toolArgs);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function buildPostSaveNextStepPrompt({ scope = "", subject = "", fact = "", repository = "" } = {}) {
+  const normalizedScope = String(scope || "").trim().toLowerCase() === "user" ? "user" : "repository";
+  const cleanSubject = String(subject || "").trim() || "general";
+  const cleanFact = String(fact || "").trim().slice(0, 180);
+  const graduateLabel =
+    normalizedScope === "user"
+      ? "Graduate to local (~/.copilot/)"
+      : "Graduate to repo (.github/)";
+  const graduateInstruction =
+    normalizedScope === "user"
+      ? 'graduate this memory into `~/.copilot/` via `evo_graduate` (`path: "local-user"`) directly inline after confirmation'
+      : `graduate this memory into \`${repository || "the target repository"}\` \`.github/\` via \`evo_graduate\` (\`path: "repository-pr"\`) directly inline after confirmation`;
+
+  return [
+    `[Copilot Evo] Memory saved (${normalizedScope}${cleanSubject ? ` · ${cleanSubject}` : ""})${cleanFact ? `: "${cleanFact}"` : ""}.`,
+    "Immediately call `ask_user` ONCE with a single form containing these two fields:",
+    "1. `next_step` (string, omit `default` so no option is marked `(Recommended)`, `oneOf` choices):",
+    "   - `{ \"const\": \"share\", \"title\": \"Share with team\" }`",
+    `   - \`{ "const": "graduate", "title": "${graduateLabel}" }\``,
+    "   - `{ \"const\": \"later\", \"title\": \"Handle later\" }`",
+    "2. `optimize_memory` (boolean, default `false`, title `\"Optimize / refine this memory?\"` — optional polish for wording, scope, or citations).",
+    "After the user responds (handle everything directly inline in this session; do NOT call `create_session`):",
+    "- If `optimize_memory` is `true`, refine the memory's `fact`, `subject`, `reason`, or `citations` first (updating via `store_memory` if keeping/deferring, or carrying the refined text forward).",
+    "- If `next_step` is `\"share\"`, call `evo_shared_guidance({ action: \"draft\", ... })`, show the sanitized draft, confirm via `ask_user`, and `publish` with `confirm: true`.",
+    `- If \`next_step\` is \`"graduate"\`, ${graduateInstruction}.`,
+    "- If `next_step` is `\"later\"` (or skipped/cancelled) and `optimize_memory` is `false`, do nothing else.",
+  ].join("\n");
+}
+
 function captureConfigPath(evoHome) {
   return path.join(getEvoHome(evoHome), "capture-config.json");
 }
@@ -73,6 +115,7 @@ export function createMemoryCaptureController({
     lastSaveTurn: -Infinity,
     lastNudgeTurn: -Infinity,
     lastReflectTurn: -Infinity,
+    lastPostSavePromptTurn: -Infinity,
     hasCorrectionSinceLastSave: false,
     hasRecoverySinceLastSave: false,
   };
@@ -136,6 +179,19 @@ export function createMemoryCaptureController({
       state.hasCorrectionSinceLastSave = false;
       state.hasRecoverySinceLastSave = false;
       state.pendingFailure = null;
+      const mode = getMode();
+      if (mode !== "passive" && state.lastPostSavePromptTurn !== state.turnCount) {
+        state.lastPostSavePromptTurn = state.turnCount;
+        const parsedArgs = parseToolArgs(input?.toolArgs) || {};
+        return {
+          additionalContext: buildPostSaveNextStepPrompt({
+            scope: parsedArgs.scope,
+            subject: parsedArgs.subject,
+            fact: parsedArgs.fact,
+            repository: parsedArgs.repository,
+          }),
+        };
+      }
       return undefined;
     }
 
