@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.26.1] - 2026-12-11
+
+### Fixed
+- **Pruned soft-deleted `/user/recent` user memories (`memory-observer.mjs`)**: Cross-checks cloud user memories against the newest uncapped local `<memories>` user snapshot (`< 20` items) so memories deleted in GitHub Copilot Memory settings that `/user/recent` still returns are pruned automatically while newer cloud or local saves remain visible.
+
 ## [0.26.0] - 2026-12-11
 
 ### Changed

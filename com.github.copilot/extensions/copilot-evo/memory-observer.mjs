@@ -20,6 +20,7 @@ export const COPILOT_CLOUD_MEMORY_BASE_URL = "https://api.githubcopilot.com/agen
 export const CLOUD_MEMORY_TTL_MS = 60 * 1000;
 export const CLOUD_MEMORY_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 export const CLOUD_MEMORY_LIMIT = 200;
+export const USER_SNAPSHOT_PRUNE_CAP = 20;
 const AUTH_TOKEN_TTL_MS = 5 * 60 * 1000;
 
 export const OBSERVER_CAVEAT =
@@ -187,17 +188,18 @@ export function parseSessionEventsFile(
 ) {
   const entries = [];
   const votes = [];
+  let latestUserSnapshot = null;
   let parseWarnings = 0;
 
   if (!eventsPath || !fs.existsSync(eventsPath)) {
-    return { entries, votes, parseWarnings };
+    return { entries, votes, latestUserSnapshot, parseWarnings };
   }
 
   let content = "";
   try {
     content = fs.readFileSync(eventsPath, "utf8");
   } catch {
-    return { entries, votes, parseWarnings: 1 };
+    return { entries, votes, latestUserSnapshot, parseWarnings: 1 };
   }
 
   const normalizedWsRepo = normalizeRepoSlug(workspaceRepository);
@@ -211,7 +213,7 @@ export function parseSessionEventsFile(
     !content.includes('"store_memory"') &&
     !content.includes('"vote_memory"')
   ) {
-    return { entries, votes, parseWarnings };
+    return { entries, votes, latestUserSnapshot, parseWarnings };
   }
 
   for (const line of content.split(/\r?\n/)) {
@@ -246,13 +248,29 @@ export function parseSessionEventsFile(
         sessionId,
         fallbackRepository: normalizedWsRepo,
       });
+      const userFactKeys = [];
+      const seenUserFactKeys = new Set();
       for (const item of parsed) {
         if (item.scope === "repository" && item.repository) {
           lastSnapshotRepo = item.repository;
         }
+        if (item.scope === "user") {
+          const fk = normalizeFactKey(item.fact);
+          if (fk && !seenUserFactKeys.has(fk)) {
+            seenUserFactKeys.add(fk);
+            userFactKeys.push(fk);
+          }
+        }
         item.sessionName = sessionName || "";
         item.sessionRepository = normalizedWsRepo || item.repository || "";
         entries.push(item);
+      }
+      if (
+        userFactKeys.length > 0 &&
+        evTs &&
+        (!latestUserSnapshot || compareIsoTimestamps(evTs, latestUserSnapshot.ts) >= 0)
+      ) {
+        latestUserSnapshot = { ts: evTs, facts: userFactKeys };
       }
       continue;
     }
@@ -352,7 +370,7 @@ export function parseSessionEventsFile(
     }
   }
 
-  return { entries, votes, parseWarnings };
+  return { entries, votes, latestUserSnapshot, parseWarnings };
 }
 
 function compareIsoTimestamps(a, b) {
@@ -366,7 +384,7 @@ function compareIsoTimestamps(a, b) {
   return String(a || "").localeCompare(String(b || ""));
 }
 
-function mergeObservedEntries(rawEntries, rawVotes = [], cloudCache = null) {
+function mergeObservedEntries(rawEntries, rawVotes = [], cloudCache = null, latestUserSnapshot = null) {
   const byKey = new Map();
   const activityById = new Map();
 
@@ -458,7 +476,7 @@ function mergeObservedEntries(rawEntries, rawVotes = [], cloudCache = null) {
 
   // Reconcile cloud memories before matching votes so local vote_memory calls targeting
   // cloud-only memories are counted and recorded in recentActivity.
-  const cloud = reconcileCloudIntoMap(byKey, cloudCache);
+  const cloud = reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot);
 
   const byFactKey = new Map();
   for (const record of byKey.values()) {
@@ -933,7 +951,7 @@ export async function syncCloudMemories({
   }
 }
 
-function reconcileCloudIntoMap(byKey, cloudCache) {
+function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
   if (!cloudCache || typeof cloudCache !== "object") {
     return { userSynced: false, userFetchedAt: "", syncedRepos: [] };
   }
@@ -1012,6 +1030,30 @@ function reconcileCloudIntoMap(byKey, cloudCache) {
   };
 
   const userSynced = applyBucket(cloudCache.user, { scope: "user" });
+  // GitHub's /user/recent endpoint can still return user memories soft-deleted in settings,
+  // whereas Copilot's injected <memories> snapshot excludes them immediately. When the newest
+  // local user snapshot is uncapped (< USER_SNAPSHOT_PRUNE_CAP), prune user records that
+  // already existed at or before that snapshot and were omitted from it.
+  if (
+    userSynced &&
+    latestUserSnapshot?.ts &&
+    Array.isArray(latestUserSnapshot.facts) &&
+    latestUserSnapshot.facts.length > 0 &&
+    latestUserSnapshot.facts.length < USER_SNAPSHOT_PRUNE_CAP
+  ) {
+    const snapshotFacts = new Set(latestUserSnapshot.facts);
+    for (const [key, record] of byKey.entries()) {
+      if (record.scope !== "user") continue;
+      if (snapshotFacts.has(normalizeFactKey(record.fact))) continue;
+      const seenAtOrBeforeSnapshot =
+        Boolean(record.firstSeenAt) && compareIsoTimestamps(record.firstSeenAt, latestUserSnapshot.ts) <= 0;
+      const updatedAfterSnapshot =
+        Boolean(record.lastSeenAt) && compareIsoTimestamps(record.lastSeenAt, latestUserSnapshot.ts) > 0;
+      if (seenAtOrBeforeSnapshot && !updatedAfterSnapshot) {
+        byKey.delete(key);
+      }
+    }
+  }
   const syncedRepos = [];
   for (const [repoKey, repoBucket] of Object.entries(cloudCache.repositories || {})) {
     const repoName = normalizeRepoSlug(repoBucket?.repository || repoKey);
@@ -1119,6 +1161,7 @@ export function observeCopilotMemories({
   const allRawEntries = [];
   const allRawVotes = [];
   const cwdRepoCache = new Map();
+  let latestUserSnapshot = null;
   let sessionsWithMemories = 0;
   let totalWarnings = 0;
 
@@ -1185,6 +1228,7 @@ export function observeCopilotMemories({
         size: session.size,
         entries: result.entries,
         votes: result.votes,
+        latestUserSnapshot: result.latestUserSnapshot || null,
         parseWarnings: result.parseWarnings,
       };
       if (sessionParseCache.size >= 500) {
@@ -1201,9 +1245,20 @@ export function observeCopilotMemories({
     if (parsed.votes.length) {
       allRawVotes.push(...parsed.votes);
     }
+    if (
+      parsed.latestUserSnapshot?.ts &&
+      (!latestUserSnapshot || compareIsoTimestamps(parsed.latestUserSnapshot.ts, latestUserSnapshot.ts) > 0)
+    ) {
+      latestUserSnapshot = parsed.latestUserSnapshot;
+    }
   }
 
-  const { memories: merged, cloud } = mergeObservedEntries(allRawEntries, allRawVotes, resolvedCloudCache);
+  const { memories: merged, cloud } = mergeObservedEntries(
+    allRawEntries,
+    allRawVotes,
+    resolvedCloudCache,
+    latestUserSnapshot
+  );
 
   const allRepos = Array.from(
     new Set(merged.filter((m) => m.scope === "repository" && m.repository).map((m) => m.repository))
