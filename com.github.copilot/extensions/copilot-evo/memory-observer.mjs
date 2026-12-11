@@ -20,6 +20,7 @@ export const COPILOT_CLOUD_MEMORY_BASE_URL = "https://api.githubcopilot.com/agen
 export const CLOUD_MEMORY_TTL_MS = 60 * 1000;
 export const CLOUD_MEMORY_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 export const CLOUD_MEMORY_LIMIT = 200;
+export const USER_SNAPSHOT_PRUNE_CAP = 20;
 const AUTH_TOKEN_TTL_MS = 5 * 60 * 1000;
 
 export const OBSERVER_CAVEAT =
@@ -69,14 +70,46 @@ function parseSectionHeading(line) {
   return null;
 }
 
-export function parseMemoriesXmlBlock(
+function isSubjectHeadingLine(line) {
+  return line.startsWith("**") && line.endsWith("**") && line.length > 4 && !line.slice(2, -2).includes("**");
+}
+
+function hasUpcomingCitationsBeforeNextEntry(lines, startIdx) {
+  for (let i = startIdx; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    if (parseSectionHeading(trimmed) || isSubjectHeadingLine(trimmed) || /^-\s*Fact:\s*/i.test(trimmed)) {
+      return false;
+    }
+    if (/^-\s*Citations:\s*/i.test(trimmed)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseMemoriesXmlBlockInternal(
   rawContent,
   { observedAt = "", sessionId = "", fallbackRepository = "" } = {}
 ) {
   const text = String(rawContent || "");
-  if (!text.includes("<memories>")) return [];
+  if (!text.includes("<memories>")) {
+    return { entries: [], hasUserSection: false, rawUserItemCount: 0, userSnapshotIncomplete: false };
+  }
 
   const results = [];
+  let hasUserSection = false;
+  let parsedUserCount = 0;
+  let rawUserSubjects = 0;
+  let rawUserFacts = 0;
+  let userSnapshotIncomplete = false;
+
+  const openTagCount = (text.match(/<memories>/gi) || []).length;
+  const closeTagCount = (text.match(/<\/memories>/gi) || []).length;
+  if (openTagCount !== closeTagCount) {
+    userSnapshotIncomplete = true;
+  }
+
   const blockRegex = /<memories>([\s\S]*?)<\/memories>/gi;
   let blockMatch;
 
@@ -92,6 +125,7 @@ export function parseMemoriesXmlBlock(
       if (!currentEntry || !currentSection) return;
       const fact = decodeHtmlEntities(currentEntry.fact.trim());
       if (!fact) {
+        if (currentSection.scope === "user") userSnapshotIncomplete = true;
         currentEntry = null;
         activeField = null;
         return;
@@ -100,6 +134,7 @@ export function parseMemoriesXmlBlock(
         currentSection.scope === "repository"
           ? currentSection.repository || normalizeRepoSlug(fallbackRepository) || null
           : null;
+      if (currentSection.scope === "user") parsedUserCount += 1;
       results.push({
         scope: currentSection.scope,
         repository,
@@ -116,9 +151,14 @@ export function parseMemoriesXmlBlock(
       activeField = null;
     };
 
-    for (const rawLine of lines) {
+    for (let idx = 0; idx < lines.length; idx += 1) {
+      const rawLine = lines[idx];
       const line = rawLine.trim();
       if (!line) {
+        // Keep multiline facts open across blank lines only when a - Citations: line belongs to this entry.
+        if (activeField === "fact" && hasUpcomingCitationsBeforeNextEntry(lines, idx + 1)) {
+          continue;
+        }
         activeField = null;
         continue;
       }
@@ -127,21 +167,26 @@ export function parseMemoriesXmlBlock(
       if (heading) {
         flushEntry();
         currentSection = heading;
+        if (heading.scope === "user") hasUserSection = true;
         continue;
       }
 
       if (!currentSection) continue;
 
-      const subjectMatch = line.match(/^\*\*([^*]+)\*\*$/);
-      if (subjectMatch) {
+      if (isSubjectHeadingLine(line)) {
         flushEntry();
-        currentEntry = { subject: subjectMatch[1].trim(), fact: "", citations: "" };
+        if (currentSection.scope === "user") rawUserSubjects += 1;
+        currentEntry = { subject: line.slice(2, -2).trim(), fact: "", citations: "" };
         activeField = null;
         continue;
       }
 
-      const factMatch = line.match(/^-\s*Fact:\s*(.+)$/i);
+      const factMatch = line.match(/^-\s*Fact:\s*(.*)$/i);
       if (factMatch) {
+        if (currentEntry && currentEntry.fact) {
+          flushEntry();
+        }
+        if (currentSection.scope === "user") rawUserFacts += 1;
         if (!currentEntry) {
           currentEntry = { subject: "general", fact: "", citations: "" };
         }
@@ -150,7 +195,7 @@ export function parseMemoriesXmlBlock(
         continue;
       }
 
-      const citationsMatch = line.match(/^-\s*Citations:\s*(.+)$/i);
+      const citationsMatch = line.match(/^-\s*Citations:\s*(.*)$/i);
       if (citationsMatch) {
         if (!currentEntry) {
           currentEntry = { subject: "general", fact: "", citations: "" };
@@ -160,9 +205,10 @@ export function parseMemoriesXmlBlock(
         continue;
       }
 
-      // Stop entry continuation if trailing narrative text starts outside list fields.
-      if (currentEntry && activeField && !line.startsWith("## ") && !line.startsWith("- ")) {
-        currentEntry[activeField] = `${currentEntry[activeField]} ${line}`.trim();
+      if (currentEntry && activeField === "fact" && !line.startsWith("## ")) {
+        currentEntry.fact = currentEntry.fact ? `${currentEntry.fact}\n${line}` : line;
+      } else if (currentEntry && activeField === "citations" && !line.startsWith("## ") && !line.startsWith("- ")) {
+        currentEntry.citations = currentEntry.citations ? `${currentEntry.citations} ${line}`.trim() : line;
       } else {
         activeField = null;
       }
@@ -171,7 +217,20 @@ export function parseMemoriesXmlBlock(
     flushEntry();
   }
 
-  return results;
+  if (hasUserSection && (rawUserFacts !== parsedUserCount || rawUserSubjects > parsedUserCount)) {
+    userSnapshotIncomplete = true;
+  }
+
+  return {
+    entries: results,
+    hasUserSection,
+    rawUserItemCount: Math.max(parsedUserCount, rawUserFacts, rawUserSubjects),
+    userSnapshotIncomplete,
+  };
+}
+
+export function parseMemoriesXmlBlock(rawContent, options = {}) {
+  return parseMemoriesXmlBlockInternal(rawContent, options).entries;
 }
 
 function normalizeScopeArg(rawScope) {
@@ -187,17 +246,18 @@ export function parseSessionEventsFile(
 ) {
   const entries = [];
   const votes = [];
+  let latestUserSnapshot = null;
   let parseWarnings = 0;
 
   if (!eventsPath || !fs.existsSync(eventsPath)) {
-    return { entries, votes, parseWarnings };
+    return { entries, votes, latestUserSnapshot, parseWarnings };
   }
 
   let content = "";
   try {
     content = fs.readFileSync(eventsPath, "utf8");
   } catch {
-    return { entries, votes, parseWarnings: 1 };
+    return { entries, votes, latestUserSnapshot, parseWarnings: 1 };
   }
 
   const normalizedWsRepo = normalizeRepoSlug(workspaceRepository);
@@ -211,7 +271,7 @@ export function parseSessionEventsFile(
     !content.includes('"store_memory"') &&
     !content.includes('"vote_memory"')
   ) {
-    return { entries, votes, parseWarnings };
+    return { entries, votes, latestUserSnapshot, parseWarnings };
   }
 
   for (const line of content.split(/\r?\n/)) {
@@ -241,18 +301,35 @@ export function parseSessionEventsFile(
           ? ev.data.transformedContent
           : "";
     if (snapshotText && snapshotText.includes("<memories>")) {
-      const parsed = parseMemoriesXmlBlock(snapshotText, {
+      const blockResult = parseMemoriesXmlBlockInternal(snapshotText, {
         observedAt: evTs,
         sessionId,
         fallbackRepository: normalizedWsRepo,
       });
-      for (const item of parsed) {
+      const userFactKeys = [];
+      for (const item of blockResult.entries) {
         if (item.scope === "repository" && item.repository) {
           lastSnapshotRepo = item.repository;
+        }
+        if (item.scope === "user") {
+          const fk = normalizeFactKey(item.fact);
+          if (fk) userFactKeys.push(fk);
         }
         item.sessionName = sessionName || "";
         item.sessionRepository = normalizedWsRepo || item.repository || "";
         entries.push(item);
+      }
+      if (
+        (blockResult.hasUserSection || blockResult.rawUserItemCount > 0) &&
+        evTs &&
+        (!latestUserSnapshot || compareIsoTimestamps(evTs, latestUserSnapshot.ts) >= 0)
+      ) {
+        latestUserSnapshot = {
+          ts: evTs,
+          facts: userFactKeys,
+          count: blockResult.rawUserItemCount,
+          incomplete: blockResult.userSnapshotIncomplete,
+        };
       }
       continue;
     }
@@ -352,7 +429,7 @@ export function parseSessionEventsFile(
     }
   }
 
-  return { entries, votes, parseWarnings };
+  return { entries, votes, latestUserSnapshot, parseWarnings };
 }
 
 function compareIsoTimestamps(a, b) {
@@ -366,7 +443,7 @@ function compareIsoTimestamps(a, b) {
   return String(a || "").localeCompare(String(b || ""));
 }
 
-function mergeObservedEntries(rawEntries, rawVotes = [], cloudCache = null) {
+function mergeObservedEntries(rawEntries, rawVotes = [], cloudCache = null, latestUserSnapshot = null) {
   const byKey = new Map();
   const activityById = new Map();
 
@@ -458,7 +535,7 @@ function mergeObservedEntries(rawEntries, rawVotes = [], cloudCache = null) {
 
   // Reconcile cloud memories before matching votes so local vote_memory calls targeting
   // cloud-only memories are counted and recorded in recentActivity.
-  const cloud = reconcileCloudIntoMap(byKey, cloudCache);
+  const cloud = reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot);
 
   const byFactKey = new Map();
   for (const record of byKey.values()) {
@@ -568,11 +645,13 @@ function normalizeCloudMemoryItem(raw, { scope, repository = null, existingFirst
   if (!fact) return null;
   const cloudId = String(raw?.cloudId || raw?.id || "").trim();
   const factKey = normalizeFactKey(fact);
+  // Only fall back to fact-based firstSeenAt lookup when no cloudId is present, so a remote
+  // re-save of an earlier fact under a new cloudId receives nowIso instead of the old timestamp.
   const firstSeenAt =
     String(raw?.firstSeenAt || "").trim() ||
-    (cloudId && existingFirstSeenByKey.get(`id:${cloudId}`)) ||
-    existingFirstSeenByKey.get(`fact:${factKey}`) ||
-    nowIso;
+    (cloudId
+      ? existingFirstSeenByKey.get(`id:${cloudId}`) || nowIso
+      : existingFirstSeenByKey.get(`fact:${factKey}`) || nowIso);
   const interactionId = String(raw?.interactionId || raw?.source?.interactionId || "").trim();
   return {
     cloudId,
@@ -933,7 +1012,7 @@ export async function syncCloudMemories({
   }
 }
 
-function reconcileCloudIntoMap(byKey, cloudCache) {
+function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
   if (!cloudCache || typeof cloudCache !== "object") {
     return { userSynced: false, userFetchedAt: "", syncedRepos: [] };
   }
@@ -1011,7 +1090,54 @@ function reconcileCloudIntoMap(byKey, cloudCache) {
     return true;
   };
 
+  const userCloudFirstSeenByFact = new Map();
+  if (Array.isArray(cloudCache.user?.memories)) {
+    for (const cm of cloudCache.user.memories) {
+      const fk = normalizeFactKey(cm?.fact || "");
+      const ts = String(cm?.firstSeenAt || cloudCache.user?.fetchedAt || "");
+      if (fk && ts) {
+        const prev = userCloudFirstSeenByFact.get(fk);
+        if (!prev || compareIsoTimestamps(ts, prev) > 0) {
+          userCloudFirstSeenByFact.set(fk, ts);
+        }
+      }
+    }
+  }
+
   const userSynced = applyBucket(cloudCache.user, { scope: "user" });
+  // GitHub's /user/recent endpoint can still return user memories soft-deleted in settings,
+  // whereas Copilot's injected <memories> snapshot excludes them immediately. When the newest
+  // local user snapshot is uncapped (< USER_SNAPSHOT_PRUNE_CAP raw items), prune user records
+  // that already existed at or before that snapshot and were omitted from it.
+  const snapshotItemCount = Number.isFinite(latestUserSnapshot?.count)
+    ? latestUserSnapshot.count
+    : Array.isArray(latestUserSnapshot?.facts)
+      ? latestUserSnapshot.facts.length
+      : Infinity;
+  if (
+    userSynced &&
+    latestUserSnapshot?.ts &&
+    !latestUserSnapshot.incomplete &&
+    Array.isArray(latestUserSnapshot.facts) &&
+    snapshotItemCount < USER_SNAPSHOT_PRUNE_CAP
+  ) {
+    const snapshotFacts = new Set(latestUserSnapshot.facts);
+    for (const [key, record] of byKey.entries()) {
+      if (record.scope !== "user") continue;
+      const fk = normalizeFactKey(record.fact);
+      if (snapshotFacts.has(fk)) continue;
+      const seenAtOrBeforeSnapshot =
+        Boolean(record.firstSeenAt) && compareIsoTimestamps(record.firstSeenAt, latestUserSnapshot.ts) <= 0;
+      const updatedAfterSnapshot =
+        Boolean(record.lastSeenAt) && compareIsoTimestamps(record.lastSeenAt, latestUserSnapshot.ts) > 0;
+      const cloudFirstSeenAt = userCloudFirstSeenByFact.get(fk) || "";
+      const cloudObservedAfterSnapshot =
+        Boolean(cloudFirstSeenAt) && compareIsoTimestamps(cloudFirstSeenAt, latestUserSnapshot.ts) > 0;
+      if (seenAtOrBeforeSnapshot && !updatedAfterSnapshot && !cloudObservedAfterSnapshot) {
+        byKey.delete(key);
+      }
+    }
+  }
   const syncedRepos = [];
   for (const [repoKey, repoBucket] of Object.entries(cloudCache.repositories || {})) {
     const repoName = normalizeRepoSlug(repoBucket?.repository || repoKey);
@@ -1119,6 +1245,7 @@ export function observeCopilotMemories({
   const allRawEntries = [];
   const allRawVotes = [];
   const cwdRepoCache = new Map();
+  let latestUserSnapshot = null;
   let sessionsWithMemories = 0;
   let totalWarnings = 0;
 
@@ -1185,6 +1312,7 @@ export function observeCopilotMemories({
         size: session.size,
         entries: result.entries,
         votes: result.votes,
+        latestUserSnapshot: result.latestUserSnapshot || null,
         parseWarnings: result.parseWarnings,
       };
       if (sessionParseCache.size >= 500) {
@@ -1201,9 +1329,20 @@ export function observeCopilotMemories({
     if (parsed.votes.length) {
       allRawVotes.push(...parsed.votes);
     }
+    if (
+      parsed.latestUserSnapshot?.ts &&
+      (!latestUserSnapshot || compareIsoTimestamps(parsed.latestUserSnapshot.ts, latestUserSnapshot.ts) > 0)
+    ) {
+      latestUserSnapshot = parsed.latestUserSnapshot;
+    }
   }
 
-  const { memories: merged, cloud } = mergeObservedEntries(allRawEntries, allRawVotes, resolvedCloudCache);
+  const { memories: merged, cloud } = mergeObservedEntries(
+    allRawEntries,
+    allRawVotes,
+    resolvedCloudCache,
+    latestUserSnapshot
+  );
 
   const allRepos = Array.from(
     new Set(merged.filter((m) => m.scope === "repository" && m.repository).map((m) => m.repository))

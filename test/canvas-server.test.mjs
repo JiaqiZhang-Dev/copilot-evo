@@ -718,6 +718,19 @@ test("canvas server non-recursive session-state fallback watches existing and ne
     );
     assert.equal(await readUntil("session_state_change"), true, "fallback subdir watcher should emit SSE on events.jsonl write");
 
+    // Creating a new session folder after startup must attach a subdir watcher and emit SSE on its events.jsonl write.
+    buffer = "";
+    const newSessDir = path.join(sessionStateDir, "sess-created-after-start");
+    fs.mkdirSync(newSessDir, { recursive: true });
+    assert.equal(await readUntil("session_state_change"), true, "new session folder should emit SSE and install subdir watcher");
+    buffer = "";
+    fs.writeFileSync(
+      path.join(newSessDir, "events.jsonl"),
+      `${JSON.stringify({ type: "session.start", timestamp: "2026-12-11T05:01:00.000Z", data: {} })}\n`,
+      "utf8"
+    );
+    assert.equal(await readUntil("session_state_change"), true, "events.jsonl write inside newly created session dir should emit SSE");
+
     // External cloud-memories.json inventory updates (e.g. from evo_memories or another process) must also emit SSE.
     fs.writeFileSync(
       path.join(evoHome, "cloud-memories.json"),
