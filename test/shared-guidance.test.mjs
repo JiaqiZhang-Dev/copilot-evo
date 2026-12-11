@@ -542,6 +542,74 @@ test("publishSharedGuidance rolls back local clone cleanly when remote push fail
   }
 });
 
+test("syncSharedGuidance pulls explicit branch cleanly when remote has multiple branches and upstream merge config is unset", async () => {
+  const root = makeTempDir("copilot-evo-multi-branch-");
+  try {
+    const bareDir = path.join(root, "origin.git");
+    initBareRepo(bareDir);
+
+    const seedDir = path.join(root, "seed");
+    execFileSync("git", ["clone", bareDir, seedDir], { stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "Test User"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["checkout", "-B", "main"], { cwd: seedDir, stdio: "ignore" });
+    fs.writeFileSync(path.join(seedDir, "README.md"), "# Shared\n", "utf8");
+    execFileSync("git", ["add", "README.md"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["push", "-u", "origin", "main"], { cwd: seedDir, stdio: "ignore" });
+
+    // Create a second remote branch so `git pull --ff-only` without explicit branch would fail
+    execFileSync("git", ["checkout", "-b", "feature/extra"], { cwd: seedDir, stdio: "ignore" });
+    fs.writeFileSync(path.join(seedDir, "EXTRA.md"), "extra\n", "utf8");
+    execFileSync("git", ["add", "EXTRA.md"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "extra branch"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["push", "-u", "origin", "feature/extra"], { cwd: seedDir, stdio: "ignore" });
+
+    // Ensure bare origin HEAD points to main before cloning
+    execFileSync("git", ["--git-dir", bareDir, "symbolic-ref", "HEAD", "refs/heads/main"], { stdio: "ignore" });
+
+    // User connects repo, then we unset branch.main.merge to simulate missing tracking config
+    const evoHome = path.join(root, "evo");
+    const copilotHome = path.join(root, "copilot");
+    const conn = await connectSharedRepo({ evoHome, copilotHome, repo: bareDir });
+    assert.equal(conn.ok, true);
+    execFileSync("git", ["config", "--unset", "branch.main.merge"], { cwd: conn.repoPath, stdio: "ignore" });
+
+    // Advance origin/main from seed
+    execFileSync("git", ["checkout", "main"], { cwd: seedDir, stdio: "ignore" });
+    fs.mkdirSync(path.join(seedDir, "instructions"), { recursive: true });
+    fs.writeFileSync(
+      path.join(seedDir, "instructions", "multi-branch.instructions.md"),
+      '---\ndescription: "Rule"\napplyTo: "**"\n---\n\n# Rule\n\nFollow rule.\n',
+      "utf8"
+    );
+    execFileSync("git", ["add", "-A"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "add rule on main"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["push", "origin", "main"], { cwd: seedDir, stdio: "ignore" });
+
+    const synced = await syncSharedGuidance({ evoHome, copilotHome, force: true });
+    assert.equal(synced.ok, true);
+    assert.equal(synced.synced.instructionsAdded, 1);
+
+    // Local branch with a different name tracking origin/main still pulls from origin/main
+    execFileSync("git", ["checkout", "-b", "team", "--track", "origin/main"], { cwd: conn.repoPath, stdio: "ignore" });
+    fs.writeFileSync(
+      path.join(seedDir, "instructions", "tracked-upstream.instructions.md"),
+      '---\ndescription: "Tracked"\napplyTo: "**"\n---\n\n# Tracked\n\nFollow tracked.\n',
+      "utf8"
+    );
+    execFileSync("git", ["add", "-A"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "add tracked rule"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["push", "origin", "main"], { cwd: seedDir, stdio: "ignore" });
+
+    const syncedTracked = await syncSharedGuidance({ evoHome, copilotHome, force: true });
+    assert.equal(syncedTracked.ok, true);
+    assert.equal(syncedTracked.synced.instructionsAdded, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("buildShareDraft normalizes string citations and omits personal User input quotes", () => {
   const userInputDraft = buildShareDraft({
     memory: {
