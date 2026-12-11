@@ -70,14 +70,46 @@ function parseSectionHeading(line) {
   return null;
 }
 
-export function parseMemoriesXmlBlock(
+function isSubjectHeadingLine(line) {
+  return line.startsWith("**") && line.endsWith("**") && line.length > 4 && !line.slice(2, -2).includes("**");
+}
+
+function hasUpcomingCitationsBeforeNextEntry(lines, startIdx) {
+  for (let i = startIdx; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    if (parseSectionHeading(trimmed) || isSubjectHeadingLine(trimmed) || /^-\s*Fact:\s*/i.test(trimmed)) {
+      return false;
+    }
+    if (/^-\s*Citations:\s*/i.test(trimmed)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseMemoriesXmlBlockInternal(
   rawContent,
   { observedAt = "", sessionId = "", fallbackRepository = "" } = {}
 ) {
   const text = String(rawContent || "");
-  if (!text.includes("<memories>")) return [];
+  if (!text.includes("<memories>")) {
+    return { entries: [], hasUserSection: false, rawUserItemCount: 0, userSnapshotIncomplete: false };
+  }
 
   const results = [];
+  let hasUserSection = false;
+  let parsedUserCount = 0;
+  let rawUserSubjects = 0;
+  let rawUserFacts = 0;
+  let userSnapshotIncomplete = false;
+
+  const openTagCount = (text.match(/<memories>/gi) || []).length;
+  const closeTagCount = (text.match(/<\/memories>/gi) || []).length;
+  if (openTagCount !== closeTagCount) {
+    userSnapshotIncomplete = true;
+  }
+
   const blockRegex = /<memories>([\s\S]*?)<\/memories>/gi;
   let blockMatch;
 
@@ -93,6 +125,7 @@ export function parseMemoriesXmlBlock(
       if (!currentEntry || !currentSection) return;
       const fact = decodeHtmlEntities(currentEntry.fact.trim());
       if (!fact) {
+        if (currentSection.scope === "user") userSnapshotIncomplete = true;
         currentEntry = null;
         activeField = null;
         return;
@@ -101,6 +134,7 @@ export function parseMemoriesXmlBlock(
         currentSection.scope === "repository"
           ? currentSection.repository || normalizeRepoSlug(fallbackRepository) || null
           : null;
+      if (currentSection.scope === "user") parsedUserCount += 1;
       results.push({
         scope: currentSection.scope,
         repository,
@@ -117,9 +151,14 @@ export function parseMemoriesXmlBlock(
       activeField = null;
     };
 
-    for (const rawLine of lines) {
+    for (let idx = 0; idx < lines.length; idx += 1) {
+      const rawLine = lines[idx];
       const line = rawLine.trim();
       if (!line) {
+        // Keep multiline facts open across blank lines only when a - Citations: line belongs to this entry.
+        if (activeField === "fact" && hasUpcomingCitationsBeforeNextEntry(lines, idx + 1)) {
+          continue;
+        }
         activeField = null;
         continue;
       }
@@ -128,21 +167,26 @@ export function parseMemoriesXmlBlock(
       if (heading) {
         flushEntry();
         currentSection = heading;
+        if (heading.scope === "user") hasUserSection = true;
         continue;
       }
 
       if (!currentSection) continue;
 
-      const subjectMatch = line.match(/^\*\*([^*]+)\*\*$/);
-      if (subjectMatch) {
+      if (isSubjectHeadingLine(line)) {
         flushEntry();
-        currentEntry = { subject: subjectMatch[1].trim(), fact: "", citations: "" };
+        if (currentSection.scope === "user") rawUserSubjects += 1;
+        currentEntry = { subject: line.slice(2, -2).trim(), fact: "", citations: "" };
         activeField = null;
         continue;
       }
 
-      const factMatch = line.match(/^-\s*Fact:\s*(.+)$/i);
+      const factMatch = line.match(/^-\s*Fact:\s*(.*)$/i);
       if (factMatch) {
+        if (currentEntry && currentEntry.fact) {
+          flushEntry();
+        }
+        if (currentSection.scope === "user") rawUserFacts += 1;
         if (!currentEntry) {
           currentEntry = { subject: "general", fact: "", citations: "" };
         }
@@ -151,7 +195,7 @@ export function parseMemoriesXmlBlock(
         continue;
       }
 
-      const citationsMatch = line.match(/^-\s*Citations:\s*(.+)$/i);
+      const citationsMatch = line.match(/^-\s*Citations:\s*(.*)$/i);
       if (citationsMatch) {
         if (!currentEntry) {
           currentEntry = { subject: "general", fact: "", citations: "" };
@@ -161,9 +205,10 @@ export function parseMemoriesXmlBlock(
         continue;
       }
 
-      // Stop entry continuation if trailing narrative text starts outside list fields.
-      if (currentEntry && activeField && !line.startsWith("## ") && !line.startsWith("- ")) {
-        currentEntry[activeField] = `${currentEntry[activeField]} ${line}`.trim();
+      if (currentEntry && activeField === "fact" && !line.startsWith("## ")) {
+        currentEntry.fact = currentEntry.fact ? `${currentEntry.fact}\n${line}` : line;
+      } else if (currentEntry && activeField === "citations" && !line.startsWith("## ") && !line.startsWith("- ")) {
+        currentEntry.citations = currentEntry.citations ? `${currentEntry.citations} ${line}`.trim() : line;
       } else {
         activeField = null;
       }
@@ -172,7 +217,20 @@ export function parseMemoriesXmlBlock(
     flushEntry();
   }
 
-  return results;
+  if (hasUserSection && (rawUserFacts !== parsedUserCount || rawUserSubjects > parsedUserCount)) {
+    userSnapshotIncomplete = true;
+  }
+
+  return {
+    entries: results,
+    hasUserSection,
+    rawUserItemCount: Math.max(parsedUserCount, rawUserFacts, rawUserSubjects),
+    userSnapshotIncomplete,
+  };
+}
+
+export function parseMemoriesXmlBlock(rawContent, options = {}) {
+  return parseMemoriesXmlBlockInternal(rawContent, options).entries;
 }
 
 function normalizeScopeArg(rawScope) {
@@ -243,34 +301,17 @@ export function parseSessionEventsFile(
           ? ev.data.transformedContent
           : "";
     if (snapshotText && snapshotText.includes("<memories>")) {
-      const parsed = parseMemoriesXmlBlock(snapshotText, {
+      const blockResult = parseMemoriesXmlBlockInternal(snapshotText, {
         observedAt: evTs,
         sessionId,
         fallbackRepository: normalizedWsRepo,
       });
-      // Detect an explicit ## User memories section inside <memories> so even an empty user section
-      // (after deleting the last user memory) is distinguished from a repo-only snapshot.
-      let hasUserSection = false;
-      const blockRe = /<memories>([\s\S]*?)<\/memories>/gi;
-      let bm;
-      while ((bm = blockRe.exec(snapshotText)) !== null && !hasUserSection) {
-        for (const rawLine of bm[1].split(/\r?\n/)) {
-          const heading = parseSectionHeading(rawLine);
-          if (heading?.scope === "user") {
-            hasUserSection = true;
-            break;
-          }
-        }
-      }
       const userFactKeys = [];
-      let userItemCount = 0;
-      for (const item of parsed) {
+      for (const item of blockResult.entries) {
         if (item.scope === "repository" && item.repository) {
           lastSnapshotRepo = item.repository;
         }
         if (item.scope === "user") {
-          // Count all user items (including duplicates) when checking against the 20-item snapshot cap.
-          userItemCount += 1;
           const fk = normalizeFactKey(item.fact);
           if (fk) userFactKeys.push(fk);
         }
@@ -279,11 +320,16 @@ export function parseSessionEventsFile(
         entries.push(item);
       }
       if (
-        (hasUserSection || userItemCount > 0) &&
+        (blockResult.hasUserSection || blockResult.rawUserItemCount > 0) &&
         evTs &&
         (!latestUserSnapshot || compareIsoTimestamps(evTs, latestUserSnapshot.ts) >= 0)
       ) {
-        latestUserSnapshot = { ts: evTs, facts: userFactKeys, count: userItemCount };
+        latestUserSnapshot = {
+          ts: evTs,
+          facts: userFactKeys,
+          count: blockResult.rawUserItemCount,
+          incomplete: blockResult.userSnapshotIncomplete,
+        };
       }
       continue;
     }
@@ -599,11 +645,13 @@ function normalizeCloudMemoryItem(raw, { scope, repository = null, existingFirst
   if (!fact) return null;
   const cloudId = String(raw?.cloudId || raw?.id || "").trim();
   const factKey = normalizeFactKey(fact);
+  // Only fall back to fact-based firstSeenAt lookup when no cloudId is present, so a remote
+  // re-save of an earlier fact under a new cloudId receives nowIso instead of the old timestamp.
   const firstSeenAt =
     String(raw?.firstSeenAt || "").trim() ||
-    (cloudId && existingFirstSeenByKey.get(`id:${cloudId}`)) ||
-    existingFirstSeenByKey.get(`fact:${factKey}`) ||
-    nowIso;
+    (cloudId
+      ? existingFirstSeenByKey.get(`id:${cloudId}`) || nowIso
+      : existingFirstSeenByKey.get(`fact:${factKey}`) || nowIso);
   const interactionId = String(raw?.interactionId || raw?.source?.interactionId || "").trim();
   return {
     cloudId,
@@ -1069,6 +1117,7 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
   if (
     userSynced &&
     latestUserSnapshot?.ts &&
+    !latestUserSnapshot.incomplete &&
     Array.isArray(latestUserSnapshot.facts) &&
     snapshotItemCount < USER_SNAPSHOT_PRUNE_CAP
   ) {

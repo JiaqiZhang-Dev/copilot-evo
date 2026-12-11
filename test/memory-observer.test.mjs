@@ -1174,3 +1174,172 @@ test("observeCopilotMemories prunes soft-deleted /user/recent entries omitted fr
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("snapshot parser preserves multiline/list facts and asterisk subjects, skips pruning incomplete snapshots, and gives re-saved cloud IDs fresh timestamps", async () => {
+  const root = makeTempDir();
+  clearMemoryObserverCache();
+  try {
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+    const sessionStateDir = path.join(copilotHome, "session-state");
+
+    // 1. Multiline fact with list bullets + blank line before Citations and subject containing '*' must parse completely.
+    const multilineFact = "Follow these steps:\n- Run lint first\n- Run focused tests\nVerify clean diff.";
+    writeSessionFixture(sessionStateDir, "sess-multiline", {
+      workspaceYaml: "repository: octo-org/demo\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-12-11T04:00:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## User memories for @octocat",
+              "",
+              "**wild*card**",
+              "- Fact: Follow these steps:",
+              "  - Run lint first",
+              "  - Run focused tests",
+              "",
+              "  Verify clean diff.",
+              '- Citations: User input: "follow steps"',
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+      ],
+    });
+
+    const multiCloud = {
+      version: 1,
+      user: {
+        fetchedAt: "2026-12-11T04:05:00.000Z",
+        lastFailedAt: "",
+        limit: 200,
+        memories: [
+          {
+            cloudId: "c-multi",
+            scope: "user",
+            subject: "wild*card",
+            fact: multilineFact,
+            firstSeenAt: "2026-12-11T03:50:00.000Z",
+          },
+        ],
+      },
+      repositories: {},
+    };
+    const multiRes = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome, cloudCache: multiCloud });
+    assert.equal(multiRes.memories.length, 1);
+    assert.equal(multiRes.memories[0].subject, "wild*card");
+
+    // 2. Incomplete snapshot (subject heading without - Fact:) must NOT prune omitted cloud memories.
+    writeSessionFixture(sessionStateDir, "sess-incomplete", {
+      workspaceYaml: "repository: octo-org/demo\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-12-11T04:15:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## User memories for @octocat",
+              "",
+              "**truncated entry without fact**",
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+      ],
+    });
+    const incompleteRes = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome, cloudCache: multiCloud });
+    assert.equal(incompleteRes.memories.some((m) => m.cloudId === "c-multi"), true);
+
+    // 3. End-to-end sync -> observe: a fact re-saved remotely under a new cloudId gets a fresh firstSeenAt
+    //    and is NOT pruned even when an older cloudId for the same fact existed before the latest snapshot.
+    const root2 = makeTempDir();
+    try {
+      const ch2 = path.join(root2, ".copilot");
+      const eh2 = path.join(ch2, "evo");
+      const sd2 = path.join(ch2, "session-state");
+
+      // Seed prior cloud cache with old ID before the snapshot.
+      fs.mkdirSync(eh2, { recursive: true });
+      fs.writeFileSync(
+        path.join(eh2, "cloud-memories.json"),
+        JSON.stringify({
+          version: 1,
+          user: {
+            fetchedAt: "2026-12-10T01:00:00.000Z",
+            lastFailedAt: "",
+            limit: 200,
+            memories: [
+              {
+                cloudId: "old-id-1",
+                scope: "user",
+                subject: "style",
+                fact: "Use single quotes.",
+                firstSeenAt: "2026-12-10T01:00:00.000Z",
+              },
+            ],
+          },
+          repositories: {},
+        }),
+        "utf8"
+      );
+
+      // Snapshot after old-id-1 omits "Use single quotes." (it was deleted before 2026-12-10T12:00:00Z).
+      writeSessionFixture(sd2, "sess-after-del", {
+        workspaceYaml: "repository: octo-org/demo\n",
+        events: [
+          {
+            type: "system.message",
+            timestamp: "2026-12-10T12:00:00.000Z",
+            data: {
+              content: [
+                "<memories>",
+                "## User memories for @octocat",
+                "",
+                "**other**",
+                "- Fact: Keep diffs small.",
+                "</memories>",
+              ].join("\n"),
+            },
+          },
+        ],
+      });
+
+      // Remote session re-saves "Use single quotes." under a brand-new cloudId ("new-id-2").
+      const syncRes = await syncCloudMemories({
+        evoHome: eh2,
+        copilotHome: ch2,
+        force: true,
+        token: "tok",
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => [
+            { id: "keep-id", subject: "other", fact: "Keep diffs small.", scope: "user" },
+            { id: "new-id-2", subject: "style", fact: "Use single quotes.", scope: "user" },
+          ],
+        }),
+      });
+      assert.equal(syncRes.ok, true);
+      const cached = readCachedCloudMemories({ evoHome: eh2 });
+      const resaved = cached.user.memories.find((m) => m.cloudId === "new-id-2");
+      assert.ok(resaved);
+      assert.notEqual(resaved.firstSeenAt, "2026-12-10T01:00:00.000Z");
+
+      const observed = observeCopilotMemories({ sessionStateDir: sd2, copilotHome: ch2, evoHome: eh2 });
+      assert.equal(
+        observed.memories.some((m) => m.cloudId === "new-id-2" && m.fact === "Use single quotes."),
+        true,
+        "re-saved cloud fact under a new cloudId must remain visible after sync"
+      );
+    } finally {
+      fs.rmSync(root2, { recursive: true, force: true });
+    }
+  } finally {
+    clearMemoryObserverCache();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
