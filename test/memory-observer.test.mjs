@@ -945,7 +945,7 @@ test("syncCloudMemories serializes concurrent repo syncs, persists fetchedAt on 
           data: {
             content: [
               "<memories>",
-              "## User memories for @octocat",
+              "## Repository memories for `octo-org/alpha`",
               "",
               "**newer remote snapshot**",
               "- Fact: Observed in a newer snapshot while cloud cache is older.",
@@ -1024,6 +1024,96 @@ test("syncCloudMemories serializes concurrent repo syncs, persists fetchedAt on 
     assert.equal(cloudOnly.observedUpvotes, 1);
     assert.equal(cloudOnly.recentActivity.some((ev) => ev.type === "voted"), true);
     assert.equal(observed.memories.some((m) => m.subject === "newer remote snapshot"), true);
+  } finally {
+    clearMemoryObserverCache();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("observeCopilotMemories prunes soft-deleted /user/recent entries omitted from a newer uncapped <memories> snapshot while keeping newer cloud saves and respecting the snapshot cap", () => {
+  const root = makeTempDir();
+  clearMemoryObserverCache();
+  try {
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+    const sessionStateDir = path.join(copilotHome, "session-state");
+
+    // Latest uncapped local snapshot contains only the 1 still-active user memory.
+    writeSessionFixture(sessionStateDir, "sess-live-snap", {
+      workspaceYaml: "repository: octo-org/demo\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-12-11T04:00:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## User memories for @octocat",
+              "",
+              "**kept rule**",
+              "- Fact: Keep active rule.",
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+      ],
+    });
+
+    const cloudCache = {
+      version: 1,
+      user: {
+        fetchedAt: "2026-12-11T04:05:00.000Z",
+        lastFailedAt: "",
+        limit: 200,
+        memories: [
+          {
+            cloudId: "c-kept",
+            scope: "user",
+            subject: "kept rule",
+            fact: "Keep active rule.",
+            firstSeenAt: "2026-12-11T03:50:00.000Z",
+          },
+          {
+            cloudId: "c-soft-deleted",
+            scope: "user",
+            subject: "deleted rule",
+            fact: "Soft-deleted in GitHub settings before the 04:00 snapshot.",
+            firstSeenAt: "2026-12-11T03:50:00.000Z",
+          },
+          {
+            cloudId: "c-brand-new",
+            scope: "user",
+            subject: "brand new cloud rule",
+            fact: "Created in a remote session after the 04:00 snapshot.",
+            firstSeenAt: "2026-12-11T04:05:00.000Z",
+          },
+        ],
+      },
+      repositories: {},
+    };
+
+    const res = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome, cloudCache });
+    const subjects = res.memories.map((m) => m.subject).sort();
+    assert.deepEqual(subjects, ["brand new cloud rule", "kept rule"]);
+
+    // When the newest local snapshot reaches the 20-item cap, do NOT prune omitted cloud memories.
+    const cappedLines = ["<memories>", "## User memories for @octocat", ""];
+    for (let i = 1; i <= 20; i += 1) {
+      cappedLines.push(`**rule ${i}**`, `- Fact: Capped rule number ${i}.`, "");
+    }
+    cappedLines.push("</memories>");
+    writeSessionFixture(sessionStateDir, "sess-capped-snap", {
+      workspaceYaml: "repository: octo-org/demo\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-12-11T05:00:00.000Z",
+          data: { content: cappedLines.join("\n") },
+        },
+      ],
+    });
+    const cappedRes = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome, cloudCache });
+    assert.equal(cappedRes.memories.some((m) => m.subject === "deleted rule"), true);
   } finally {
     clearMemoryObserverCache();
     fs.rmSync(root, { recursive: true, force: true });
