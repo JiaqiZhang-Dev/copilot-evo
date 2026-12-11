@@ -5,7 +5,12 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getCopilotHome, getEvoHome, getSessionStateDir } from "./common.mjs";
-import { findObservedMemoryById, observeCopilotMemories, syncCloudMemories } from "./memory-observer.mjs";
+import {
+  collectKnownRepositories,
+  findObservedMemoryById,
+  observeCopilotMemories,
+  syncCloudMemories,
+} from "./memory-observer.mjs";
 import {
   buildShareDraft,
   connectSharedRepo,
@@ -130,16 +135,22 @@ export function createEvoCanvasServer({
   let updateCheckController = null;
   let cloudSyncController = null;
 
-  function triggerCloudMemorySync({ force = false } = {}) {
+  function triggerCloudMemorySync({ force = false, extraRepos = [] } = {}) {
     if (!enableCloudMemorySync) return;
     if (!cloudSyncController || cloudSyncController.signal.aborted) {
       cloudSyncController = new AbortController();
     }
     const { signal } = cloudSyncController;
+    const repositories = collectKnownRepositories({
+      sessionStateDir: resolvedSessionStateDir,
+      copilotHome: resolvedCopilotHome,
+      evoHome: resolvedEvoHome,
+      extraRepos: [getCurrentRepo(), viewState.repo && viewState.repo !== "all" ? viewState.repo : "", ...extraRepos],
+    });
     syncCloudMemories({
       evoHome: resolvedEvoHome,
       copilotHome: resolvedCopilotHome,
-      repository: getCurrentRepo(),
+      repositories,
       force,
       signal,
       ...(cloudMemoryFetch ? { fetchImpl: cloudMemoryFetch } : {}),
@@ -274,7 +285,8 @@ export function createEvoCanvasServer({
     }
 
     if (reqUrl.pathname === "/api/state" && req.method === "GET") {
-      triggerCloudMemorySync();
+      const requestedRepo = String(reqUrl.searchParams.get("repo") || "").trim();
+      triggerCloudMemorySync({ extraRepos: requestedRepo ? [requestedRepo] : [] });
       sendJson(res, 200, buildSnapshot());
       return;
     }

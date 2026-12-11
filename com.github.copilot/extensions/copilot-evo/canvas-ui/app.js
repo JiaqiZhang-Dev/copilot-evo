@@ -677,6 +677,7 @@
         repoFilterTouched = true;
         state.repo = btn.dataset.repoPill;
         render();
+        if (state.repo !== "all") loadSnapshot(false, { background: true }).catch(() => {});
       });
     });
   }
@@ -2025,7 +2026,9 @@
     const requestSeq = ++snapshotRequestSeq;
     snapshotInFlightCount += 1;
     try {
-      const nextSnapshot = await apiGet("/api/state");
+      const stateUrl =
+        state.repo && state.repo !== "all" ? `/api/state?repo=${encodeURIComponent(state.repo)}` : "/api/state";
+      const nextSnapshot = await apiGet(stateUrl);
       // Discard out-of-order responses so an older poll never overwrites a newer mutation/SSE snapshot.
       if (requestSeq !== snapshotRequestSeq) return;
       if (background && (document.hidden || document.querySelector(".modal-backdrop:not(.hidden)"))) {
@@ -2715,6 +2718,7 @@
         state.scope = "repository";
       }
       render();
+      if (state.repo !== "all") loadSnapshot(false, { background: true }).catch(() => {});
     });
 
     $("memories-sort").addEventListener("change", (e) => {

@@ -2,6 +2,15 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.27.0] - 2026-12-11
+
+### Added
+- **Multi-repository cloud memory sync (`memory-observer.mjs`, `canvas-server.mjs`, `extension.mjs`, `canvas-ui/app.js`)**: Discovers known local repositories (`collectKnownRepositories` across the active repo, cached cloud repos, `mine-state.json`, and recent `session-state/*/workspace.yaml` files, up to 20 repos) and syncs them concurrently (concurrency 4, 60-second TTL, 5-minute per-repo failure backoff), plus on-demand syncing via `/api/state?repo=<owner/repo>` when filtering to a repository in the Canvas UI.
+- **Immediate post-import cloud sync (`extension.mjs`)**: Force-syncs cloud memories for all repositories imported via `evo_mine_history({ action: "import" })` (including partial imports) before broadcasting `memories_imported`, so newly mined repository memories appear immediately in the Canvas dashboard.
+
+### Fixed
+- **Refresh updated cloud `reason` text (`memory-observer.mjs`)**: Allows non-empty cloud `reason` values to update existing reconciled memory records instead of keeping older local text.
+
 ## [0.26.1] - 2026-12-11
 
 ### Fixed

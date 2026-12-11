@@ -16,7 +16,7 @@ Plugin operational metadata lives locally under `~/.copilot/evo/` (or `$COPILOT_
 | `~/.copilot/evo/graduations.json` | History of local `~/.copilot/` and repository PR graduations (`pending` until merged) | Never shared |
 | `~/.copilot/evo/proposals.json` | Local AI graduation and revision proposals triggered by `vote_memory` | Never shared |
 | `~/.copilot/evo/activity-log.json` | Local audit log of Evo activity events (such as removed shared guidance) shown in the **Events** tab | Never shared |
-| `~/.copilot/evo/cloud-memories.json` | Local cache of live user (and active repository) memories fetched read-only from GitHub Copilot Memory (`api.githubcopilot.com`) | Never shared |
+| `~/.copilot/evo/cloud-memories.json` | Local cache of live user and known repository memories fetched read-only from GitHub Copilot Memory (`api.githubcopilot.com`) | Never shared |
 | `~/.copilot/evo/update-check.json` | Cached latest plugin version metadata (24-hour TTL) from read-only GitHub release/manifest checks | Never shared |
 | `~/.copilot/evo/shared-repos/<slug>/` | Local Git clone of the connected private shared guidance repository | Synced via Git |
 
@@ -34,7 +34,7 @@ When pulling from a connected private shared guidance repository, Copilot Evo re
 2. **Non-destructive sharing**: **Share with team** prepares a sanitized, editable copy of a Copilot Memory without modifying or deleting the original memory entry.
 3. **Explicit outbound confirmation**: Publishing, updating, or removing shared guidance, deleting personal `~/.copilot/` files in the **Local** tab (guarded by strict boolean `confirm: true`, case-insensitive managed-skill protection, and symlink/canonical-containment checks), running `copilot memories import`, writing local `~/.copilot/` graduations, and opening repository `.github/` graduation PRs all require explicit user confirmation (`confirm: true`).
 4. **Push-failure rollback**: If pushing a shared guidance commit fails (for example due to branch protection or permission errors), Copilot Evo resets the local clone back to its pre-commit state and keeps the local managed files consistent with the remote.
-5. **Read-only cloud memory & version checks**: When authenticated (`gh auth token` or `GH_TOKEN`/`GITHUB_TOKEN`), `memory-observer.mjs` sends read-only `GET` requests to `api.githubcopilot.com` (cached locally in `~/.copilot/evo/cloud-memories.json` with a 60-second TTL and graceful offline fallback) to fetch live user and active-repository memories without uploading local logs. `update-check.mjs` sends periodic unauthenticated read-only requests to `api.github.com` and `raw.githubusercontent.com` (cached for 24 hours in `~/.copilot/evo/update-check.json`) to check for newer `copilot-evo` plugin versions without uploading any user data.
+5. **Read-only cloud memory & version checks**: When authenticated (`gh auth token` or `GH_TOKEN`/`GITHUB_TOKEN`), `memory-observer.mjs` sends read-only `GET` requests to `api.githubcopilot.com` (cached locally in `~/.copilot/evo/cloud-memories.json` with a 60-second TTL and graceful offline fallback) to fetch live user and known repository memories without uploading local logs. `update-check.mjs` sends periodic unauthenticated read-only requests to `api.github.com` and `raw.githubusercontent.com` (cached for 24 hours in `~/.copilot/evo/update-check.json`) to check for newer `copilot-evo` plugin versions without uploading any user data.
 
 ## Redaction & Leak Detection (`sanitize.mjs`)
 
