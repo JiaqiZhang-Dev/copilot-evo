@@ -1096,12 +1096,67 @@ test("observeCopilotMemories prunes soft-deleted /user/recent entries omitted fr
     const subjects = res.memories.map((m) => m.subject).sort();
     assert.deepEqual(subjects, ["brand new cloud rule", "kept rule"]);
 
-    // When the newest local snapshot reaches the 20-item cap, do NOT prune omitted cloud memories.
+    // Fact with older local history re-saved remotely after the snapshot must NOT be pruned.
+    writeSessionFixture(sessionStateDir, "sess-old-history", {
+      workspaceYaml: "repository: octo-org/demo\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-12-01T01:00:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## User memories for @octocat",
+              "",
+              "**resaved rule**",
+              "- Fact: Re-saved remotely after earlier local history.",
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+      ],
+    });
+    const resavedCloudCache = {
+      ...cloudCache,
+      user: {
+        ...cloudCache.user,
+        memories: [
+          ...cloudCache.user.memories,
+          {
+            cloudId: "c-resaved",
+            scope: "user",
+            subject: "resaved rule",
+            fact: "Re-saved remotely after earlier local history.",
+            firstSeenAt: "2026-12-11T04:05:00.000Z",
+          },
+        ],
+      },
+    };
+    const resavedRes = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome, cloudCache: resavedCloudCache });
+    assert.equal(resavedRes.memories.some((m) => m.subject === "resaved rule"), true);
+
+    // Explicitly empty ## User memories section prunes older soft-deleted cloud memories.
+    writeSessionFixture(sessionStateDir, "sess-empty-user-snap", {
+      workspaceYaml: "repository: octo-org/demo\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-12-11T04:30:00.000Z",
+          data: {
+            content: ["<memories>", "## User memories for @octocat", "", "</memories>"].join("\n"),
+          },
+        },
+      ],
+    });
+    const emptyRes = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome, cloudCache });
+    assert.equal(emptyRes.memories.length, 0);
+
+    // When the newest local snapshot reaches 20 raw items (even with a duplicate fact -> 19 unique), do NOT prune omitted cloud memories.
     const cappedLines = ["<memories>", "## User memories for @octocat", ""];
-    for (let i = 1; i <= 20; i += 1) {
+    for (let i = 1; i <= 19; i += 1) {
       cappedLines.push(`**rule ${i}**`, `- Fact: Capped rule number ${i}.`, "");
     }
-    cappedLines.push("</memories>");
+    cappedLines.push("**rule 1 dup**", "- Fact: Capped rule number 1.", "", "</memories>");
     writeSessionFixture(sessionStateDir, "sess-capped-snap", {
       workspaceYaml: "repository: octo-org/demo\n",
       events: [

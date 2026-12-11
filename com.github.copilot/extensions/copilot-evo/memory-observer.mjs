@@ -248,29 +248,42 @@ export function parseSessionEventsFile(
         sessionId,
         fallbackRepository: normalizedWsRepo,
       });
+      // Detect an explicit ## User memories section inside <memories> so even an empty user section
+      // (after deleting the last user memory) is distinguished from a repo-only snapshot.
+      let hasUserSection = false;
+      const blockRe = /<memories>([\s\S]*?)<\/memories>/gi;
+      let bm;
+      while ((bm = blockRe.exec(snapshotText)) !== null && !hasUserSection) {
+        for (const rawLine of bm[1].split(/\r?\n/)) {
+          const heading = parseSectionHeading(rawLine);
+          if (heading?.scope === "user") {
+            hasUserSection = true;
+            break;
+          }
+        }
+      }
       const userFactKeys = [];
-      const seenUserFactKeys = new Set();
+      let userItemCount = 0;
       for (const item of parsed) {
         if (item.scope === "repository" && item.repository) {
           lastSnapshotRepo = item.repository;
         }
         if (item.scope === "user") {
+          // Count all user items (including duplicates) when checking against the 20-item snapshot cap.
+          userItemCount += 1;
           const fk = normalizeFactKey(item.fact);
-          if (fk && !seenUserFactKeys.has(fk)) {
-            seenUserFactKeys.add(fk);
-            userFactKeys.push(fk);
-          }
+          if (fk) userFactKeys.push(fk);
         }
         item.sessionName = sessionName || "";
         item.sessionRepository = normalizedWsRepo || item.repository || "";
         entries.push(item);
       }
       if (
-        userFactKeys.length > 0 &&
+        (hasUserSection || userItemCount > 0) &&
         evTs &&
         (!latestUserSnapshot || compareIsoTimestamps(evTs, latestUserSnapshot.ts) >= 0)
       ) {
-        latestUserSnapshot = { ts: evTs, facts: userFactKeys };
+        latestUserSnapshot = { ts: evTs, facts: userFactKeys, count: userItemCount };
       }
       continue;
     }
@@ -1029,27 +1042,49 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
     return true;
   };
 
+  const userCloudFirstSeenByFact = new Map();
+  if (Array.isArray(cloudCache.user?.memories)) {
+    for (const cm of cloudCache.user.memories) {
+      const fk = normalizeFactKey(cm?.fact || "");
+      const ts = String(cm?.firstSeenAt || cloudCache.user?.fetchedAt || "");
+      if (fk && ts) {
+        const prev = userCloudFirstSeenByFact.get(fk);
+        if (!prev || compareIsoTimestamps(ts, prev) > 0) {
+          userCloudFirstSeenByFact.set(fk, ts);
+        }
+      }
+    }
+  }
+
   const userSynced = applyBucket(cloudCache.user, { scope: "user" });
   // GitHub's /user/recent endpoint can still return user memories soft-deleted in settings,
   // whereas Copilot's injected <memories> snapshot excludes them immediately. When the newest
-  // local user snapshot is uncapped (< USER_SNAPSHOT_PRUNE_CAP), prune user records that
-  // already existed at or before that snapshot and were omitted from it.
+  // local user snapshot is uncapped (< USER_SNAPSHOT_PRUNE_CAP raw items), prune user records
+  // that already existed at or before that snapshot and were omitted from it.
+  const snapshotItemCount = Number.isFinite(latestUserSnapshot?.count)
+    ? latestUserSnapshot.count
+    : Array.isArray(latestUserSnapshot?.facts)
+      ? latestUserSnapshot.facts.length
+      : Infinity;
   if (
     userSynced &&
     latestUserSnapshot?.ts &&
     Array.isArray(latestUserSnapshot.facts) &&
-    latestUserSnapshot.facts.length > 0 &&
-    latestUserSnapshot.facts.length < USER_SNAPSHOT_PRUNE_CAP
+    snapshotItemCount < USER_SNAPSHOT_PRUNE_CAP
   ) {
     const snapshotFacts = new Set(latestUserSnapshot.facts);
     for (const [key, record] of byKey.entries()) {
       if (record.scope !== "user") continue;
-      if (snapshotFacts.has(normalizeFactKey(record.fact))) continue;
+      const fk = normalizeFactKey(record.fact);
+      if (snapshotFacts.has(fk)) continue;
       const seenAtOrBeforeSnapshot =
         Boolean(record.firstSeenAt) && compareIsoTimestamps(record.firstSeenAt, latestUserSnapshot.ts) <= 0;
       const updatedAfterSnapshot =
         Boolean(record.lastSeenAt) && compareIsoTimestamps(record.lastSeenAt, latestUserSnapshot.ts) > 0;
-      if (seenAtOrBeforeSnapshot && !updatedAfterSnapshot) {
+      const cloudFirstSeenAt = userCloudFirstSeenByFact.get(fk) || "";
+      const cloudObservedAfterSnapshot =
+        Boolean(cloudFirstSeenAt) && compareIsoTimestamps(cloudFirstSeenAt, latestUserSnapshot.ts) > 0;
+      if (seenAtOrBeforeSnapshot && !updatedAfterSnapshot && !cloudObservedAfterSnapshot) {
         byKey.delete(key);
       }
     }
