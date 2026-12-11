@@ -912,3 +912,120 @@ test("syncCloudMemories and observeCopilotMemories surface cloud-only memories, 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("syncCloudMemories serializes concurrent repo syncs, persists fetchedAt on unchanged refresh, preserves newer snapshots, and matches votes on cloud-only memories", async () => {
+  const root = makeTempDir();
+  clearMemoryObserverCache();
+  try {
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+    const sessionStateDir = path.join(copilotHome, "session-state");
+
+    // Local session has: (a) a vote on a cloud-only memory with no local snapshot/save, and (b) a newer <memories> snapshot.
+    writeSessionFixture(sessionStateDir, "sess-votes-and-snap", {
+      workspaceYaml: "repository: octo-org/alpha\n",
+      events: [
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-12-10T10:00:00.000Z",
+          data: {
+            toolCallId: "v-cloud-only",
+            toolName: "vote_memory",
+            arguments: { scope: "user", fact: "Cloud only user preference.", direction: "upvote", reason: "Verified" },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-12-10T10:00:01.000Z",
+          data: { toolCallId: "v-cloud-only", success: true },
+        },
+        {
+          type: "system.message",
+          timestamp: "2099-02-01T00:00:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## User memories for @octocat",
+              "",
+              "**newer remote snapshot**",
+              "- Fact: Observed in a newer snapshot while cloud cache is older.",
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+      ],
+    });
+
+    const mockFetch = async (url) => {
+      await new Promise((r) => setTimeout(r, 20));
+      if (url.includes("/user/recent")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              id: "cloud-only-1",
+              subject: "cloud pref",
+              fact: "Cloud only user preference.",
+              citations: [],
+              reason: "",
+              scope: "user",
+            },
+          ],
+        };
+      }
+      if (url.includes("/octo-org/alpha/recent")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ id: "alpha-1", subject: "alpha", fact: "Alpha rule.", scope: "repository" }],
+        };
+      }
+      if (url.includes("/octo-org/beta/recent")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [{ id: "beta-1", subject: "beta", fact: "Beta rule.", scope: "repository" }],
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+
+    // Concurrent syncs for two different repos must both be preserved in cloud-memories.json.
+    await Promise.all([
+      syncCloudMemories({ evoHome, copilotHome, repository: "octo-org/alpha", token: "tok", fetchImpl: mockFetch }),
+      syncCloudMemories({ evoHome, copilotHome, repository: "octo-org/beta", token: "tok", fetchImpl: mockFetch }),
+    ]);
+
+    const afterConcurrent = readCachedCloudMemories({ evoHome });
+    assert.ok(afterConcurrent.repositories["octo-org/alpha"]?.fetchedAt);
+    assert.ok(afterConcurrent.repositories["octo-org/beta"]?.fetchedAt);
+    const firstFetchedAt = afterConcurrent.user.fetchedAt;
+
+    // Unchanged forced refresh must still persist the newer fetchedAt and limit.
+    await new Promise((r) => setTimeout(r, 15));
+    const unchanged = await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      force: true,
+      limit: 150,
+      token: "tok",
+      fetchImpl: mockFetch,
+    });
+    assert.equal(unchanged.changed, false);
+    const afterUnchanged = readCachedCloudMemories({ evoHome });
+    assert.notEqual(afterUnchanged.user.fetchedAt, firstFetchedAt);
+    assert.equal(afterUnchanged.user.limit, 150);
+
+    // Local vote for cloud-only memory is counted and recorded in recentActivity; newer snapshot memory is preserved.
+    const observed = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome });
+    const cloudOnly = observed.memories.find((m) => m.fact === "Cloud only user preference.");
+    assert.ok(cloudOnly);
+    assert.equal(cloudOnly.observedUpvotes, 1);
+    assert.equal(cloudOnly.recentActivity.some((ev) => ev.type === "voted"), true);
+    assert.equal(observed.memories.some((m) => m.subject === "newer remote snapshot"), true);
+  } finally {
+    clearMemoryObserverCache();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

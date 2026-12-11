@@ -668,3 +668,126 @@ test("canvas server syncs cloud user memories and live-watches session-state log
   }
 });
 
+test("canvas server non-recursive session-state fallback watches existing and newly created session subdirectories", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-subwatch-"));
+  const copilotHome = path.join(tmpRoot, ".copilot");
+  const evoHome = path.join(copilotHome, "evo");
+  const sessionStateDir = path.join(copilotHome, "session-state");
+  fs.mkdirSync(path.join(sessionStateDir, "sess-existing"), { recursive: true });
+
+  const server = createEvoCanvasServer({
+    evoHome,
+    copilotHome,
+    sessionStateDir,
+    preferRecursiveSessionWatch: false,
+    idleCloseDelayMs: 0,
+  });
+
+  try {
+    const openResult = await server.openInstance({ instanceId: "subwatch-panel-1", input: {} });
+    const baseUrl = new URL(openResult.url).origin;
+    const html = await (await fetch(`${baseUrl}/`)).text();
+    // Default Memories sort option should be Highest score.
+    assert.match(html, /id="memories-sort"[^>]*>\s*<option value="score">Highest score<\/option>/);
+
+    const ac = new AbortController();
+    const sseRes = await fetch(`${baseUrl}/api/events`, { signal: ac.signal });
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const readUntil = async (needle, timeoutMs = 4000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (buffer.includes(needle)) return true;
+        const remaining = Math.max(10, deadline - Date.now());
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), remaining)),
+        ]);
+        if (chunk?.timeout || chunk?.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      return buffer.includes(needle);
+    };
+
+    assert.equal(await readUntil("event: ready"), true);
+    fs.writeFileSync(
+      path.join(sessionStateDir, "sess-existing", "events.jsonl"),
+      `${JSON.stringify({ type: "session.start", timestamp: "2026-12-11T05:00:00.000Z", data: {} })}\n`,
+      "utf8"
+    );
+    assert.equal(await readUntil("session_state_change"), true, "fallback subdir watcher should emit SSE on events.jsonl write");
+
+    // External cloud-memories.json inventory updates (e.g. from evo_memories or another process) must also emit SSE.
+    fs.writeFileSync(
+      path.join(evoHome, "cloud-memories.json"),
+      JSON.stringify({
+        version: 1,
+        user: {
+          fetchedAt: "2026-12-11T05:05:00.000Z",
+          lastFailedAt: "",
+          limit: 200,
+          memories: [{ cloudId: "ext-1", scope: "user", subject: "ext", fact: "External sync rule." }],
+        },
+        repositories: {},
+      }),
+      "utf8"
+    );
+    assert.equal(await readUntil("external_change"), true, "external cloud-memories.json inventory update should emit SSE");
+
+    // Timestamp-driven pruning: a local-only save newer than fetchedAt is visible until a newer fetchedAt prunes it and notifies SSE.
+    fs.writeFileSync(
+      path.join(sessionStateDir, "sess-existing", "events.jsonl"),
+      [
+        JSON.stringify({
+          type: "tool.execution_start",
+          timestamp: "2026-12-11T05:06:00.000Z",
+          data: {
+            toolCallId: "s-temp",
+            toolName: "store_memory",
+            arguments: { scope: "user", subject: "temp", fact: "Saved and deleted between syncs." },
+          },
+        }),
+        JSON.stringify({
+          type: "tool.execution_complete",
+          timestamp: "2026-12-11T05:06:01.000Z",
+          data: { toolCallId: "s-temp", success: true },
+        }),
+      ].join("\n") + "\n",
+      "utf8"
+    );
+    const beforePrune = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(
+      beforePrune.observedMemories.memories.some((m) => m.subject === "temp"),
+      true
+    );
+
+    buffer = "";
+    fs.writeFileSync(
+      path.join(evoHome, "cloud-memories.json"),
+      JSON.stringify({
+        version: 1,
+        user: {
+          fetchedAt: "2026-12-11T05:10:00.000Z",
+          lastFailedAt: "",
+          limit: 200,
+          memories: [{ cloudId: "ext-1", scope: "user", subject: "ext", fact: "External sync rule." }],
+        },
+        repositories: {},
+      }),
+      "utf8"
+    );
+    assert.equal(await readUntil("external_change"), true, "timestamp-only fetchedAt update should still emit SSE");
+    const afterPrune = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(
+      afterPrune.observedMemories.memories.some((m) => m.subject === "temp"),
+      false,
+      "local-only memory older than updated fetchedAt should be pruned"
+    );
+    ac.abort();
+  } finally {
+    await server.closeInstance({ instanceId: "subwatch-panel-1" });
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+

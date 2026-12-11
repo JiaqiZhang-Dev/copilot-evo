@@ -2,6 +2,15 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.26.0] - 2026-12-11
+
+### Changed
+- **Memories default sort**: Changed the default sort order on the `Memories` tab back to `Highest score` (`score`) instead of `Newest`.
+
+### Fixed
+- **Cloud memory cache concurrency & reconciliation (`memory-observer.mjs`)**: Serialized `syncCloudMemories` cache read/modify/write cycles per `evoHome` (including forced refreshes and concurrent repository syncs), persisted `fetchedAt`/`limit` on unchanged successful syncs so reconciliation advances cleanly, preserved local `<memories>` observations newer than cached `fetchedAt` during offline fallback/backoff, and matched local `vote_memory` calls against cloud-only memories after cloud reconciliation.
+- **Non-recursive `session-state` watcher fallback (`canvas-server.mjs`)**: Added per-session subdirectory watchers (automatically synced as session folders are added or removed, and closed on shutdown) when recursive `fs.watch` is unavailable, while keeping `cloud-memories.json` observed so external syncs and timestamp-driven pruning notify open Canvas panels immediately.
+
 ## [0.25.0] - 2026-12-11
 
 ### Added
