@@ -821,11 +821,9 @@ export function collectKnownRepositories({
   }
 
   const resolvedEvoHome = evoHome || copilotHome || !sessionStateDir ? getEvoHome(evoHome, copilotHome) : "";
+  // Prioritize fresh local activity (mine-state imports/sessions and recent workspace.yaml)
+  // ahead of previously cached cloud buckets so stale or failed cache entries cannot starve new repos.
   if (resolvedEvoHome) {
-    const cached = readCachedCloudMemories({ evoHome: resolvedEvoHome });
-    for (const [repoKey, bucket] of Object.entries(cached?.repositories || {})) {
-      addRepo(bucket?.repository || repoKey);
-    }
     const mineState = readJsonSafe(path.join(resolvedEvoHome, "mine-state.json"), null);
     if (mineState && typeof mineState === "object") {
       const importedEntries = Object.values(mineState.importedExternalIds || {}).sort(
@@ -872,6 +870,16 @@ export function collectKnownRepositories({
     }
   }
 
+  if (repos.length < safeMaxRepos && resolvedEvoHome) {
+    const cached = readCachedCloudMemories({ evoHome: resolvedEvoHome });
+    const cachedEntries = Object.entries(cached?.repositories || {}).sort((a, b) =>
+      compareIsoTimestamps(b[1]?.fetchedAt || "", a[1]?.fetchedAt || "")
+    );
+    for (const [repoKey, bucket] of cachedEntries) {
+      addRepo(bucket?.repository || repoKey);
+    }
+  }
+
   return repos;
 }
 
@@ -909,7 +917,6 @@ export async function syncCloudMemories({
   const targetRepos = [];
   const seenRepoKeys = new Set();
   for (const rawRepo of [repository, ...(Array.isArray(repositories) ? repositories : [])]) {
-    if (targetRepos.length >= MAX_CLOUD_SYNC_REPOS) break;
     const slug = normalizeRepoSlug(rawRepo || "");
     if (!slug) continue;
     const key = slug.toLowerCase();

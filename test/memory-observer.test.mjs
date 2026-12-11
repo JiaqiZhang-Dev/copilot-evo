@@ -1448,6 +1448,43 @@ test("collectKnownRepositories discovers repos across extraRepos, cloud cache, m
     );
     const wsMem = observed.memories.find((m) => m.repository === "org/ws-repo" && m.fact === "Run npm test.");
     assert.equal(wsMem?.reason, "Updated cloud reason.");
+
+    // Stale/failed cloud-cache repositories must NOT starve newer mine-state or workspace.yaml repos when capped.
+    const staleCacheRepos = {};
+    for (let i = 1; i <= 25; i += 1) {
+      staleCacheRepos[`org/stale-${i}`] = {
+        repository: `org/stale-${i}`,
+        fetchedAt: "",
+        lastFailedAt: "2026-12-01T00:00:00.000Z",
+        limit: 200,
+        memories: [],
+      };
+    }
+    fs.writeFileSync(
+      path.join(evoHome, "cloud-memories.json"),
+      JSON.stringify({ version: 1, user: null, repositories: staleCacheRepos }),
+      "utf8"
+    );
+    const prioritized = collectKnownRepositories({ sessionStateDir, copilotHome, evoHome, maxRepos: 5 });
+    assert.deepEqual(prioritized.slice(0, 3), ["org/imported-repo", "org/mined-repo", "org/ws-repo"]);
+
+    // Explicit syncCloudMemories({ repositories }) must sync >20 explicit repos without silently truncating.
+    const manyRepos = Array.from({ length: 22 }, (_, idx) => `org/explicit-${idx + 1}`);
+    const fetchedMany = new Set();
+    const manyRes = await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      repositories: manyRepos,
+      force: true,
+      token: "tok",
+      fetchImpl: async (url) => {
+        const m = url.match(/\/org\/(explicit-\d+)\/recent/);
+        if (m) fetchedMany.add(`org/${m[1]}`);
+        return { ok: true, status: 200, json: async () => [] };
+      },
+    });
+    assert.equal(manyRes.ok, true);
+    assert.equal(fetchedMany.size, 22);
   } finally {
     clearMemoryObserverCache();
     fs.rmSync(root, { recursive: true, force: true });
