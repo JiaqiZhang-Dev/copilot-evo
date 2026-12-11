@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getCopilotHome, getEvoHome, getSessionStateDir } from "./common.mjs";
-import { findObservedMemoryById, observeCopilotMemories } from "./memory-observer.mjs";
+import { findObservedMemoryById, observeCopilotMemories, syncCloudMemories } from "./memory-observer.mjs";
 import {
   buildShareDraft,
   connectSharedRepo,
@@ -103,6 +103,10 @@ export function createEvoCanvasServer({
   currentVersion = getInstalledPluginVersion(),
   enableUpdateCheck = false,
   updateCheckFetch = undefined,
+  enableCloudMemorySync = false,
+  cloudMemoryFetch = undefined,
+  cloudMemoryAuthToken = "",
+  cloudMemoryGetAuthToken = null,
   idleCloseDelayMs = 15_000,
 } = {}) {
   const resolvedCopilotHome = getCopilotHome(copilotHome);
@@ -118,12 +122,43 @@ export function createEvoCanvasServer({
   let serverPromise = null;
   let fsWatcher = null;
   let watchTimer = null;
+  let sessionStateWatcher = null;
+  let sessionWatchTimer = null;
   let idleCloseTimer = null;
   let updateCheckController = null;
+  let cloudSyncController = null;
+
+  function triggerCloudMemorySync({ force = false } = {}) {
+    if (!enableCloudMemorySync) return;
+    if (!cloudSyncController || cloudSyncController.signal.aborted) {
+      cloudSyncController = new AbortController();
+    }
+    const { signal } = cloudSyncController;
+    syncCloudMemories({
+      evoHome: resolvedEvoHome,
+      copilotHome: resolvedCopilotHome,
+      repository: getCurrentRepo(),
+      force,
+      signal,
+      ...(cloudMemoryFetch ? { fetchImpl: cloudMemoryFetch } : {}),
+      ...(cloudMemoryAuthToken ? { token: cloudMemoryAuthToken } : {}),
+      ...(cloudMemoryGetAuthToken ? { getAuthToken: cloudMemoryGetAuthToken } : {}),
+    })
+      .then((res) => {
+        if (!signal.aborted && res?.changed) {
+          broadcastUpdate("cloud_memories_synced");
+        }
+      })
+      .catch(() => {
+        // Silent offline fallback
+      });
+  }
 
   function buildSnapshot() {
     const observedMemories = observeCopilotMemories({
       sessionStateDir: resolvedSessionStateDir,
+      copilotHome: resolvedCopilotHome,
+      evoHome: resolvedEvoHome,
       maxSessions: 150,
     });
     const shared = listSharedGuidance({
@@ -237,6 +272,7 @@ export function createEvoCanvasServer({
     }
 
     if (reqUrl.pathname === "/api/state" && req.method === "GET") {
+      triggerCloudMemorySync();
       sendJson(res, 200, buildSnapshot());
       return;
     }
@@ -291,7 +327,11 @@ export function createEvoCanvasServer({
         });
       } else if (reqUrl.pathname === "/api/shared/draft") {
         const memory = body.memoryId
-          ? findObservedMemoryById(body.memoryId, { sessionStateDir: resolvedSessionStateDir })
+          ? findObservedMemoryById(body.memoryId, {
+              sessionStateDir: resolvedSessionStateDir,
+              copilotHome: resolvedCopilotHome,
+              evoHome: resolvedEvoHome,
+            })
           : body.memory || null;
         let localAsset = null;
         if (body.localRelativePath) {
@@ -361,7 +401,11 @@ export function createEvoCanvasServer({
         });
       } else if (reqUrl.pathname === "/api/graduate/user-plan") {
         const memory = body.memoryId
-          ? findObservedMemoryById(body.memoryId, { sessionStateDir: resolvedSessionStateDir })
+          ? findObservedMemoryById(body.memoryId, {
+              sessionStateDir: resolvedSessionStateDir,
+              copilotHome: resolvedCopilotHome,
+              evoHome: resolvedEvoHome,
+            })
           : body.memory || null;
         if (!memory) {
           result = { ok: false, error: "Observed user memory not found." };
@@ -379,7 +423,11 @@ export function createEvoCanvasServer({
         }
       } else if (reqUrl.pathname === "/api/graduate/user-apply") {
         const memory = body.memoryId
-          ? findObservedMemoryById(body.memoryId, { sessionStateDir: resolvedSessionStateDir })
+          ? findObservedMemoryById(body.memoryId, {
+              sessionStateDir: resolvedSessionStateDir,
+              copilotHome: resolvedCopilotHome,
+              evoHome: resolvedEvoHome,
+            })
           : body.memory || null;
         if (!memory) {
           result = { ok: false, error: "Observed user memory not found." };
@@ -402,6 +450,8 @@ export function createEvoCanvasServer({
         } else {
           const memory = findObservedMemoryById(body.id || body.memoryId || "", {
             sessionStateDir: resolvedSessionStateDir,
+            copilotHome: resolvedCopilotHome,
+            evoHome: resolvedEvoHome,
           });
           if (!memory) {
             result = { ok: false, error: "Observed user memory not found." };
@@ -426,7 +476,11 @@ export function createEvoCanvasServer({
                   copilotHome: resolvedCopilotHome,
                   relativePath: body.id || body.relativePath || "",
                 })
-              : findObservedMemoryById(body.id || "", { sessionStateDir: resolvedSessionStateDir });
+              : findObservedMemoryById(body.id || "", {
+                  sessionStateDir: resolvedSessionStateDir,
+                  copilotHome: resolvedCopilotHome,
+                  evoHome: resolvedEvoHome,
+                });
           if (!item) {
             result = { ok: false, error: "Selected item could not be found." };
           } else {
@@ -450,6 +504,8 @@ export function createEvoCanvasServer({
           } else {
             const memory = findObservedMemoryById(body.id || body.memoryId || "", {
               sessionStateDir: resolvedSessionStateDir,
+              copilotHome: resolvedCopilotHome,
+              evoHome: resolvedEvoHome,
             });
             if (!memory) {
               result = { ok: false, error: "Observed memory not found." };
@@ -506,6 +562,8 @@ export function createEvoCanvasServer({
         } else {
           const memory = findObservedMemoryById(body.id || body.memoryId || "", {
             sessionStateDir: resolvedSessionStateDir,
+            copilotHome: resolvedCopilotHome,
+            evoHome: resolvedEvoHome,
           });
           if (!memory) {
             result = { ok: false, error: "Observed memory not found." };
@@ -685,9 +743,36 @@ export function createEvoCanvasServer({
             if (watchTimer) clearTimeout(watchTimer);
             watchTimer = setTimeout(() => broadcastUpdate("external_change"), 200);
           });
+          fsWatcher.on("error", () => {});
         } catch {
           // Ignore fs.watch failures on unsupported filesystems.
         }
+        try {
+          if (fs.existsSync(resolvedSessionStateDir)) {
+            const onSessionChange = (_eventType, filename) => {
+              const rel = String(filename || "").replace(/\\/g, "/");
+              // Ignore noisy lock, hold, db, and analytics files; react to session transcripts, workspace metadata, or new session dirs.
+              if (rel && !/(?:^|\/)(?:events\.jsonl|workspace\.yaml)$/i.test(rel) && rel.includes(".")) {
+                return;
+              }
+              if (sessionWatchTimer) clearTimeout(sessionWatchTimer);
+              sessionWatchTimer = setTimeout(() => broadcastUpdate("session_state_change"), 400);
+            };
+            try {
+              sessionStateWatcher = watch(
+                resolvedSessionStateDir,
+                { recursive: true, persistent: false },
+                onSessionChange
+              );
+            } catch {
+              sessionStateWatcher = watch(resolvedSessionStateDir, { persistent: false }, onSessionChange);
+            }
+            sessionStateWatcher.on("error", () => {});
+          }
+        } catch {
+          // Ignore fs.watch failures on unsupported filesystems.
+        }
+        triggerCloudMemorySync();
         if (enableUpdateCheck) {
           updateCheckController?.abort();
           updateCheckController = new AbortController();
@@ -721,6 +806,10 @@ export function createEvoCanvasServer({
       updateCheckController.abort();
       updateCheckController = null;
     }
+    if (cloudSyncController) {
+      cloudSyncController.abort();
+      cloudSyncController = null;
+    }
     if (idleCloseTimer) {
       clearTimeout(idleCloseTimer);
       idleCloseTimer = null;
@@ -731,6 +820,12 @@ export function createEvoCanvasServer({
     if (fsWatcher) {
       fsWatcher.close();
       fsWatcher = null;
+    }
+    if (sessionWatchTimer) clearTimeout(sessionWatchTimer);
+    sessionWatchTimer = null;
+    if (sessionStateWatcher) {
+      sessionStateWatcher.close();
+      sessionStateWatcher = null;
     }
     for (const res of sseClients) res.end();
     sseClients.clear();

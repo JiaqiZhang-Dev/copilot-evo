@@ -570,3 +570,101 @@ test("v2 evo canvas server lists personal local instructions/skills, excludes sh
   }
 });
 
+test("canvas server syncs cloud user memories and live-watches session-state logs over SSE", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-cloud-"));
+  const copilotHome = path.join(tmpRoot, ".copilot");
+  const evoHome = path.join(copilotHome, "evo");
+  const sessionStateDir = path.join(copilotHome, "session-state");
+  fs.mkdirSync(path.join(sessionStateDir, "sess-watch-1"), { recursive: true });
+
+  const server = createEvoCanvasServer({
+    evoHome,
+    copilotHome,
+    sessionStateDir,
+    enableCloudMemorySync: true,
+    cloudMemoryAuthToken: "mock-token",
+    cloudMemoryFetch: async (url) => {
+      if (url.includes("/user/recent")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              id: "cloud-mem-1",
+              subject: "cloud rule",
+              fact: "Keep PR summaries concise and scannable.",
+              citations: ['User input: "keep PR summaries concise"'],
+              reason: "Matches reviewer expectations.",
+              source: { interactionId: "3adbf0ae-0000-0000-0000-000000000001" },
+              scope: "user",
+            },
+          ],
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    idleCloseDelayMs: 0,
+  });
+
+  try {
+    const openResult = await server.openInstance({ instanceId: "cloud-panel-1", input: {} });
+    const baseUrl = new URL(openResult.url).origin;
+    const { canvasToken } = await (await fetch(`${baseUrl}/api/config`)).json();
+
+    // Wait briefly for the non-blocking startup cloud sync to finish.
+    let snap = null;
+    for (let i = 0; i < 20; i += 1) {
+      snap = await (await fetch(`${baseUrl}/api/state`)).json();
+      if (snap.observedMemories?.cloud?.userSynced) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(snap.observedMemories?.cloud?.userSynced, true);
+    const cloudMem = snap.observedMemories.memories.find((m) => m.subject === "cloud rule");
+    assert.ok(cloudMem, "cloud-only user memory should be visible in /api/state");
+
+    // Cloud-only memory can be drafted for sharing via /api/shared/draft using its ID.
+    const draftRes = await fetch(`${baseUrl}/api/shared/draft`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Evo-Token": canvasToken },
+      body: JSON.stringify({ memoryId: cloudMem.id }),
+    });
+    assert.equal(draftRes.status, 200);
+    const draftJson = await draftRes.json();
+    assert.equal(draftJson.ok, true);
+    assert.match(draftJson.draft.content, /Keep PR summaries concise/);
+
+    // Subscribe to SSE /api/events and verify writing a new local events.jsonl triggers a live update.
+    const ac = new AbortController();
+    const sseRes = await fetch(`${baseUrl}/api/events`, { signal: ac.signal });
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const readUntil = async (needle, timeoutMs = 4000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (buffer.includes(needle)) return true;
+        const remaining = Math.max(10, deadline - Date.now());
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), remaining)),
+        ]);
+        if (chunk?.timeout || chunk?.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      return buffer.includes(needle);
+    };
+
+    assert.equal(await readUntil("event: ready"), true);
+    fs.writeFileSync(
+      path.join(sessionStateDir, "sess-watch-1", "events.jsonl"),
+      `${JSON.stringify({ type: "session.start", timestamp: "2026-12-11T04:00:00.000Z", data: {} })}\n`,
+      "utf8"
+    );
+    assert.equal(await readUntil("session_state_change"), true, "session-state watcher should broadcast SSE update");
+    ac.abort();
+  } finally {
+    await server.closeInstance({ instanceId: "cloud-panel-1" });
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+

@@ -4,17 +4,29 @@ import path from "node:path";
 import {
   decodeHtmlEntities,
   detectRepoSlug,
+  getEvoHome,
   getSessionStateDir,
   normalizeRepoSlug,
   parseSimpleYamlMap,
+  readJsonSafe,
+  runExecFile,
+  writeJson,
 } from "./common.mjs";
 
 export const COPILOT_MEMORY_SETTINGS_URL = "https://github.com/settings/copilot/memory";
 export const COPILOT_MEMORY_DOCS_URL =
   "https://docs.github.com/en/copilot/how-tos/use-copilot-agents/copilot-memory/manage-for-yourself";
+export const COPILOT_CLOUD_MEMORY_BASE_URL = "https://api.githubcopilot.com/agents/swe/internal/memory/v0";
+export const CLOUD_MEMORY_TTL_MS = 60 * 1000;
+export const CLOUD_MEMORY_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+export const CLOUD_MEMORY_LIMIT = 200;
+const AUTH_TOKEN_TTL_MS = 5 * 60 * 1000;
 
 export const OBSERVER_CAVEAT =
   "Observed from local Copilot session logs (injected <memories> snapshots, confirmed store_memory saves, and locally observed vote_memory calls). Unvisited repositories may be absent, snapshots are capped per session, observed vote counts exclude cloud or teammate votes, and memories deleted on GitHub.com can linger in older local logs. Manage or delete memories in GitHub Copilot Memory settings.";
+
+export const OBSERVER_CAVEAT_CLOUD =
+  "User memories are synced from GitHub Copilot's live cloud memory service and enriched with local session logs (recalled sessions and locally observed vote_memory counts). Repository memories are synced for active repositories when available and otherwise observed from local session logs. Manage or delete memories in GitHub Copilot Memory settings.";
 
 export function normalizeFactKey(fact) {
   return decodeHtmlEntities(String(fact || ""))
@@ -222,8 +234,14 @@ export function parseSessionEventsFile(
 
     const evTs = String(ev?.timestamp || fallbackTimestamp || "");
 
-    if (ev?.type === "system.message" && typeof ev?.data?.content === "string" && ev.data.content.includes("<memories>")) {
-      const parsed = parseMemoriesXmlBlock(ev.data.content, {
+    const snapshotText =
+      ev?.type === "system.message" && typeof ev?.data?.content === "string"
+        ? ev.data.content
+        : ev?.type === "user.message" && typeof ev?.data?.transformedContent === "string"
+          ? ev.data.transformedContent
+          : "";
+    if (snapshotText && snapshotText.includes("<memories>")) {
+      const parsed = parseMemoriesXmlBlock(snapshotText, {
         observedAt: evTs,
         sessionId,
         fallbackRepository: normalizedWsRepo,
@@ -511,14 +529,503 @@ function mergeObservedEntries(rawEntries, rawVotes = []) {
 }
 
 const sessionParseCache = new Map();
+const cloudSyncInFlight = new Map();
+const cloudSyncLastAttempt = new Map();
+let cachedAuthToken = { value: "", fetchedAtMs: 0 };
 
 export function clearMemoryObserverCache() {
   sessionParseCache.clear();
+  cloudSyncLastAttempt.clear();
+  cachedAuthToken = { value: "", fetchedAtMs: 0 };
+}
+
+function getCloudMemoriesCachePath(evoHome, copilotHome) {
+  return path.join(getEvoHome(evoHome, copilotHome), "cloud-memories.json");
+}
+
+function normalizeCloudCitations(citations) {
+  if (Array.isArray(citations)) {
+    return citations
+      .map((c) => decodeHtmlEntities(String(c || "").trim()))
+      .filter(Boolean)
+      .join("; ");
+  }
+  return decodeHtmlEntities(String(citations || "").trim());
+}
+
+function normalizeCloudMemoryItem(raw, { scope, repository = null, existingFirstSeenByKey, nowIso }) {
+  const fact = decodeHtmlEntities(String(raw?.fact || "").trim());
+  if (!fact) return null;
+  const cloudId = String(raw?.cloudId || raw?.id || "").trim();
+  const factKey = normalizeFactKey(fact);
+  const firstSeenAt =
+    String(raw?.firstSeenAt || "").trim() ||
+    (cloudId && existingFirstSeenByKey.get(`id:${cloudId}`)) ||
+    existingFirstSeenByKey.get(`fact:${factKey}`) ||
+    nowIso;
+  const interactionId = String(raw?.interactionId || raw?.source?.interactionId || "").trim();
+  return {
+    cloudId,
+    scope: scope === "repository" ? "repository" : "user",
+    repository: scope === "repository" ? repository || null : null,
+    subject: decodeHtmlEntities(String(raw?.subject || "").trim()) || "general",
+    fact,
+    citations: normalizeCloudCitations(raw?.citations),
+    reason: decodeHtmlEntities(String(raw?.reason || "").trim()),
+    interactionId,
+    firstSeenAt,
+  };
+}
+
+function cloudBucketFingerprint(memories) {
+  return (Array.isArray(memories) ? memories : [])
+    .map((m) =>
+      JSON.stringify([
+        m.cloudId || "",
+        m.subject || "",
+        normalizeFactKey(m.fact || ""),
+        m.citations || "",
+        m.reason || "",
+        m.interactionId || "",
+      ])
+    )
+    .sort()
+    .join("\n");
+}
+
+function buildFirstSeenLookup(prevMemories) {
+  const map = new Map();
+  for (const m of Array.isArray(prevMemories) ? prevMemories : []) {
+    if (!m?.firstSeenAt) continue;
+    if (m.cloudId) map.set(`id:${m.cloudId}`, m.firstSeenAt);
+    const fk = normalizeFactKey(m.fact || "");
+    if (fk) map.set(`fact:${fk}`, m.firstSeenAt);
+  }
+  return map;
+}
+
+export function readCachedCloudMemories({ evoHome, copilotHome } = {}) {
+  const raw = readJsonSafe(getCloudMemoriesCachePath(evoHome, copilotHome), null);
+  if (!raw || typeof raw !== "object") return null;
+  const user = raw.user && typeof raw.user === "object" ? raw.user : null;
+  const repositories = raw.repositories && typeof raw.repositories === "object" ? raw.repositories : {};
+  return {
+    version: 1,
+    user: user
+      ? {
+          fetchedAt: String(user.fetchedAt || ""),
+          lastFailedAt: String(user.lastFailedAt || ""),
+          limit: Number(user.limit) || CLOUD_MEMORY_LIMIT,
+          memories: Array.isArray(user.memories) ? user.memories : [],
+        }
+      : null,
+    repositories,
+  };
+}
+
+async function resolveGitHubAuthToken({ token = "", getAuthToken = null } = {}) {
+  const direct = String(token || "").trim();
+  if (direct) return direct;
+  if (typeof getAuthToken === "function") {
+    try {
+      return String((await getAuthToken()) || "").trim();
+    } catch {
+      return "";
+    }
+  }
+  const now = Date.now();
+  if (cachedAuthToken.value && now - cachedAuthToken.fetchedAtMs < AUTH_TOKEN_TTL_MS) {
+    return cachedAuthToken.value;
+  }
+  let resolved = "";
+  try {
+    resolved = String(await runExecFile("gh", ["auth", "token"], { timeout: 5000 })).trim();
+  } catch {
+    resolved = "";
+  }
+  if (!resolved) {
+    resolved = String(process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "").trim();
+  }
+  if (resolved) {
+    cachedAuthToken = { value: resolved, fetchedAtMs: now };
+  }
+  return resolved;
+}
+
+async function fetchCloudMemoryList(url, { token, fetchImpl, timeoutMs, signal }) {
+  if (signal?.aborted) return { ok: false, status: 0, items: null };
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    return { ok: false, status: 0, items: null };
+  }
+  if (parsedUrl.protocol !== "https:") {
+    return { ok: false, status: 0, items: null };
+  }
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener("abort", onExternalAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+  try {
+    const res = await fetchImpl(parsedUrl.href, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        "Copilot-Integration-Id": "copilot-developer-cli",
+      },
+      signal: controller.signal,
+    });
+    if (!res || !res.ok) {
+      return { ok: false, status: res?.status || 0, items: null };
+    }
+    const data = await res.json();
+    if (!Array.isArray(data)) {
+      return { ok: false, status: res.status, items: null };
+    }
+    return { ok: true, status: res.status, items: data };
+  } catch {
+    return { ok: false, status: 0, items: null };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onExternalAbort);
+  }
+}
+
+function shouldSkipBucketSync(bucket, throttleKey, { force, ttlMs, failureBackoffMs, nowMs }) {
+  if (force) return false;
+  const lastAttempt = cloudSyncLastAttempt.get(throttleKey) || 0;
+  if (lastAttempt && nowMs - lastAttempt < ttlMs) return true;
+  const fetchedMs = bucket?.fetchedAt ? Date.parse(bucket.fetchedAt) : Number.NaN;
+  if (Number.isFinite(fetchedMs) && nowMs - fetchedMs < ttlMs) return true;
+  const failedMs = bucket?.lastFailedAt ? Date.parse(bucket.lastFailedAt) : Number.NaN;
+  if (Number.isFinite(failedMs) && nowMs - failedMs < failureBackoffMs) return true;
+  return false;
+}
+
+export async function syncCloudMemories({
+  evoHome,
+  copilotHome,
+  repository = "",
+  force = false,
+  ttlMs = CLOUD_MEMORY_TTL_MS,
+  failureBackoffMs = CLOUD_MEMORY_FAILURE_BACKOFF_MS,
+  timeoutMs = 8000,
+  limit = CLOUD_MEMORY_LIMIT,
+  baseUrl = COPILOT_CLOUD_MEMORY_BASE_URL,
+  fetchImpl = globalThis.fetch,
+  token = "",
+  getAuthToken = null,
+  signal = undefined,
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const cachePath = getCloudMemoriesCachePath(resolvedEvoHome);
+  const normalizedRepo = normalizeRepoSlug(repository || "");
+  const repoKey = normalizedRepo ? normalizedRepo.toLowerCase() : "";
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || CLOUD_MEMORY_LIMIT));
+  const flightKey = `${resolvedEvoHome}|${repoKey}`;
+
+  if (!force && cloudSyncInFlight.has(flightKey)) {
+    return cloudSyncInFlight.get(flightKey);
+  }
+
+  const task = (async () => {
+    const existing = readCachedCloudMemories({ evoHome: resolvedEvoHome }) || {
+      version: 1,
+      user: null,
+      repositories: {},
+    };
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const userThrottleKey = `${resolvedEvoHome}|user`;
+    const repoThrottleKey = repoKey ? `${resolvedEvoHome}|repo:${repoKey}` : "";
+    const needUser = !shouldSkipBucketSync(existing.user, userThrottleKey, {
+      force,
+      ttlMs,
+      failureBackoffMs,
+      nowMs,
+    });
+    const needRepo = Boolean(
+      repoKey &&
+        !shouldSkipBucketSync(existing.repositories?.[repoKey], repoThrottleKey, {
+          force,
+          ttlMs,
+          failureBackoffMs,
+          nowMs,
+        })
+    );
+
+    if (!needUser && !needRepo) {
+      return {
+        ok: Boolean(existing.user?.fetchedAt),
+        skipped: true,
+        changed: false,
+        userSynced: Boolean(existing.user?.fetchedAt),
+        fetchedAt: existing.user?.fetchedAt || "",
+      };
+    }
+
+    if (typeof fetchImpl !== "function") {
+      return { ok: false, skipped: true, changed: false, userSynced: Boolean(existing.user?.fetchedAt) };
+    }
+
+    const authToken = await resolveGitHubAuthToken({ token, getAuthToken });
+    if (!authToken) {
+      if (needUser) cloudSyncLastAttempt.set(userThrottleKey, nowMs);
+      if (needRepo) cloudSyncLastAttempt.set(repoThrottleKey, nowMs);
+      return {
+        ok: false,
+        unavailable: true,
+        changed: false,
+        userSynced: Boolean(existing.user?.fetchedAt),
+        fetchedAt: existing.user?.fetchedAt || "",
+      };
+    }
+
+    const cleanBase = String(baseUrl || COPILOT_CLOUD_MEMORY_BASE_URL).replace(/\/+$/, "");
+    let changed = false;
+    let shouldWriteCache = false;
+    const nextCache = {
+      version: 1,
+      user: existing.user ? { ...existing.user } : null,
+      repositories: { ...(existing.repositories || {}) },
+    };
+
+    if (needUser) {
+      cloudSyncLastAttempt.set(userThrottleKey, nowMs);
+      const res = await fetchCloudMemoryList(`${cleanBase}/user/recent?limit=${safeLimit}`, {
+        token: authToken,
+        fetchImpl,
+        timeoutMs,
+        signal,
+      });
+      if (res.ok) {
+        const prevMemories = existing.user?.memories || [];
+        const firstSeenLookup = buildFirstSeenLookup(prevMemories);
+        const normalized = res.items
+          .map((item) =>
+            normalizeCloudMemoryItem(item, {
+              scope: "user",
+              existingFirstSeenByKey: firstSeenLookup,
+              nowIso,
+            })
+          )
+          .filter(Boolean);
+        const bucketChanged =
+          !existing.user?.fetchedAt ||
+          cloudBucketFingerprint(prevMemories) !== cloudBucketFingerprint(normalized);
+        if (bucketChanged) changed = true;
+        if (bucketChanged || existing.user?.lastFailedAt) shouldWriteCache = true;
+        nextCache.user = {
+          fetchedAt: nowIso,
+          lastFailedAt: "",
+          limit: safeLimit,
+          memories: normalized,
+        };
+      } else {
+        shouldWriteCache = true;
+        nextCache.user = {
+          fetchedAt: existing.user?.fetchedAt || "",
+          lastFailedAt: nowIso,
+          limit: existing.user?.limit || safeLimit,
+          memories: existing.user?.memories || [],
+        };
+      }
+    }
+
+    if (needRepo && normalizedRepo) {
+      cloudSyncLastAttempt.set(repoThrottleKey, nowMs);
+      const [owner, repoName] = normalizedRepo.split("/");
+      const repoUrl = `${cleanBase}/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/recent?limit=${safeLimit}`;
+      const res = await fetchCloudMemoryList(repoUrl, {
+        token: authToken,
+        fetchImpl,
+        timeoutMs,
+        signal,
+      });
+      const prevRepoBucket = existing.repositories?.[repoKey] || null;
+      if (res.ok) {
+        const prevMemories = prevRepoBucket?.memories || [];
+        const firstSeenLookup = buildFirstSeenLookup(prevMemories);
+        const normalized = res.items
+          .map((item) =>
+            normalizeCloudMemoryItem(item, {
+              scope: "repository",
+              repository: normalizedRepo,
+              existingFirstSeenByKey: firstSeenLookup,
+              nowIso,
+            })
+          )
+          .filter(Boolean);
+        const bucketChanged =
+          !prevRepoBucket?.fetchedAt ||
+          cloudBucketFingerprint(prevMemories) !== cloudBucketFingerprint(normalized);
+        if (bucketChanged) changed = true;
+        if (bucketChanged || prevRepoBucket?.lastFailedAt) shouldWriteCache = true;
+        nextCache.repositories[repoKey] = {
+          repository: normalizedRepo,
+          fetchedAt: nowIso,
+          lastFailedAt: "",
+          limit: safeLimit,
+          memories: normalized,
+        };
+      } else {
+        shouldWriteCache = true;
+        nextCache.repositories[repoKey] = {
+          repository: normalizedRepo,
+          fetchedAt: prevRepoBucket?.fetchedAt || "",
+          lastFailedAt: nowIso,
+          limit: prevRepoBucket?.limit || safeLimit,
+          memories: prevRepoBucket?.memories || [],
+        };
+      }
+    }
+
+    if (shouldWriteCache) {
+      try {
+        writeJson(cachePath, nextCache);
+      } catch {
+        // Ignore read-only cache directory errors.
+      }
+    }
+
+    return {
+      ok: Boolean(nextCache.user?.fetchedAt),
+      changed,
+      userSynced: Boolean(nextCache.user?.fetchedAt),
+      fetchedAt: nextCache.user?.fetchedAt || "",
+      userCount: nextCache.user?.memories?.length || 0,
+    };
+  })();
+
+  cloudSyncInFlight.set(flightKey, task);
+  try {
+    return await task;
+  } finally {
+    if (cloudSyncInFlight.get(flightKey) === task) {
+      cloudSyncInFlight.delete(flightKey);
+    }
+  }
+}
+
+function reconcileWithCloudMemories(localMerged, cloudCache) {
+  if (!cloudCache || typeof cloudCache !== "object") {
+    return {
+      memories: localMerged,
+      cloud: { userSynced: false, userFetchedAt: "", syncedRepos: [] },
+    };
+  }
+
+  const byKey = new Map();
+  for (const record of localMerged) {
+    const repoLower = record.scope === "repository" ? String(record.repository || "").toLowerCase() : "";
+    const key = `${record.scope}|${repoLower}|${normalizeFactKey(record.fact)}`;
+    byKey.set(key, record);
+  }
+
+  const applyBucket = (bucket, { scope, repository = null }) => {
+    if (!bucket?.fetchedAt || !Array.isArray(bucket.memories)) return false;
+    const repoLower = scope === "repository" ? String(repository || "").toLowerCase() : "";
+    const liveFactKeys = new Set();
+
+    for (const cm of bucket.memories) {
+      const fact = decodeHtmlEntities(String(cm?.fact || "").trim());
+      const factKey = normalizeFactKey(fact);
+      if (!factKey) continue;
+      liveFactKeys.add(factKey);
+
+      const key = `${scope}|${repoLower}|${factKey}`;
+      const existing = byKey.get(key);
+      const cloudCitations = normalizeCloudCitations(cm.citations);
+      const cloudReason = decodeHtmlEntities(String(cm.reason || "").trim());
+      const cloudSubject = decodeHtmlEntities(String(cm.subject || "").trim()) || "general";
+      const cloudId = String(cm.cloudId || cm.id || "").trim();
+      const cloudSessionId = String(cm.interactionId || cm.source?.interactionId || "").trim();
+      const stableTs = String(cm.firstSeenAt || bucket.fetchedAt || "");
+
+      if (existing) {
+        if (cloudId) existing.cloudId = cloudId;
+        if (!existing.sources.includes("cloud")) existing.sources.unshift("cloud");
+        if (cloudSubject) existing.subject = cloudSubject;
+        if (cloudCitations) existing.citations = cloudCitations;
+        if (cloudReason && !existing.reason) existing.reason = cloudReason;
+        if (cloudSessionId && !existing.sessionIds.includes(cloudSessionId) && existing.sessionIds.length < 10) {
+          existing.sessionIds.push(cloudSessionId);
+        }
+      } else {
+        byKey.set(key, {
+          id: makeObservedMemoryId({ scope, repository, fact }),
+          ...(cloudId ? { cloudId } : {}),
+          scope,
+          repository: scope === "repository" ? repository || null : null,
+          userHandle: null,
+          subject: cloudSubject,
+          fact,
+          citations: cloudCitations,
+          reason: cloudReason,
+          sources: ["cloud"],
+          firstSeenAt: stableTs,
+          lastSeenAt: stableTs,
+          seenCount: 1,
+          observedUpvotes: 0,
+          observedDownvotes: 0,
+          lastVotedAt: "",
+          sessionIds: cloudSessionId ? [cloudSessionId] : [],
+          recentActivity: [],
+        });
+      }
+    }
+
+    // Only prune stale local-only records when the cloud response was not capped by limit.
+    const bucketLimit = Number(bucket.limit) || CLOUD_MEMORY_LIMIT;
+    if (bucket.memories.length < bucketLimit) {
+      for (const [key, record] of byKey.entries()) {
+        if (record.scope !== scope) continue;
+        if (scope === "repository" && String(record.repository || "").toLowerCase() !== repoLower) continue;
+        const factKey = normalizeFactKey(record.fact);
+        if (liveFactKeys.has(factKey)) continue;
+        // Preserve brand-new local store_memory saves created after the last cloud fetch.
+        const savedAfterFetch =
+          record.sources.includes("store_memory") &&
+          record.lastSeenAt &&
+          compareIsoTimestamps(record.lastSeenAt, bucket.fetchedAt) > 0;
+        if (!savedAfterFetch) {
+          byKey.delete(key);
+        }
+      }
+    }
+
+    return true;
+  };
+
+  const userSynced = applyBucket(cloudCache.user, { scope: "user" });
+  const syncedRepos = [];
+  for (const [repoKey, repoBucket] of Object.entries(cloudCache.repositories || {})) {
+    const repoName = normalizeRepoSlug(repoBucket?.repository || repoKey);
+    if (!repoName) continue;
+    if (applyBucket(repoBucket, { scope: "repository", repository: repoName })) {
+      syncedRepos.push(repoName);
+    }
+  }
+  syncedRepos.sort((a, b) => a.localeCompare(b));
+
+  return {
+    memories: Array.from(byKey.values()),
+    cloud: {
+      userSynced,
+      userFetchedAt: userSynced ? String(cloudCache.user.fetchedAt || "") : "",
+      syncedRepos,
+    },
+  };
 }
 
 export function observeCopilotMemories({
   sessionStateDir,
   copilotHome,
+  evoHome,
+  cloudCache,
   scope = "all",
   repository = "",
   includeUserWithRepo = false,
@@ -527,41 +1034,53 @@ export function observeCopilotMemories({
   days = 0,
 } = {}) {
   const resolvedDir = getSessionStateDir(sessionStateDir, copilotHome);
+  // Keep isolated tests using only sessionStateDir free of the host's ~/.copilot/evo/ cache.
+  const resolvedCloudCache =
+    cloudCache !== undefined
+      ? cloudCache
+      : evoHome || copilotHome || !sessionStateDir
+        ? readCachedCloudMemories({ evoHome, copilotHome })
+        : null;
   const baseMeta = {
     sessionStateDir: resolvedDir,
     settingsUrl: COPILOT_MEMORY_SETTINGS_URL,
     docsUrl: COPILOT_MEMORY_DOCS_URL,
     caveat: OBSERVER_CAVEAT,
+    cloud: { userSynced: false, userFetchedAt: "", syncedRepos: [] },
   };
 
   if (!fs.existsSync(resolvedDir)) {
-    return {
-      ok: true,
-      memories: [],
-      counts: { total: 0, user: 0, repository: 0 },
-      repositories: [],
-      sessionsScanned: 0,
-      sessionsWithMemories: 0,
-      parseWarnings: 0,
-      ...baseMeta,
-    };
+    if (!resolvedCloudCache?.user?.fetchedAt && !Object.keys(resolvedCloudCache?.repositories || {}).length) {
+      return {
+        ok: true,
+        memories: [],
+        counts: { total: 0, user: 0, repository: 0 },
+        repositories: [],
+        sessionsScanned: 0,
+        sessionsWithMemories: 0,
+        parseWarnings: 0,
+        ...baseMeta,
+      };
+    }
   }
 
-  let dirEntries;
-  try {
-    dirEntries = fs.readdirSync(resolvedDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-  } catch (err) {
-    return {
-      ok: false,
-      error: `Failed to read session-state directory: ${err.message}`,
-      memories: [],
-      counts: { total: 0, user: 0, repository: 0 },
-      repositories: [],
-      sessionsScanned: 0,
-      sessionsWithMemories: 0,
-      parseWarnings: 0,
-      ...baseMeta,
-    };
+  let dirEntries = [];
+  if (fs.existsSync(resolvedDir)) {
+    try {
+      dirEntries = fs.readdirSync(resolvedDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Failed to read session-state directory: ${err.message}`,
+        memories: [],
+        counts: { total: 0, user: 0, repository: 0 },
+        repositories: [],
+        sessionsScanned: 0,
+        sessionsWithMemories: 0,
+        parseWarnings: 0,
+        ...baseMeta,
+      };
+    }
   }
 
   const cutoffMs = Number(days) > 0 ? Date.now() - Number(days) * 86400000 : 0;
@@ -676,7 +1195,8 @@ export function observeCopilotMemories({
     }
   }
 
-  const merged = mergeObservedEntries(allRawEntries, allRawVotes);
+  const localMerged = mergeObservedEntries(allRawEntries, allRawVotes);
+  const { memories: merged, cloud } = reconcileWithCloudMemories(localMerged, resolvedCloudCache);
 
   const allRepos = Array.from(
     new Set(merged.filter((m) => m.scope === "repository" && m.repository).map((m) => m.repository))
@@ -731,6 +1251,8 @@ export function observeCopilotMemories({
     sessionsWithMemories,
     parseWarnings: totalWarnings,
     ...baseMeta,
+    caveat: cloud.userSynced ? OBSERVER_CAVEAT_CLOUD : OBSERVER_CAVEAT,
+    cloud,
   };
 }
 
@@ -747,6 +1269,7 @@ export function findObservedMemoryById(id, options = {}) {
 export function resolveObservedMemoryForVote({
   sessionStateDir,
   copilotHome,
+  evoHome,
   scope = "",
   repository = "",
   fact = "",
@@ -783,6 +1306,7 @@ export function resolveObservedMemoryForVote({
   const observed = observeCopilotMemories({
     sessionStateDir,
     copilotHome,
+    evoHome,
     scope: explicitScope === "repository" ? "repository" : "all",
     repository: "",
     query: "",
