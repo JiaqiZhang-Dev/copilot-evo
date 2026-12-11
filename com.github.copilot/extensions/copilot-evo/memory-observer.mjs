@@ -20,6 +20,8 @@ export const COPILOT_CLOUD_MEMORY_BASE_URL = "https://api.githubcopilot.com/agen
 export const CLOUD_MEMORY_TTL_MS = 60 * 1000;
 export const CLOUD_MEMORY_FAILURE_BACKOFF_MS = 5 * 60 * 1000;
 export const CLOUD_MEMORY_LIMIT = 200;
+export const MAX_CLOUD_SYNC_REPOS = 20;
+const CLOUD_SYNC_CONCURRENCY = 4;
 export const USER_SNAPSHOT_PRUNE_CAP = 20;
 const AUTH_TOKEN_TTL_MS = 5 * 60 * 1000;
 
@@ -793,10 +795,112 @@ function shouldSkipBucketSync(bucket, throttleKey, { force, ttlMs, failureBackof
   return false;
 }
 
+export function collectKnownRepositories({
+  sessionStateDir,
+  copilotHome,
+  evoHome,
+  extraRepos = [],
+  maxSessions = 150,
+  maxRepos = MAX_CLOUD_SYNC_REPOS,
+} = {}) {
+  const safeMaxRepos = Math.max(1, Number(maxRepos) || MAX_CLOUD_SYNC_REPOS);
+  const seen = new Set();
+  const repos = [];
+  const addRepo = (raw) => {
+    if (repos.length >= safeMaxRepos) return;
+    const slug = normalizeRepoSlug(raw || "");
+    if (!slug) return;
+    const key = slug.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    repos.push(slug);
+  };
+
+  for (const r of Array.isArray(extraRepos) ? extraRepos : []) {
+    addRepo(r);
+  }
+
+  const resolvedEvoHome = evoHome || copilotHome || !sessionStateDir ? getEvoHome(evoHome, copilotHome) : "";
+  // Prioritize fresh local activity (mine-state imports/sessions and recent workspace.yaml)
+  // ahead of previously cached cloud buckets so stale or failed cache entries cannot starve new repos.
+  if (resolvedEvoHome) {
+    const mineState = readJsonSafe(path.join(resolvedEvoHome, "mine-state.json"), null);
+    if (mineState && typeof mineState === "object") {
+      const importedEntries = Object.values(mineState.importedExternalIds || {}).sort(
+        (a, b) => compareIsoTimestamps(b?.importedAt || "", a?.importedAt || "")
+      );
+      for (const item of importedEntries) {
+        addRepo(item?.repository);
+      }
+      const minedSessions = Object.values(mineState.sessions || {}).sort(
+        (a, b) => compareIsoTimestamps(b?.minedAt || "", a?.minedAt || "")
+      );
+      for (const info of minedSessions) {
+        addRepo(info?.repository);
+      }
+    }
+  }
+
+  const resolvedSessionDir = getSessionStateDir(sessionStateDir, copilotHome);
+  if (repos.length < safeMaxRepos && resolvedSessionDir && fs.existsSync(resolvedSessionDir)) {
+    try {
+      const dirEntries = fs.readdirSync(resolvedSessionDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+      const wsFiles = [];
+      for (const dir of dirEntries) {
+        const wsPath = path.join(resolvedSessionDir, dir.name, "workspace.yaml");
+        try {
+          const stat = fs.statSync(wsPath);
+          wsFiles.push({ wsPath, mtimeMs: stat.mtimeMs });
+        } catch {
+          // Ignore sessions without workspace.yaml.
+        }
+      }
+      wsFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      const limit = maxSessions > 0 ? Math.min(maxSessions, wsFiles.length) : wsFiles.length;
+      for (let i = 0; i < limit && repos.length < safeMaxRepos; i += 1) {
+        try {
+          const ws = parseSimpleYamlMap(fs.readFileSync(wsFiles[i].wsPath, "utf8"));
+          addRepo(ws.repository);
+        } catch {
+          // Ignore unreadable workspace.yaml.
+        }
+      }
+    } catch {
+      // Ignore unreadable session-state directory.
+    }
+  }
+
+  if (repos.length < safeMaxRepos && resolvedEvoHome) {
+    const cached = readCachedCloudMemories({ evoHome: resolvedEvoHome });
+    const cachedEntries = Object.entries(cached?.repositories || {}).sort((a, b) =>
+      compareIsoTimestamps(b[1]?.fetchedAt || "", a[1]?.fetchedAt || "")
+    );
+    for (const [repoKey, bucket] of cachedEntries) {
+      addRepo(bucket?.repository || repoKey);
+    }
+  }
+
+  return repos;
+}
+
+async function runWithConcurrency(items, concurrency, worker) {
+  const results = new Array(items.length);
+  let nextIdx = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIdx < items.length) {
+      const idx = nextIdx++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
 export async function syncCloudMemories({
   evoHome,
   copilotHome,
   repository = "",
+  repositories = [],
   force = false,
   ttlMs = CLOUD_MEMORY_TTL_MS,
   failureBackoffMs = CLOUD_MEMORY_FAILURE_BACKOFF_MS,
@@ -810,10 +914,21 @@ export async function syncCloudMemories({
 } = {}) {
   const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
   const cachePath = getCloudMemoriesCachePath(resolvedEvoHome);
-  const normalizedRepo = normalizeRepoSlug(repository || "");
-  const repoKey = normalizedRepo ? normalizedRepo.toLowerCase() : "";
+  const targetRepos = [];
+  const seenRepoKeys = new Set();
+  for (const rawRepo of [repository, ...(Array.isArray(repositories) ? repositories : [])]) {
+    const slug = normalizeRepoSlug(rawRepo || "");
+    if (!slug) continue;
+    const key = slug.toLowerCase();
+    if (seenRepoKeys.has(key)) continue;
+    seenRepoKeys.add(key);
+    targetRepos.push({ slug, key });
+  }
   const safeLimit = Math.max(1, Math.min(500, Number(limit) || CLOUD_MEMORY_LIMIT));
-  const flightKey = `${resolvedEvoHome}|${repoKey}`;
+  const flightKey = `${resolvedEvoHome}|${targetRepos
+    .map((r) => r.key)
+    .sort()
+    .join(",")}`;
 
   if (!force && cloudSyncInFlight.has(flightKey)) {
     return cloudSyncInFlight.get(flightKey);
@@ -832,16 +947,15 @@ export async function syncCloudMemories({
     const nowIso = new Date(nowMs).toISOString();
 
     const userThrottleKey = `${resolvedEvoHome}|user`;
-    const repoThrottleKey = repoKey ? `${resolvedEvoHome}|repo:${repoKey}` : "";
     const needUser = !shouldSkipBucketSync(existing.user, userThrottleKey, {
       force,
       ttlMs,
       failureBackoffMs,
       nowMs,
     });
-    const needRepo = Boolean(
-      repoKey &&
-        !shouldSkipBucketSync(existing.repositories?.[repoKey], repoThrottleKey, {
+    const reposToFetch = targetRepos.filter(
+      (r) =>
+        !shouldSkipBucketSync(existing.repositories?.[r.key], `${resolvedEvoHome}|repo:${r.key}`, {
           force,
           ttlMs,
           failureBackoffMs,
@@ -849,7 +963,7 @@ export async function syncCloudMemories({
         })
     );
 
-    if (!needUser && !needRepo) {
+    if (!needUser && reposToFetch.length === 0) {
       return {
         ok: Boolean(existing.user?.fetchedAt),
         skipped: true,
@@ -866,7 +980,9 @@ export async function syncCloudMemories({
     const authToken = await resolveGitHubAuthToken({ token, getAuthToken });
     if (!authToken) {
       if (needUser) cloudSyncLastAttempt.set(userThrottleKey, nowMs);
-      if (needRepo) cloudSyncLastAttempt.set(repoThrottleKey, nowMs);
+      for (const r of reposToFetch) {
+        cloudSyncLastAttempt.set(`${resolvedEvoHome}|repo:${r.key}`, nowMs);
+      }
       return {
         ok: false,
         unavailable: true,
@@ -885,95 +1001,105 @@ export async function syncCloudMemories({
       repositories: { ...(existing.repositories || {}) },
     };
 
+    const fetchJobs = [];
     if (needUser) {
       cloudSyncLastAttempt.set(userThrottleKey, nowMs);
-      const res = await fetchCloudMemoryList(`${cleanBase}/user/recent?limit=${safeLimit}`, {
-        token: authToken,
-        fetchImpl,
-        timeoutMs,
-        signal,
+      fetchJobs.push({ kind: "user", url: `${cleanBase}/user/recent?limit=${safeLimit}` });
+    }
+    for (const r of reposToFetch) {
+      cloudSyncLastAttempt.set(`${resolvedEvoHome}|repo:${r.key}`, nowMs);
+      const [owner, repoName] = r.slug.split("/");
+      fetchJobs.push({
+        kind: "repository",
+        repo: r,
+        url: `${cleanBase}/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/recent?limit=${safeLimit}`,
       });
-      if (res.ok) {
-        const prevMemories = existing.user?.memories || [];
-        const firstSeenLookup = buildFirstSeenLookup(prevMemories);
-        const normalized = res.items
-          .map((item) =>
-            normalizeCloudMemoryItem(item, {
-              scope: "user",
-              existingFirstSeenByKey: firstSeenLookup,
-              nowIso,
-            })
-          )
-          .filter(Boolean);
-        const bucketChanged =
-          !existing.user?.fetchedAt ||
-          cloudBucketFingerprint(prevMemories) !== cloudBucketFingerprint(normalized);
-        if (bucketChanged) changed = true;
-        // Always persist fetchedAt and limit so reconciliation advances past deleted local saves.
-        shouldWriteCache = true;
-        nextCache.user = {
-          fetchedAt: nowIso,
-          lastFailedAt: "",
-          limit: safeLimit,
-          memories: normalized,
-        };
-      } else {
-        shouldWriteCache = true;
-        nextCache.user = {
-          fetchedAt: existing.user?.fetchedAt || "",
-          lastFailedAt: nowIso,
-          limit: existing.user?.limit || safeLimit,
-          memories: existing.user?.memories || [],
-        };
-      }
     }
 
-    if (needRepo && normalizedRepo) {
-      cloudSyncLastAttempt.set(repoThrottleKey, nowMs);
-      const [owner, repoName] = normalizedRepo.split("/");
-      const repoUrl = `${cleanBase}/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/recent?limit=${safeLimit}`;
-      const res = await fetchCloudMemoryList(repoUrl, {
+    const fetchResults = await runWithConcurrency(fetchJobs, CLOUD_SYNC_CONCURRENCY, async (job) => ({
+      job,
+      res: await fetchCloudMemoryList(job.url, {
         token: authToken,
         fetchImpl,
         timeoutMs,
         signal,
-      });
-      const prevRepoBucket = existing.repositories?.[repoKey] || null;
-      if (res.ok) {
-        const prevMemories = prevRepoBucket?.memories || [];
-        const firstSeenLookup = buildFirstSeenLookup(prevMemories);
-        const normalized = res.items
-          .map((item) =>
-            normalizeCloudMemoryItem(item, {
-              scope: "repository",
-              repository: normalizedRepo,
-              existingFirstSeenByKey: firstSeenLookup,
-              nowIso,
-            })
-          )
-          .filter(Boolean);
-        const bucketChanged =
-          !prevRepoBucket?.fetchedAt ||
-          cloudBucketFingerprint(prevMemories) !== cloudBucketFingerprint(normalized);
-        if (bucketChanged) changed = true;
-        // Always persist fetchedAt and limit so reconciliation advances past deleted local saves.
-        shouldWriteCache = true;
-        nextCache.repositories[repoKey] = {
-          repository: normalizedRepo,
-          fetchedAt: nowIso,
-          lastFailedAt: "",
-          limit: safeLimit,
-          memories: normalized,
-        };
+      }),
+    }));
+
+    for (const { job, res } of fetchResults) {
+      if (job.kind === "user") {
+        if (res.ok) {
+          const prevMemories = existing.user?.memories || [];
+          const firstSeenLookup = buildFirstSeenLookup(prevMemories);
+          const normalized = res.items
+            .map((item) =>
+              normalizeCloudMemoryItem(item, {
+                scope: "user",
+                existingFirstSeenByKey: firstSeenLookup,
+                nowIso,
+              })
+            )
+            .filter(Boolean);
+          const bucketChanged =
+            !existing.user?.fetchedAt ||
+            cloudBucketFingerprint(prevMemories) !== cloudBucketFingerprint(normalized);
+          if (bucketChanged) changed = true;
+          // Always persist fetchedAt and limit so reconciliation advances past deleted local saves.
+          shouldWriteCache = true;
+          nextCache.user = {
+            fetchedAt: nowIso,
+            lastFailedAt: "",
+            limit: safeLimit,
+            memories: normalized,
+          };
+        } else {
+          shouldWriteCache = true;
+          nextCache.user = {
+            fetchedAt: existing.user?.fetchedAt || "",
+            lastFailedAt: nowIso,
+            limit: existing.user?.limit || safeLimit,
+            memories: existing.user?.memories || [],
+          };
+        }
       } else {
-        shouldWriteCache = true;
-        nextCache.repositories[repoKey] = {
-          repository: normalizedRepo,
-          fetchedAt: prevRepoBucket?.fetchedAt || "",
-          lastFailedAt: nowIso,
-          limit: prevRepoBucket?.limit || safeLimit,
-          memories: prevRepoBucket?.memories || [],
-        };
+        const { slug, key } = job.repo;
+        const prevRepoBucket = existing.repositories?.[key] || null;
+        if (res.ok) {
+          const prevMemories = prevRepoBucket?.memories || [];
+          const firstSeenLookup = buildFirstSeenLookup(prevMemories);
+          const normalized = res.items
+            .map((item) =>
+              normalizeCloudMemoryItem(item, {
+                scope: "repository",
+                repository: slug,
+                existingFirstSeenByKey: firstSeenLookup,
+                nowIso,
+              })
+            )
+            .filter(Boolean);
+          const bucketChanged =
+            !prevRepoBucket?.fetchedAt ||
+            cloudBucketFingerprint(prevMemories) !== cloudBucketFingerprint(normalized);
+          if (bucketChanged) changed = true;
+          // Always persist fetchedAt and limit so reconciliation advances past deleted local saves.
+          shouldWriteCache = true;
+          nextCache.repositories[key] = {
+            repository: slug,
+            fetchedAt: nowIso,
+            lastFailedAt: "",
+            limit: safeLimit,
+            memories: normalized,
+          };
+        } else {
+          shouldWriteCache = true;
+          nextCache.repositories[key] = {
+            repository: slug,
+            fetchedAt: prevRepoBucket?.fetchedAt || "",
+            lastFailedAt: nowIso,
+            limit: prevRepoBucket?.limit || safeLimit,
+            memories: prevRepoBucket?.memories || [],
+          };
+        }
       }
     }
 
@@ -985,12 +1111,19 @@ export async function syncCloudMemories({
       }
     }
 
+    const syncedRepos = Object.values(nextCache.repositories || {})
+      .filter((b) => Boolean(b?.fetchedAt))
+      .map((b) => b.repository)
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+
     return {
-      ok: Boolean(nextCache.user?.fetchedAt),
+      ok: Boolean(nextCache.user?.fetchedAt || syncedRepos.length > 0),
       changed,
       userSynced: Boolean(nextCache.user?.fetchedAt),
       fetchedAt: nextCache.user?.fetchedAt || "",
       userCount: nextCache.user?.memories?.length || 0,
+      syncedRepos,
     };
   };
 
@@ -1042,7 +1175,7 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
         if (!existing.sources.includes("cloud")) existing.sources.unshift("cloud");
         if (cloudSubject) existing.subject = cloudSubject;
         if (cloudCitations) existing.citations = cloudCitations;
-        if (cloudReason && !existing.reason) existing.reason = cloudReason;
+        if (cloudReason) existing.reason = cloudReason;
         if (cloudSessionId && !existing.sessionIds.includes(cloudSessionId) && existing.sessionIds.length < 10) {
           existing.sessionIds.push(cloudSessionId);
         }

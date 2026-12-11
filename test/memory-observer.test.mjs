@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   clearMemoryObserverCache,
+  collectKnownRepositories,
   COPILOT_MEMORY_SETTINGS_URL,
   createTurnMemoryTracker,
   findObservedMemoryById,
@@ -1338,6 +1339,152 @@ test("snapshot parser preserves multiline/list facts and asterisk subjects, skip
     } finally {
       fs.rmSync(root2, { recursive: true, force: true });
     }
+  } finally {
+    clearMemoryObserverCache();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("collectKnownRepositories discovers repos across extraRepos, cloud cache, mine-state, and workspace.yaml, and syncCloudMemories syncs multiple repos while updating reason", async () => {
+  const root = makeTempDir();
+  clearMemoryObserverCache();
+  try {
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+    const sessionStateDir = path.join(copilotHome, "session-state");
+
+    fs.mkdirSync(evoHome, { recursive: true });
+    fs.writeFileSync(
+      path.join(evoHome, "mine-state.json"),
+      JSON.stringify({
+        version: 1,
+        sessions: {
+          "s-mined": { minedAt: "2026-12-11T02:00:00.000Z", turnOffset: 4, repository: "org/mined-repo" },
+        },
+        importedExternalIds: {
+          "ext-1": { importedAt: "2026-12-11T03:00:00.000Z", scope: "repository", repository: "org/imported-repo" },
+        },
+      }),
+      "utf8"
+    );
+    writeSessionFixture(sessionStateDir, "sess-ws-1", {
+      workspaceYaml: "repository: org/ws-repo\n",
+      events: [
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-12-10T10:00:00.000Z",
+          data: {
+            toolCallId: "s1",
+            toolName: "store_memory",
+            arguments: {
+              scope: "repository",
+              repository: "org/ws-repo",
+              subject: "build",
+              fact: "Run npm test.",
+              reason: "Old local reason.",
+            },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-12-10T10:00:01.000Z",
+          data: { toolCallId: "s1", success: true },
+        },
+      ],
+    });
+
+    const known = collectKnownRepositories({
+      sessionStateDir,
+      copilotHome,
+      evoHome,
+      extraRepos: ["org/current-repo", "ORG/CURRENT-REPO"],
+    });
+    assert.deepEqual(known, ["org/current-repo", "org/imported-repo", "org/mined-repo", "org/ws-repo"]);
+
+    const syncRes = await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      repositories: known,
+      token: "tok",
+      fetchImpl: async (url) => {
+        if (url.includes("/user/recent")) {
+          return { ok: true, status: 200, json: async () => [] };
+        }
+        if (url.includes("/org/imported-repo/recent")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { id: "imp-1", subject: "imported rule", fact: "Newly imported repo rule.", scope: "repository" },
+            ],
+          };
+        }
+        if (url.includes("/org/ws-repo/recent")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              {
+                id: "ws-1",
+                subject: "build",
+                fact: "Run npm test.",
+                reason: "Updated cloud reason.",
+                scope: "repository",
+              },
+            ],
+          };
+        }
+        return { ok: false, status: 403, json: async () => ({}) };
+      },
+    });
+    assert.equal(syncRes.ok, true);
+    assert.equal(syncRes.changed, true);
+    assert.deepEqual(syncRes.syncedRepos, ["org/imported-repo", "org/ws-repo"]);
+
+    const observed = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome });
+    assert.equal(
+      observed.memories.some((m) => m.repository === "org/imported-repo" && m.subject === "imported rule"),
+      true
+    );
+    const wsMem = observed.memories.find((m) => m.repository === "org/ws-repo" && m.fact === "Run npm test.");
+    assert.equal(wsMem?.reason, "Updated cloud reason.");
+
+    // Stale/failed cloud-cache repositories must NOT starve newer mine-state or workspace.yaml repos when capped.
+    const staleCacheRepos = {};
+    for (let i = 1; i <= 25; i += 1) {
+      staleCacheRepos[`org/stale-${i}`] = {
+        repository: `org/stale-${i}`,
+        fetchedAt: "",
+        lastFailedAt: "2026-12-01T00:00:00.000Z",
+        limit: 200,
+        memories: [],
+      };
+    }
+    fs.writeFileSync(
+      path.join(evoHome, "cloud-memories.json"),
+      JSON.stringify({ version: 1, user: null, repositories: staleCacheRepos }),
+      "utf8"
+    );
+    const prioritized = collectKnownRepositories({ sessionStateDir, copilotHome, evoHome, maxRepos: 5 });
+    assert.deepEqual(prioritized.slice(0, 3), ["org/imported-repo", "org/mined-repo", "org/ws-repo"]);
+
+    // Explicit syncCloudMemories({ repositories }) must sync >20 explicit repos without silently truncating.
+    const manyRepos = Array.from({ length: 22 }, (_, idx) => `org/explicit-${idx + 1}`);
+    const fetchedMany = new Set();
+    const manyRes = await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      repositories: manyRepos,
+      force: true,
+      token: "tok",
+      fetchImpl: async (url) => {
+        const m = url.match(/\/org\/(explicit-\d+)\/recent/);
+        if (m) fetchedMany.add(`org/${m[1]}`);
+        return { ok: true, status: 200, json: async () => [] };
+      },
+    });
+    assert.equal(manyRes.ok, true);
+    assert.equal(fetchedMany.size, 22);
   } finally {
     clearMemoryObserverCache();
     fs.rmSync(root, { recursive: true, force: true });

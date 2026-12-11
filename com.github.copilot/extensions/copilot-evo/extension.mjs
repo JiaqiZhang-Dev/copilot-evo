@@ -3,6 +3,7 @@ import path from "node:path";
 import { CanvasError, createCanvas, joinSession } from "@github/copilot-sdk/extension";
 import { detectRepoSlug, getCopilotHome, getEvoHome, getSessionStateDir } from "./common.mjs";
 import {
+  collectKnownRepositories,
   createTurnMemoryTracker,
   findObservedMemoryById,
   observeCopilotMemories,
@@ -303,11 +304,16 @@ const session = await joinSession({
         .catch((err) => {
           console.error("[copilot-evo] passive shared sync error:", err?.message || err);
         });
-      // Non-blocking cloud memory sync for live user (and active repo) memories.
+      // Non-blocking cloud memory sync for live user and known repository memories.
       syncCloudMemories({
         evoHome,
         copilotHome,
-        repository: detectRepoSlug(lastWorkingDirectory),
+        repositories: collectKnownRepositories({
+          sessionStateDir,
+          copilotHome,
+          evoHome,
+          extraRepos: [detectRepoSlug(lastWorkingDirectory)],
+        }),
       })
         .then((res) => {
           if (res?.changed) canvasServer.broadcastUpdate("cloud_memories_synced");
@@ -498,8 +504,18 @@ const session = await joinSession({
         },
       },
       handler: async (args = {}) => {
-        const targetRepo = args.repo || detectRepoSlug(lastWorkingDirectory);
-        await syncCloudMemories({ evoHome, copilotHome, repository: targetRepo }).catch(() => {});
+        const currentRepo = detectRepoSlug(lastWorkingDirectory);
+        const repositories = args.repo
+          ? [args.repo]
+          : args.scope === "user"
+            ? []
+            : collectKnownRepositories({
+                sessionStateDir,
+                copilotHome,
+                evoHome,
+                extraRepos: [currentRepo],
+              });
+        await syncCloudMemories({ evoHome, copilotHome, repositories }).catch(() => {});
         const res = observeCopilotMemories({
           sessionStateDir,
           copilotHome,
@@ -815,14 +831,26 @@ const session = await joinSession({
           return JSON.stringify(res, null, 2);
         }
         if (action === "import") {
+          const candidates = Array.isArray(args.candidates) ? args.candidates : [];
           const res = await importMemoriesToCopilot({
             evoHome,
             copilotHome,
-            candidates: args.candidates || [],
+            candidates,
             dryRun: Boolean(args.dryRun),
             confirm: Boolean(args.confirm),
           });
-          if (res.ok && !args.dryRun) canvasServer.broadcastUpdate("memories_imported");
+          if (!args.dryRun && (res.ok || (Array.isArray(res.imported) && res.imported.length > 0))) {
+            const importedRepos = candidates
+              .filter((c) => String(c?.scope || "").toLowerCase() === "repository" && c?.repository)
+              .map((c) => c.repository);
+            await syncCloudMemories({
+              evoHome,
+              copilotHome,
+              repositories: importedRepos,
+              force: true,
+            }).catch(() => {});
+            canvasServer.broadcastUpdate("memories_imported");
+          }
           return JSON.stringify(res, null, 2);
         }
         const res = scanSessionsForMining({
@@ -1148,7 +1176,16 @@ const session = await joinSession({
       parameters: { type: "object", properties: {} },
       handler: async () => {
         const currentRepo = detectRepoSlug(lastWorkingDirectory);
-        await syncCloudMemories({ evoHome, copilotHome, repository: currentRepo }).catch(() => {});
+        await syncCloudMemories({
+          evoHome,
+          copilotHome,
+          repositories: collectKnownRepositories({
+            sessionStateDir,
+            copilotHome,
+            evoHome,
+            extraRepos: [currentRepo],
+          }),
+        }).catch(() => {});
         const observed = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome, maxSessions: 150 });
         const sharedConfig = readSharedConfig(evoHome);
         const sharedManifest = readSharedManifest(evoHome);

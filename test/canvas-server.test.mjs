@@ -576,6 +576,7 @@ test("canvas server syncs cloud user memories and live-watches session-state log
   const evoHome = path.join(copilotHome, "evo");
   const sessionStateDir = path.join(copilotHome, "session-state");
   fs.mkdirSync(path.join(sessionStateDir, "sess-watch-1"), { recursive: true });
+  fs.writeFileSync(path.join(sessionStateDir, "sess-watch-1", "workspace.yaml"), "repository: acme/other-repo\n", "utf8");
 
   const server = createEvoCanvasServer({
     evoHome,
@@ -601,6 +602,34 @@ test("canvas server syncs cloud user memories and live-watches session-state log
           ],
         };
       }
+      if (url.includes("/acme/other-repo/recent")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              id: "cloud-other-repo-1",
+              subject: "mined repo rule",
+              fact: "Use pnpm test in acme/other-repo.",
+              scope: "repository",
+            },
+          ],
+        };
+      }
+      if (url.includes("/acme/on-demand-repo/recent")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              id: "cloud-ondemand-1",
+              subject: "on-demand rule",
+              fact: "Loaded via /api/state?repo= query.",
+              scope: "repository",
+            },
+          ],
+        };
+      }
       return { ok: false, status: 404, json: async () => ({}) };
     },
     idleCloseDelayMs: 0,
@@ -615,12 +644,33 @@ test("canvas server syncs cloud user memories and live-watches session-state log
     let snap = null;
     for (let i = 0; i < 20; i += 1) {
       snap = await (await fetch(`${baseUrl}/api/state`)).json();
-      if (snap.observedMemories?.cloud?.userSynced) break;
+      if (snap.observedMemories?.cloud?.userSynced && snap.observedMemories?.cloud?.syncedRepos?.includes("acme/other-repo")) break;
       await new Promise((r) => setTimeout(r, 50));
     }
     assert.equal(snap.observedMemories?.cloud?.userSynced, true);
+    assert.equal(snap.observedMemories?.cloud?.syncedRepos?.includes("acme/other-repo"), true);
+    assert.equal(
+      snap.observedMemories.memories.some((m) => m.repository === "acme/other-repo" && m.subject === "mined repo rule"),
+      true,
+      "known workspace.yaml repository memories should sync automatically into /api/state"
+    );
     const cloudMem = snap.observedMemories.memories.find((m) => m.subject === "cloud rule");
     assert.ok(cloudMem, "cloud-only user memory should be visible in /api/state");
+
+    // Passing ?repo= triggers on-demand cloud sync for a repository outside the startup list.
+    for (let i = 0; i < 20; i += 1) {
+      const onDemandSnap = await (await fetch(`${baseUrl}/api/state?repo=acme%2Fon-demand-repo`)).json();
+      if (onDemandSnap.observedMemories?.memories?.some((m) => m.repository === "acme/on-demand-repo")) {
+        snap = onDemandSnap;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.equal(
+      snap.observedMemories.memories.some((m) => m.repository === "acme/on-demand-repo" && m.subject === "on-demand rule"),
+      true,
+      "on-demand ?repo= query should sync and expose that repository's cloud memories"
+    );
 
     // Cloud-only memory can be drafted for sharing via /api/shared/draft using its ID.
     const draftRes = await fetch(`${baseUrl}/api/shared/draft`, {

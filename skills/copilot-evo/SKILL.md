@@ -2,7 +2,7 @@
 name: copilot-evo
 description: Use copilot-evo to observe GitHub Copilot Memory, sync private Git team guidance into managed ~/.copilot/ paths, mine local sessions into Copilot Memory, and graduate proven memories into deterministic ~/.copilot/ or repository .github/ customizations.
 metadata:
-  version: "0.26.1"
+  version: "0.27.0"
 ---
 
 # Copilot Evo
