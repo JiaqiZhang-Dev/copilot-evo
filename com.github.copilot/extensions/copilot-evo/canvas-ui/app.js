@@ -476,8 +476,7 @@
         const bucketFetchedMs = tsMs(bucketFetchedIso);
         const newestGroup = (m) => {
           if (Number.isInteger(m.cloudRank)) return 1;
-          const observedMs = Math.max(tsMs(m.firstSeenAt), tsMs(m.lastSeenAt));
-          return bucketFetchedMs > 0 && observedMs > bucketFetchedMs ? 0 : 2;
+          return bucketFetchedMs > 0 && tsMs(m.firstSeenAt) > bucketFetchedMs ? 0 : 2;
         };
         sorted.sort((a, b) => {
           const groupDiff = newestGroup(a) - newestGroup(b);
