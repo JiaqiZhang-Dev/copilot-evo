@@ -426,7 +426,8 @@
     });
 
     const sorted = [...filtered];
-    const cloudRankVal = (m) => (Number.isInteger(m?.cloudRank) ? m.cloudRank : Infinity);
+    // Use a finite sentinel so subtracting two missing ranks yields 0 instead of NaN.
+    const cloudRankVal = (m) => (Number.isInteger(m?.cloudRank) ? m.cloudRank : Number.MAX_SAFE_INTEGER);
     if (state.sort === "score") {
       sorted.sort((a, b) => {
         const scoreDiff = computeMemoryScore(b).total - computeMemoryScore(a).total;
@@ -467,13 +468,16 @@
       const isSingleBucket = Boolean(firstBucket) && sorted.every((m) => bucketKeyOf(m) === firstBucket);
       const hasCloudRanks = isSingleBucket && sorted.some((m) => Number.isInteger(m.cloudRank));
       if (hasCloudRanks) {
-        const maxCloudTs = sorted.reduce(
-          (max, m) => (Number.isInteger(m.cloudRank) ? Math.max(max, tsMs(m.firstSeenAt), tsMs(m.lastSeenAt)) : max),
-          0
-        );
+        const cloudMeta = snapshot?.observedMemories?.cloud || {};
+        const bucketFetchedIso =
+          firstBucket === "user"
+            ? cloudMeta.userFetchedAt || ""
+            : cloudMeta.repoFetchedAt?.[firstBucket.slice(5)] || "";
+        const bucketFetchedMs = tsMs(bucketFetchedIso);
         const newestGroup = (m) => {
           if (Number.isInteger(m.cloudRank)) return 1;
-          return Math.max(tsMs(m.firstSeenAt), tsMs(m.lastSeenAt)) > maxCloudTs ? 0 : 2;
+          const observedMs = Math.max(tsMs(m.firstSeenAt), tsMs(m.lastSeenAt));
+          return bucketFetchedMs > 0 && observedMs > bucketFetchedMs ? 0 : 2;
         };
         sorted.sort((a, b) => {
           const groupDiff = newestGroup(a) - newestGroup(b);

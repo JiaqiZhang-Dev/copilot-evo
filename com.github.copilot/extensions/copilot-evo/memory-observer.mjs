@@ -1146,7 +1146,7 @@ export async function syncCloudMemories({
 
 function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
   if (!cloudCache || typeof cloudCache !== "object") {
-    return { userSynced: false, userFetchedAt: "", syncedRepos: [] };
+    return { userSynced: false, userFetchedAt: "", syncedRepos: [], repoFetchedAt: {} };
   }
 
   const applyBucket = (bucket, { scope, repository = null }) => {
@@ -1274,11 +1274,13 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
     }
   }
   const syncedRepos = [];
+  const repoFetchedAt = {};
   for (const [repoKey, repoBucket] of Object.entries(cloudCache.repositories || {})) {
     const repoName = normalizeRepoSlug(repoBucket?.repository || repoKey);
     if (!repoName) continue;
     if (applyBucket(repoBucket, { scope: "repository", repository: repoName })) {
       syncedRepos.push(repoName);
+      repoFetchedAt[repoName.toLowerCase()] = String(repoBucket.fetchedAt || "");
     }
   }
   syncedRepos.sort((a, b) => a.localeCompare(b));
@@ -1287,6 +1289,7 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
     userSynced,
     userFetchedAt: userSynced ? String(cloudCache.user.fetchedAt || "") : "",
     syncedRepos,
+    repoFetchedAt,
   };
 }
 
@@ -1315,7 +1318,7 @@ export function observeCopilotMemories({
     settingsUrl: COPILOT_MEMORY_SETTINGS_URL,
     docsUrl: COPILOT_MEMORY_DOCS_URL,
     caveat: OBSERVER_CAVEAT,
-    cloud: { userSynced: false, userFetchedAt: "", syncedRepos: [] },
+    cloud: { userSynced: false, userFetchedAt: "", syncedRepos: [], repoFetchedAt: {} },
   };
 
   if (!fs.existsSync(resolvedDir)) {
@@ -1516,8 +1519,8 @@ export function observeCopilotMemories({
   filtered.sort((a, b) => {
     const timeDiff = compareIsoTimestamps(b.lastSeenAt, a.lastSeenAt);
     if (timeDiff !== 0) return timeDiff;
-    const rankA = Number.isInteger(a.cloudRank) ? a.cloudRank : Infinity;
-    const rankB = Number.isInteger(b.cloudRank) ? b.cloudRank : Infinity;
+    const rankA = Number.isInteger(a.cloudRank) ? a.cloudRank : Number.MAX_SAFE_INTEGER;
+    const rankB = Number.isInteger(b.cloudRank) ? b.cloudRank : Number.MAX_SAFE_INTEGER;
     if (rankA !== rankB) return rankA - rankB;
     if (a.scope !== b.scope) return a.scope === "user" ? -1 : 1;
     return a.subject.localeCompare(b.subject);

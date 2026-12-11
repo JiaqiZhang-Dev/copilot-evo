@@ -1576,6 +1576,42 @@ test("observeCopilotMemories assigns cloudRank from /recent order and breaks sam
         ["middle rule", 2],
       ]
     );
+    assert.ok(observedAfter.cloud.repoFetchedAt["org/rank-repo"]);
+
+    // Local-only memories lacking cloudRank with identical timestamps still fall back cleanly to A-Z without NaN.
+    writeSessionFixture(sessionStateDir, "sess-local-tie", {
+      workspaceYaml: "repository: org/local-only\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-12-10T10:00:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## Repository memories for `org/local-only`",
+              "",
+              "**zebra**",
+              "- Fact: Zebra rule.",
+              "",
+              "**apple**",
+              "- Fact: Apple rule.",
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+      ],
+    });
+    const localOnly = observeCopilotMemories({
+      sessionStateDir,
+      copilotHome,
+      evoHome,
+      scope: "repository",
+      repository: "org/local-only",
+    });
+    assert.deepEqual(
+      localOnly.memories.map((m) => m.subject),
+      ["apple", "zebra"]
+    );
   } finally {
     clearMemoryObserverCache();
     fs.rmSync(root, { recursive: true, force: true });
