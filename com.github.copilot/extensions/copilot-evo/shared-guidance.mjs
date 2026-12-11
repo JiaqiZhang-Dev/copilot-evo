@@ -305,6 +305,22 @@ async function getGitHeadSha(repoPath) {
   }
 }
 
+async function getSyncTargetBranch(repoPath) {
+  try {
+    const branch = await runGit(repoPath, ["rev-parse", "--abbrev-ref", "HEAD"], 5000);
+    if (branch && branch !== "HEAD") return branch;
+  } catch {
+    // Fall through to origin/HEAD or default "main".
+  }
+  try {
+    const ref = await runGit(repoPath, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], 5000);
+    if (ref && ref.startsWith("origin/")) return ref.slice("origin/".length);
+  } catch {
+    // Default to main.
+  }
+  return "main";
+}
+
 function isSymlinkSafe(targetPath) {
   try {
     return fs.lstatSync(targetPath).isSymbolicLink();
@@ -1020,7 +1036,8 @@ export async function syncSharedGuidance({
   return withRepoLock(config.repoPath, async () => {
     try {
       if ((await hasGitHead(config.repoPath)) && (await hasOriginRemote(config.repoPath))) {
-        await runGit(config.repoPath, ["pull", "--ff-only"]);
+        const branch = await getSyncTargetBranch(config.repoPath);
+        await runGit(config.repoPath, ["pull", "--ff-only", "origin", branch]);
       }
       const { stats, conflicts } = reconcileManagedLocalPaths({
         evoHome: resolvedEvoHome,
@@ -1388,7 +1405,8 @@ async function commitPushAndReconcile({ evoHome, copilotHome, repoPath, repo, co
     const hasOrigin = await hasOriginRemote(repoPath);
 
     if (hasCommits && hasOrigin) {
-      await runGit(repoPath, ["pull", "--rebase", "--autostash"]);
+      const branch = await getSyncTargetBranch(repoPath);
+      await runGit(repoPath, ["pull", "--rebase", "--autostash", "origin", branch]);
     }
 
     const beforeSha = hasCommits ? await runGit(repoPath, ["rev-parse", "HEAD"], 5000) : "";
