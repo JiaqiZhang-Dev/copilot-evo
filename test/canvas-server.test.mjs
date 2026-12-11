@@ -734,6 +734,56 @@ test("canvas server non-recursive session-state fallback watches existing and ne
       "utf8"
     );
     assert.equal(await readUntil("external_change"), true, "external cloud-memories.json inventory update should emit SSE");
+
+    // Timestamp-driven pruning: a local-only save newer than fetchedAt is visible until a newer fetchedAt prunes it and notifies SSE.
+    fs.writeFileSync(
+      path.join(sessionStateDir, "sess-existing", "events.jsonl"),
+      [
+        JSON.stringify({
+          type: "tool.execution_start",
+          timestamp: "2026-12-11T05:06:00.000Z",
+          data: {
+            toolCallId: "s-temp",
+            toolName: "store_memory",
+            arguments: { scope: "user", subject: "temp", fact: "Saved and deleted between syncs." },
+          },
+        }),
+        JSON.stringify({
+          type: "tool.execution_complete",
+          timestamp: "2026-12-11T05:06:01.000Z",
+          data: { toolCallId: "s-temp", success: true },
+        }),
+      ].join("\n") + "\n",
+      "utf8"
+    );
+    const beforePrune = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(
+      beforePrune.observedMemories.memories.some((m) => m.subject === "temp"),
+      true
+    );
+
+    buffer = "";
+    fs.writeFileSync(
+      path.join(evoHome, "cloud-memories.json"),
+      JSON.stringify({
+        version: 1,
+        user: {
+          fetchedAt: "2026-12-11T05:10:00.000Z",
+          lastFailedAt: "",
+          limit: 200,
+          memories: [{ cloudId: "ext-1", scope: "user", subject: "ext", fact: "External sync rule." }],
+        },
+        repositories: {},
+      }),
+      "utf8"
+    );
+    assert.equal(await readUntil("external_change"), true, "timestamp-only fetchedAt update should still emit SSE");
+    const afterPrune = await (await fetch(`${baseUrl}/api/state`)).json();
+    assert.equal(
+      afterPrune.observedMemories.memories.some((m) => m.subject === "temp"),
+      false,
+      "local-only memory older than updated fetchedAt should be pruned"
+    );
     ac.abort();
   } finally {
     await server.closeInstance({ instanceId: "subwatch-panel-1" });

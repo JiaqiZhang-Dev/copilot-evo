@@ -5,12 +5,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getCopilotHome, getEvoHome, getSessionStateDir } from "./common.mjs";
-import {
-  findObservedMemoryById,
-  observeCopilotMemories,
-  readCachedCloudMemories,
-  syncCloudMemories,
-} from "./memory-observer.mjs";
+import { findObservedMemoryById, observeCopilotMemories, syncCloudMemories } from "./memory-observer.mjs";
 import {
   buildShareDraft,
   connectSharedRepo,
@@ -134,20 +129,6 @@ export function createEvoCanvasServer({
   let idleCloseTimer = null;
   let updateCheckController = null;
   let cloudSyncController = null;
-  let lastCloudCacheFingerprint = "";
-
-  function computeCloudCacheFingerprint() {
-    const cached = readCachedCloudMemories({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome });
-    if (!cached) return "";
-    const normBucket = (b) =>
-      (Array.isArray(b?.memories) ? b.memories : [])
-        .map((m) => [m.cloudId || "", m.subject || "", m.fact || "", m.citations || "", m.reason || ""])
-        .sort((a, b2) => String(a[2]).localeCompare(String(b2[2])));
-    const repos = Object.keys(cached.repositories || {})
-      .sort()
-      .map((k) => [k, normBucket(cached.repositories[k])]);
-    return JSON.stringify({ user: normBucket(cached.user), repos });
-  }
 
   function triggerCloudMemorySync({ force = false } = {}) {
     if (!enableCloudMemorySync) return;
@@ -167,7 +148,6 @@ export function createEvoCanvasServer({
     })
       .then((res) => {
         if (!signal.aborted && res?.changed) {
-          lastCloudCacheFingerprint = computeCloudCacheFingerprint();
           broadcastUpdate("cloud_memories_synced");
         }
       })
@@ -760,16 +740,9 @@ export function createEvoCanvasServer({
         serverInfo = { server, url: `http://127.0.0.1:${port}/` };
         try {
           fs.mkdirSync(resolvedEvoHome, { recursive: true });
-          lastCloudCacheFingerprint = computeCloudCacheFingerprint();
           fsWatcher = watch(resolvedEvoHome, { persistent: false }, (_eventType, filename) => {
             const name = String(filename || "");
             if (name && !/\.json$/i.test(name)) return;
-            if (/^cloud-memories\.json$/i.test(name)) {
-              // Suppress metadata-only fetchedAt rewrites while still broadcasting real cloud inventory changes.
-              const nextFp = computeCloudCacheFingerprint();
-              if (nextFp === lastCloudCacheFingerprint) return;
-              lastCloudCacheFingerprint = nextFp;
-            }
             if (watchTimer) clearTimeout(watchTimer);
             watchTimer = setTimeout(() => broadcastUpdate("external_change"), 200);
           });
