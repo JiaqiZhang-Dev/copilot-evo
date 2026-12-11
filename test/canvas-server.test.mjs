@@ -717,6 +717,23 @@ test("canvas server non-recursive session-state fallback watches existing and ne
       "utf8"
     );
     assert.equal(await readUntil("session_state_change"), true, "fallback subdir watcher should emit SSE on events.jsonl write");
+
+    // External cloud-memories.json inventory updates (e.g. from evo_memories or another process) must also emit SSE.
+    fs.writeFileSync(
+      path.join(evoHome, "cloud-memories.json"),
+      JSON.stringify({
+        version: 1,
+        user: {
+          fetchedAt: "2026-12-11T05:05:00.000Z",
+          lastFailedAt: "",
+          limit: 200,
+          memories: [{ cloudId: "ext-1", scope: "user", subject: "ext", fact: "External sync rule." }],
+        },
+        repositories: {},
+      }),
+      "utf8"
+    );
+    assert.equal(await readUntil("external_change"), true, "external cloud-memories.json inventory update should emit SSE");
     ac.abort();
   } finally {
     await server.closeInstance({ instanceId: "subwatch-panel-1" });
