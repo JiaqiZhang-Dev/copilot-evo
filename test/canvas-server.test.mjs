@@ -668,3 +668,59 @@ test("canvas server syncs cloud user memories and live-watches session-state log
   }
 });
 
+test("canvas server non-recursive session-state fallback watches existing and newly created session subdirectories", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-evo-canvas-subwatch-"));
+  const copilotHome = path.join(tmpRoot, ".copilot");
+  const evoHome = path.join(copilotHome, "evo");
+  const sessionStateDir = path.join(copilotHome, "session-state");
+  fs.mkdirSync(path.join(sessionStateDir, "sess-existing"), { recursive: true });
+
+  const server = createEvoCanvasServer({
+    evoHome,
+    copilotHome,
+    sessionStateDir,
+    preferRecursiveSessionWatch: false,
+    idleCloseDelayMs: 0,
+  });
+
+  try {
+    const openResult = await server.openInstance({ instanceId: "subwatch-panel-1", input: {} });
+    const baseUrl = new URL(openResult.url).origin;
+    const html = await (await fetch(`${baseUrl}/`)).text();
+    // Default Memories sort option should be Highest score.
+    assert.match(html, /id="memories-sort"[^>]*>\s*<option value="score">Highest score<\/option>/);
+
+    const ac = new AbortController();
+    const sseRes = await fetch(`${baseUrl}/api/events`, { signal: ac.signal });
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const readUntil = async (needle, timeoutMs = 4000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (buffer.includes(needle)) return true;
+        const remaining = Math.max(10, deadline - Date.now());
+        const chunk = await Promise.race([
+          reader.read(),
+          new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), remaining)),
+        ]);
+        if (chunk?.timeout || chunk?.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      return buffer.includes(needle);
+    };
+
+    assert.equal(await readUntil("event: ready"), true);
+    fs.writeFileSync(
+      path.join(sessionStateDir, "sess-existing", "events.jsonl"),
+      `${JSON.stringify({ type: "session.start", timestamp: "2026-12-11T05:00:00.000Z", data: {} })}\n`,
+      "utf8"
+    );
+    assert.equal(await readUntil("session_state_change"), true, "fallback subdir watcher should emit SSE on events.jsonl write");
+    ac.abort();
+  } finally {
+    await server.closeInstance({ instanceId: "subwatch-panel-1" });
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+

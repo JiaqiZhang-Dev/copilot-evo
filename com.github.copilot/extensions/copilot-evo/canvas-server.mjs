@@ -107,6 +107,7 @@ export function createEvoCanvasServer({
   cloudMemoryFetch = undefined,
   cloudMemoryAuthToken = "",
   cloudMemoryGetAuthToken = null,
+  preferRecursiveSessionWatch = true,
   idleCloseDelayMs = 15_000,
 } = {}) {
   const resolvedCopilotHome = getCopilotHome(copilotHome);
@@ -123,6 +124,7 @@ export function createEvoCanvasServer({
   let fsWatcher = null;
   let watchTimer = null;
   let sessionStateWatcher = null;
+  const sessionSubWatchers = new Map();
   let sessionWatchTimer = null;
   let idleCloseTimer = null;
   let updateCheckController = null;
@@ -739,7 +741,8 @@ export function createEvoCanvasServer({
         try {
           fs.mkdirSync(resolvedEvoHome, { recursive: true });
           fsWatcher = watch(resolvedEvoHome, { persistent: false }, (_eventType, filename) => {
-            if (filename && !/\.json$/i.test(String(filename))) return;
+            const name = String(filename || "");
+            if (name && (!/\.json$/i.test(name) || /^cloud-memories\.json$/i.test(name))) return;
             if (watchTimer) clearTimeout(watchTimer);
             watchTimer = setTimeout(() => broadcastUpdate("external_change"), 200);
           });
@@ -758,14 +761,60 @@ export function createEvoCanvasServer({
               if (sessionWatchTimer) clearTimeout(sessionWatchTimer);
               sessionWatchTimer = setTimeout(() => broadcastUpdate("session_state_change"), 400);
             };
-            try {
-              sessionStateWatcher = watch(
-                resolvedSessionStateDir,
-                { recursive: true, persistent: false },
-                onSessionChange
-              );
-            } catch {
-              sessionStateWatcher = watch(resolvedSessionStateDir, { persistent: false }, onSessionChange);
+            const syncSessionSubdirWatchers = () => {
+              let dirs = [];
+              try {
+                dirs = fs.readdirSync(resolvedSessionStateDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+              } catch {
+                return;
+              }
+              const activePaths = new Set();
+              for (const d of dirs) {
+                const subPath = join(resolvedSessionStateDir, d.name);
+                activePaths.add(subPath);
+                if (sessionSubWatchers.has(subPath)) continue;
+                try {
+                  const subWatcher = watch(subPath, { persistent: false }, (evType, fn) => {
+                    onSessionChange(evType, fn ? `${d.name}/${fn}` : d.name);
+                  });
+                  subWatcher.on("error", () => {
+                    try {
+                      subWatcher.close();
+                    } catch {}
+                    sessionSubWatchers.delete(subPath);
+                  });
+                  sessionSubWatchers.set(subPath, subWatcher);
+                } catch {
+                  // Ignore unreadable or transient session directory.
+                }
+              }
+              for (const [subPath, subWatcher] of sessionSubWatchers.entries()) {
+                if (activePaths.has(subPath)) continue;
+                try {
+                  subWatcher.close();
+                } catch {}
+                sessionSubWatchers.delete(subPath);
+              }
+            };
+            let usedRecursive = false;
+            if (preferRecursiveSessionWatch) {
+              try {
+                sessionStateWatcher = watch(
+                  resolvedSessionStateDir,
+                  { recursive: true, persistent: false },
+                  onSessionChange
+                );
+                usedRecursive = true;
+              } catch {
+                usedRecursive = false;
+              }
+            }
+            if (!usedRecursive) {
+              syncSessionSubdirWatchers();
+              sessionStateWatcher = watch(resolvedSessionStateDir, { persistent: false }, (evType, fn) => {
+                syncSessionSubdirWatchers();
+                onSessionChange(evType, fn);
+              });
             }
             sessionStateWatcher.on("error", () => {});
           }
@@ -827,6 +876,12 @@ export function createEvoCanvasServer({
       sessionStateWatcher.close();
       sessionStateWatcher = null;
     }
+    for (const subWatcher of sessionSubWatchers.values()) {
+      try {
+        subWatcher.close();
+      } catch {}
+    }
+    sessionSubWatchers.clear();
     for (const res of sseClients) res.end();
     sseClients.clear();
     const { server } = serverInfo;

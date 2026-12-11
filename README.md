@@ -115,7 +115,7 @@ In **Copilot App**, click **Connect repo** in the top-right corner, enter a priv
 
 Open `/evo-canvas` for a four-tab workspace:
 
-- **Memories**: Browse locally observed `User` and `Repository` Copilot memories (sorted newest-first by default) with repository and signal filters, local `vote_memory` counts, AI graduation and revision proposals, links to personal and repository GitHub Memory Settings, non-destructive **Share with team**, **Graduate to local** (for user memories), and **Graduate to repo** (for repository memories).
+- **Memories**: Browse observed `User` and `Repository` Copilot memories (synced live from cloud when authenticated and sorted by highest score by default) with repository and signal filters, local `vote_memory` counts, AI graduation and revision proposals, links to personal and repository GitHub Memory Settings, non-destructive **Share with team**, **Graduate to local** (for user memories), and **Graduate to repo** (for repository memories).
 - **Local**: Browse personal `~/.copilot/` instructions (`copilot-instructions.md`, `instructions/*.md`) and skills (`skills/*/SKILL.md` with `references/*.md`), excluding Evo-managed synced Shared items, with an inline Copilot edit hint bar, **Share with team**, and confirmation-gated **Delete**.
 - **Shared**: Manage your connected private shared guidance repository, inspect synced path-scoped instructions, always-on rules, cross-repo skills, and repo-targeted skills (`references/*.md`), check managed-path conflict notices, edit or remove items with explicit confirmation, and launch repository graduation PRs.
 - **Events**: View a chronological stream of observed memory saves, votes, graduations, and session mining runs.

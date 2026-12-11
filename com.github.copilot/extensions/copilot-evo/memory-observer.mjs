@@ -366,9 +366,8 @@ function compareIsoTimestamps(a, b) {
   return String(a || "").localeCompare(String(b || ""));
 }
 
-function mergeObservedEntries(rawEntries, rawVotes = []) {
+function mergeObservedEntries(rawEntries, rawVotes = [], cloudCache = null) {
   const byKey = new Map();
-  const byFactKey = new Map();
   const activityById = new Map();
 
   const recordActivity = (memId, ev) => {
@@ -424,8 +423,6 @@ function mergeObservedEntries(rawEntries, rawVotes = []) {
         sessionIds: item.sessionId ? [item.sessionId] : [],
       };
       byKey.set(key, record);
-      if (!byFactKey.has(factKey)) byFactKey.set(factKey, []);
-      byFactKey.get(factKey).push(record);
       recordActivity(record.id, activityEv);
       continue;
     }
@@ -457,6 +454,18 @@ function mergeObservedEntries(rawEntries, rawVotes = []) {
     if (item.reason && (!existing.reason || isNewer)) {
       existing.reason = item.reason;
     }
+  }
+
+  // Reconcile cloud memories before matching votes so local vote_memory calls targeting
+  // cloud-only memories are counted and recorded in recentActivity.
+  const cloud = reconcileCloudIntoMap(byKey, cloudCache);
+
+  const byFactKey = new Map();
+  for (const record of byKey.values()) {
+    const fk = normalizeFactKey(record.fact);
+    if (!fk) continue;
+    if (!byFactKey.has(fk)) byFactKey.set(fk, []);
+    byFactKey.get(fk).push(record);
   }
 
   for (const vote of rawVotes) {
@@ -525,11 +534,12 @@ function mergeObservedEntries(rawEntries, rawVotes = []) {
     record.recentActivity = combined;
   }
 
-  return results;
+  return { memories: results, cloud };
 }
 
 const sessionParseCache = new Map();
 const cloudSyncInFlight = new Map();
+const cloudSyncQueueByEvoHome = new Map();
 const cloudSyncLastAttempt = new Map();
 let cachedAuthToken = { value: "", fetchedAtMs: 0 };
 
@@ -730,7 +740,10 @@ export async function syncCloudMemories({
     return cloudSyncInFlight.get(flightKey);
   }
 
-  const task = (async () => {
+  // Serialize cache read/modify/write cycles per evoHome so concurrent repo syncs
+  // and overlapping forced refreshes never overwrite each other's buckets.
+  const prevQueue = cloudSyncQueueByEvoHome.get(resolvedEvoHome) || Promise.resolve();
+  const runSync = async () => {
     const existing = readCachedCloudMemories({ evoHome: resolvedEvoHome }) || {
       version: 1,
       user: null,
@@ -817,7 +830,8 @@ export async function syncCloudMemories({
           !existing.user?.fetchedAt ||
           cloudBucketFingerprint(prevMemories) !== cloudBucketFingerprint(normalized);
         if (bucketChanged) changed = true;
-        if (bucketChanged || existing.user?.lastFailedAt) shouldWriteCache = true;
+        // Always persist fetchedAt and limit so reconciliation advances past deleted local saves.
+        shouldWriteCache = true;
         nextCache.user = {
           fetchedAt: nowIso,
           lastFailedAt: "",
@@ -863,7 +877,8 @@ export async function syncCloudMemories({
           !prevRepoBucket?.fetchedAt ||
           cloudBucketFingerprint(prevMemories) !== cloudBucketFingerprint(normalized);
         if (bucketChanged) changed = true;
-        if (bucketChanged || prevRepoBucket?.lastFailedAt) shouldWriteCache = true;
+        // Always persist fetchedAt and limit so reconciliation advances past deleted local saves.
+        shouldWriteCache = true;
         nextCache.repositories[repoKey] = {
           repository: normalizedRepo,
           fetchedAt: nowIso,
@@ -898,31 +913,29 @@ export async function syncCloudMemories({
       fetchedAt: nextCache.user?.fetchedAt || "",
       userCount: nextCache.user?.memories?.length || 0,
     };
-  })();
+  };
 
-  cloudSyncInFlight.set(flightKey, task);
+  const task = prevQueue.catch(() => {}).then(runSync);
+  const queueTail = task.catch(() => {});
+  cloudSyncQueueByEvoHome.set(resolvedEvoHome, queueTail);
+  if (!force) {
+    cloudSyncInFlight.set(flightKey, task);
+  }
   try {
     return await task;
   } finally {
     if (cloudSyncInFlight.get(flightKey) === task) {
       cloudSyncInFlight.delete(flightKey);
     }
+    if (cloudSyncQueueByEvoHome.get(resolvedEvoHome) === queueTail) {
+      cloudSyncQueueByEvoHome.delete(resolvedEvoHome);
+    }
   }
 }
 
-function reconcileWithCloudMemories(localMerged, cloudCache) {
+function reconcileCloudIntoMap(byKey, cloudCache) {
   if (!cloudCache || typeof cloudCache !== "object") {
-    return {
-      memories: localMerged,
-      cloud: { userSynced: false, userFetchedAt: "", syncedRepos: [] },
-    };
-  }
-
-  const byKey = new Map();
-  for (const record of localMerged) {
-    const repoLower = record.scope === "repository" ? String(record.repository || "").toLowerCase() : "";
-    const key = `${record.scope}|${repoLower}|${normalizeFactKey(record.fact)}`;
-    byKey.set(key, record);
+    return { userSynced: false, userFetchedAt: "", syncedRepos: [] };
   }
 
   const applyBucket = (bucket, { scope, repository = null }) => {
@@ -986,12 +999,10 @@ function reconcileWithCloudMemories(localMerged, cloudCache) {
         if (scope === "repository" && String(record.repository || "").toLowerCase() !== repoLower) continue;
         const factKey = normalizeFactKey(record.fact);
         if (liveFactKeys.has(factKey)) continue;
-        // Preserve brand-new local store_memory saves created after the last cloud fetch.
-        const savedAfterFetch =
-          record.sources.includes("store_memory") &&
-          record.lastSeenAt &&
-          compareIsoTimestamps(record.lastSeenAt, bucket.fetchedAt) > 0;
-        if (!savedAfterFetch) {
+        // Preserve any local observation (store_memory or newer <memories> snapshot) newer than the cached cloud fetch.
+        const observedAfterFetch =
+          Boolean(record.lastSeenAt) && compareIsoTimestamps(record.lastSeenAt, bucket.fetchedAt) > 0;
+        if (!observedAfterFetch) {
           byKey.delete(key);
         }
       }
@@ -1012,12 +1023,9 @@ function reconcileWithCloudMemories(localMerged, cloudCache) {
   syncedRepos.sort((a, b) => a.localeCompare(b));
 
   return {
-    memories: Array.from(byKey.values()),
-    cloud: {
-      userSynced,
-      userFetchedAt: userSynced ? String(cloudCache.user.fetchedAt || "") : "",
-      syncedRepos,
-    },
+    userSynced,
+    userFetchedAt: userSynced ? String(cloudCache.user.fetchedAt || "") : "",
+    syncedRepos,
   };
 }
 
@@ -1195,8 +1203,7 @@ export function observeCopilotMemories({
     }
   }
 
-  const localMerged = mergeObservedEntries(allRawEntries, allRawVotes);
-  const { memories: merged, cloud } = reconcileWithCloudMemories(localMerged, resolvedCloudCache);
+  const { memories: merged, cloud } = mergeObservedEntries(allRawEntries, allRawVotes, resolvedCloudCache);
 
   const allRepos = Array.from(
     new Set(merged.filter((m) => m.scope === "repository" && m.repository).map((m) => m.repository))
