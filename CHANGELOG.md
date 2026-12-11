@@ -2,6 +2,16 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.25.0] - 2026-12-11
+
+### Added
+- **Live cloud memory sync (`memory-observer.mjs`)**: Syncs live user (and active repository) memories read-only from GitHub Copilot's cloud memory service (`api.githubcopilot.com/agents/swe/internal/memory/v0/`, cached locally in `~/.copilot/evo/cloud-memories.json` with a 60-second TTL, 5-minute failure backoff, and graceful offline fallback) so memories created in cloud or remote sessions appear immediately without waiting for local session snapshots.
+- **Live `session-state` file watcher (`canvas-server.mjs`)**: Watches `~/.copilot/session-state/` for `events.jsonl`, `workspace.yaml`, and new session folder updates (using recursive watching with non-recursive fallback) and pushes debounced SSE `session_state_change` updates to open Canvas panels.
+
+### Fixed
+- **Pruned deleted memories during cloud reconciliation**: Removes stale local-log memories deleted on GitHub.com when reconciled against an uncapped cloud memory response while preserving local vote counts, session history, and brand-new local `store_memory` saves created after the last cloud sync.
+- **Parsed `user.message` `<memories>` snapshots**: Extracts `<memories>` XML blocks injected in `user.message` `data.transformedContent` in addition to `system.message` `data.content`.
+
 ## [0.24.0] - 2026-12-09
 
 ### Added

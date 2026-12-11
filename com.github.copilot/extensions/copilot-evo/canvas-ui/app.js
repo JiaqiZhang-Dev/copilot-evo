@@ -781,7 +781,14 @@
     const settingsLink = $("github-settings-link");
     settingsLink.href = settingsUrl;
     settingsLink.classList.toggle("hidden", state.tab !== "memories");
-    $("sessions-scanned-label").textContent = `${snapshot.observedMemories?.sessionsScanned || 0} sessions`;
+    const sessionsScanned = snapshot.observedMemories?.sessionsScanned || 0;
+    const cloudSynced = Boolean(snapshot.observedMemories?.cloud?.userSynced);
+    $("sessions-scanned-label").textContent = cloudSynced
+      ? `Cloud + ${sessionsScanned} sessions`
+      : `${sessionsScanned} sessions`;
+    if (snapshot.observedMemories?.caveat) {
+      settingsLink.title = snapshot.observedMemories.caveat;
+    }
 
     $("tab-memories").classList.toggle("active", state.tab === "memories");
     $("tab-memories").setAttribute("aria-selected", String(state.tab === "memories"));

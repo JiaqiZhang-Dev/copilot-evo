@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  clearMemoryObserverCache,
   COPILOT_MEMORY_SETTINGS_URL,
   createTurnMemoryTracker,
   findObservedMemoryById,
@@ -11,7 +12,9 @@ import {
   observeCopilotMemories,
   parseMemoriesXmlBlock,
   parseSessionEventsFile,
+  readCachedCloudMemories,
   resolveObservedMemoryForVote,
+  syncCloudMemories,
 } from "../com.github.copilot/extensions/copilot-evo/memory-observer.mjs";
 
 function makeTempDir() {
@@ -660,6 +663,252 @@ test("resolveObservedMemoryForVote resolves repo-scoped votes with missing repos
     });
     assert.equal(ambiguous, null);
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("parseSessionEventsFile extracts <memories> blocks injected in user.message transformedContent", () => {
+  const root = makeTempDir();
+  try {
+    const eventsPath = writeSessionFixture(root, "sess-user-msg", {
+      workspaceYaml: "repository: octo-org/demo\n",
+      events: [
+        {
+          type: "user.message",
+          timestamp: "2026-12-11T03:00:00.000Z",
+          data: {
+            content: "Please check this PR.",
+            transformedContent: [
+              "<memories>",
+              "## User memories for @octocat",
+              "",
+              "**response style**",
+              "- Fact: Use active voice and present tense.",
+              '- Citations: User input: "use active voice"',
+              "</memories>",
+              "",
+              "Please check this PR.",
+            ].join("\n"),
+          },
+        },
+      ],
+    });
+
+    const parsed = parseSessionEventsFile(eventsPath, {
+      sessionId: "sess-user-msg",
+      workspaceRepository: "octo-org/demo",
+    });
+    assert.equal(parsed.entries.length, 1);
+    assert.equal(parsed.entries[0].scope, "user");
+    assert.equal(parsed.entries[0].subject, "response style");
+    assert.equal(parsed.entries[0].fact, "Use active voice and present tense.");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("syncCloudMemories and observeCopilotMemories surface cloud-only memories, enrich with local votes, and prune deleted user memories", async () => {
+  const root = makeTempDir();
+  clearMemoryObserverCache();
+  try {
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+    const sessionStateDir = path.join(copilotHome, "session-state");
+
+    // Local session has: (1) a kept user memory with a local upvote, (2) a deleted user memory, (3) a brand-new local save, (4) a repo memory.
+    writeSessionFixture(sessionStateDir, "sess-local-1", {
+      workspaceYaml: "repository: octo-org/demo\n",
+      events: [
+        {
+          type: "system.message",
+          timestamp: "2026-12-01T10:00:00.000Z",
+          data: {
+            content: [
+              "<memories>",
+              "## User memories for @octocat",
+              "",
+              "**markdown**",
+              "- Fact: Do not hard-wrap Markdown lines.",
+              "",
+              "**deleted preference**",
+              "- Fact: Old rule deleted on GitHub.com.",
+              "",
+              "## Repository memories for `octo-org/other`",
+              "",
+              "**other repo**",
+              "- Fact: Keep other repo memory untouched.",
+              "</memories>",
+            ].join("\n"),
+          },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2026-12-01T10:05:00.000Z",
+          data: {
+            toolCallId: "v1",
+            toolName: "vote_memory",
+            arguments: { scope: "user", fact: "Do not hard-wrap Markdown lines.", direction: "upvote" },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2026-12-01T10:05:01.000Z",
+          data: { toolCallId: "v1", success: true },
+        },
+        {
+          type: "tool.execution_start",
+          timestamp: "2099-01-01T00:00:00.000Z",
+          data: {
+            toolCallId: "s-new",
+            toolName: "store_memory",
+            arguments: {
+              scope: "user",
+              subject: "fresh local save",
+              fact: "Saved locally after last cloud sync.",
+            },
+          },
+        },
+        {
+          type: "tool.execution_complete",
+          timestamp: "2099-01-01T00:00:01.000Z",
+          data: { toolCallId: "s-new", success: true },
+        },
+      ],
+    });
+
+    const requestedUrls = [];
+    const mockFetch = async (url, init) => {
+      requestedUrls.push({ url, auth: init?.headers?.Authorization });
+      if (url.includes("/user/recent")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              id: "cloud-uuid-1",
+              subject: "design docs",
+              fact: "Document only the final solution in design docs.",
+              citations: ['User input: "only final solution"'],
+              reason: "Keeps design docs concise.",
+              source: { interactionId: "3adbf0ae-81dd-4ef4-95e4-414c2e1f2204" },
+              scope: "user",
+            },
+            {
+              id: "cloud-uuid-2",
+              subject: "markdown",
+              fact: "Do not hard-wrap Markdown lines.",
+              citations: ["README.md:3"],
+              reason: "Matches README style.",
+              source: { interactionId: "12534ecd-0000-0000-0000-000000000000" },
+              scope: "user",
+            },
+          ],
+        };
+      }
+      if (url.includes("/octo-org/demo/recent")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              id: "cloud-repo-1",
+              subject: "cloud repo rule",
+              fact: "Run npm test before opening a PR.",
+              citations: ["package.json:7"],
+              reason: "Prevents CI regressions.",
+              source: { interactionId: "92c1dd08-0000-0000-0000-000000000000" },
+              scope: "repository",
+            },
+          ],
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+
+    const syncRes = await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      repository: "octo-org/demo",
+      token: "test-token-123",
+      fetchImpl: mockFetch,
+    });
+    assert.equal(syncRes.ok, true);
+    assert.equal(syncRes.changed, true);
+    assert.equal(syncRes.userSynced, true);
+    assert.equal(requestedUrls.length, 2);
+    assert.equal(requestedUrls[0].auth, "Bearer test-token-123");
+
+    // Second forced sync with identical payload reports changed=false and preserves firstSeenAt.
+    const cacheBefore = readCachedCloudMemories({ evoHome });
+    const firstSeenCloud1 = cacheBefore.user.memories.find((m) => m.cloudId === "cloud-uuid-1").firstSeenAt;
+    const syncRes2 = await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      repository: "octo-org/demo",
+      force: true,
+      token: "test-token-123",
+      fetchImpl: mockFetch,
+    });
+    assert.equal(syncRes2.ok, true);
+    assert.equal(syncRes2.changed, false);
+    const cacheAfter = readCachedCloudMemories({ evoHome });
+    assert.equal(
+      cacheAfter.user.memories.find((m) => m.cloudId === "cloud-uuid-1").firstSeenAt,
+      firstSeenCloud1
+    );
+
+    const observed = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome });
+    assert.equal(observed.cloud.userSynced, true);
+    assert.deepEqual(observed.cloud.syncedRepos, ["octo-org/demo"]);
+
+    // Cloud-only user memory from remote session appears and is resolvable by findObservedMemoryById.
+    const designMem = observed.memories.find((m) => m.subject === "design docs");
+    assert.ok(designMem);
+    assert.equal(designMem.cloudId, "cloud-uuid-1");
+    assert.deepEqual(designMem.sources, ["cloud"]);
+    assert.deepEqual(designMem.sessionIds, ["3adbf0ae-81dd-4ef4-95e4-414c2e1f2204"]);
+    assert.ok(findObservedMemoryById(designMem.id, { sessionStateDir, copilotHome, evoHome }));
+
+    // Existing local user memory keeps its local vote count and is enriched with cloud metadata.
+    const mdMem = observed.memories.find((m) => m.subject === "markdown");
+    assert.ok(mdMem);
+    assert.equal(mdMem.observedUpvotes, 1);
+    assert.equal(mdMem.cloudId, "cloud-uuid-2");
+    assert.ok(mdMem.sources.includes("cloud"));
+    assert.ok(mdMem.sources.includes("snapshot"));
+    assert.equal(mdMem.citations, "README.md:3");
+
+    // Deleted local-only user memory is pruned; brand-new local store_memory save after fetchedAt is preserved.
+    assert.equal(observed.memories.some((m) => m.subject === "deleted preference"), false);
+    assert.equal(observed.memories.some((m) => m.subject === "fresh local save"), true);
+
+    // Cloud repo memory for synced repo appears while unsynced local repo memory remains intact.
+    assert.equal(observed.memories.some((m) => m.repository === "octo-org/demo" && m.subject === "cloud repo rule"), true);
+    assert.equal(observed.memories.some((m) => m.repository === "octo-org/other" && m.subject === "other repo"), true);
+
+    // Offline / error fallback preserves previously cached cloud memories and applies failure backoff.
+    const failSync = await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      force: true,
+      token: "test-token-123",
+      fetchImpl: async () => {
+        throw new Error("network down");
+      },
+    });
+    assert.equal(failSync.changed, false);
+    assert.equal(failSync.userSynced, true);
+    const backedOff = await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      token: "test-token-123",
+      fetchImpl: async () => {
+        throw new Error("should not be called during backoff");
+      },
+    });
+    assert.equal(backedOff.skipped, true);
+  } finally {
+    clearMemoryObserverCache();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

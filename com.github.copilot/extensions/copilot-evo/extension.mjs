@@ -7,6 +7,7 @@ import {
   findObservedMemoryById,
   observeCopilotMemories,
   resolveObservedMemoryForVote,
+  syncCloudMemories,
 } from "./memory-observer.mjs";
 import {
   ARTIFACT_TYPES,
@@ -116,6 +117,7 @@ const canvasServer = createEvoCanvasServer({
   sessionStateDir,
   currentVersion: EXTENSION_VERSION,
   enableUpdateCheck: true,
+  enableCloudMemorySync: true,
   getCurrentRepo: () => detectRepoSlug(lastWorkingDirectory),
   getWorkingDirectory: () => lastWorkingDirectory,
   getSessionInfo: getActiveSessionMeta,
@@ -301,6 +303,18 @@ const session = await joinSession({
         .catch((err) => {
           console.error("[copilot-evo] passive shared sync error:", err?.message || err);
         });
+      // Non-blocking cloud memory sync for live user (and active repo) memories.
+      syncCloudMemories({
+        evoHome,
+        copilotHome,
+        repository: detectRepoSlug(lastWorkingDirectory),
+      })
+        .then((res) => {
+          if (res?.changed) canvasServer.broadcastUpdate("cloud_memories_synced");
+        })
+        .catch(() => {
+          // Silent offline fallback to local session logs.
+        });
       return memoryCapture.onSessionStart();
     },
 
@@ -359,14 +373,25 @@ const session = await joinSession({
         }
 
         if (toolName === "store_memory") {
+          const repoSlug = toolArgs.repository || detectRepoSlug(lastWorkingDirectory);
           turnMemoryTracker.recordConfirmedSave({
             scope: toolArgs.scope,
-            repository: toolArgs.repository || detectRepoSlug(lastWorkingDirectory),
+            repository: repoSlug,
             subject: toolArgs.subject,
             fact: toolArgs.fact,
             reason: toolArgs.reason,
             citations: toolArgs.citations,
           });
+          syncCloudMemories({
+            evoHome,
+            copilotHome,
+            repository: repoSlug,
+            force: true,
+          })
+            .then((res) => {
+              if (res?.changed) canvasServer.broadcastUpdate("cloud_memories_synced");
+            })
+            .catch(() => {});
           return captureOut;
         }
 
@@ -377,6 +402,7 @@ const session = await joinSession({
             const resolved = resolveObservedMemoryForVote({
               sessionStateDir,
               copilotHome,
+              evoHome,
               scope: toolArgs.scope || "",
               repository: String(toolArgs.repository || "").trim() || detectRepoSlug(lastWorkingDirectory) || "",
               fact,
@@ -448,7 +474,7 @@ const session = await joinSession({
     {
       name: "evo_memories",
       description:
-        "Read-only view of locally observed GitHub Copilot memories (user and repository scopes) reconstructed from local session logs, including locally observed vote_memory tallies, caveats, and a link to GitHub's memory settings for authoritative inventory and deletion.",
+        "Read-only view of GitHub Copilot memories (user and repository scopes) synced from GitHub Copilot's cloud memory service when authenticated and enriched with local session logs (including locally observed vote_memory tallies), caveats, and a link to GitHub's memory settings for management and deletion.",
       parameters: {
         type: "object",
         properties: {
@@ -472,8 +498,12 @@ const session = await joinSession({
         },
       },
       handler: async (args = {}) => {
+        const targetRepo = args.repo || detectRepoSlug(lastWorkingDirectory);
+        await syncCloudMemories({ evoHome, copilotHome, repository: targetRepo }).catch(() => {});
         const res = observeCopilotMemories({
           sessionStateDir,
+          copilotHome,
+          evoHome,
           scope: args.scope || "all",
           repository: args.repo || "",
           query: args.query || "",
@@ -627,7 +657,7 @@ const session = await joinSession({
         }
         if (args.action === "draft") {
           const memory = args.memoryId
-            ? findObservedMemoryById(args.memoryId, { sessionStateDir })
+            ? findObservedMemoryById(args.memoryId, { sessionStateDir, copilotHome, evoHome })
             : null;
           const draft = buildShareDraft({
             evoHome,
@@ -944,7 +974,7 @@ const session = await joinSession({
         const gradPath = args.path || "local-user";
         if (gradPath === "local-user") {
           const memory = args.memoryId
-            ? findObservedMemoryById(args.memoryId, { sessionStateDir })
+            ? findObservedMemoryById(args.memoryId, { sessionStateDir, copilotHome, evoHome })
             : null;
           if (!memory) return JSON.stringify({ ok: false, error: `Observed memory not found: ${args.memoryId}` });
           if (args.action === "plan") {
@@ -983,7 +1013,7 @@ const session = await joinSession({
         const item =
           sourceType === "shared"
             ? getSharedGuidanceItem({ evoHome, copilotHome, relativePath: args.sharedRelativePath })
-            : findObservedMemoryById(args.memoryId || "", { sessionStateDir });
+            : findObservedMemoryById(args.memoryId || "", { sessionStateDir, copilotHome, evoHome });
         if (!item) {
           return JSON.stringify({
             ok: false,
@@ -1117,7 +1147,9 @@ const session = await joinSession({
         "Inspect Copilot Evo status: observed Copilot memories counts, personal local ~/.copilot/ instructions & skills, open AI proposals, proactive memory capture mode, connected shared guidance repository & managed sync status/conflicts, incremental mining watermark stats, and graduation records.",
       parameters: { type: "object", properties: {} },
       handler: async () => {
-        const observed = observeCopilotMemories({ sessionStateDir, maxSessions: 150 });
+        const currentRepo = detectRepoSlug(lastWorkingDirectory);
+        await syncCloudMemories({ evoHome, copilotHome, repository: currentRepo }).catch(() => {});
+        const observed = observeCopilotMemories({ sessionStateDir, copilotHome, evoHome, maxSessions: 150 });
         const sharedConfig = readSharedConfig(evoHome);
         const sharedManifest = readSharedManifest(evoHome);
         const sharedList = listSharedGuidance({ evoHome, copilotHome });
@@ -1157,6 +1189,7 @@ const session = await joinSession({
             observedMemories: {
               counts: observed.counts,
               sessionsScanned: observed.sessionsScanned,
+              cloud: observed.cloud,
               settingsUrl: observed.settingsUrl,
               caveat: observed.caveat,
             },
