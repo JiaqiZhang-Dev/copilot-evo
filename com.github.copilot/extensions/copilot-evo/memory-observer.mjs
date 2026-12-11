@@ -680,7 +680,6 @@ function cloudBucketFingerprint(memories) {
         m.interactionId || "",
       ])
     )
-    .sort()
     .join("\n");
 }
 
@@ -1147,7 +1146,7 @@ export async function syncCloudMemories({
 
 function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
   if (!cloudCache || typeof cloudCache !== "object") {
-    return { userSynced: false, userFetchedAt: "", syncedRepos: [] };
+    return { userSynced: false, userFetchedAt: "", syncedRepos: [], repoFetchedAt: {} };
   }
 
   const applyBucket = (bucket, { scope, repository = null }) => {
@@ -1155,7 +1154,8 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
     const repoLower = scope === "repository" ? String(repository || "").toLowerCase() : "";
     const liveFactKeys = new Set();
 
-    for (const cm of bucket.memories) {
+    for (let idx = 0; idx < bucket.memories.length; idx += 1) {
+      const cm = bucket.memories[idx];
       const fact = decodeHtmlEntities(String(cm?.fact || "").trim());
       const factKey = normalizeFactKey(fact);
       if (!factKey) continue;
@@ -1172,6 +1172,7 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
 
       if (existing) {
         if (cloudId) existing.cloudId = cloudId;
+        if (!Number.isInteger(existing.cloudRank) || idx < existing.cloudRank) existing.cloudRank = idx;
         if (!existing.sources.includes("cloud")) existing.sources.unshift("cloud");
         if (cloudSubject) existing.subject = cloudSubject;
         if (cloudCitations) existing.citations = cloudCitations;
@@ -1183,6 +1184,7 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
         byKey.set(key, {
           id: makeObservedMemoryId({ scope, repository, fact }),
           ...(cloudId ? { cloudId } : {}),
+          cloudRank: idx,
           scope,
           repository: scope === "repository" ? repository || null : null,
           userHandle: null,
@@ -1272,11 +1274,13 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
     }
   }
   const syncedRepos = [];
+  const repoFetchedAt = {};
   for (const [repoKey, repoBucket] of Object.entries(cloudCache.repositories || {})) {
     const repoName = normalizeRepoSlug(repoBucket?.repository || repoKey);
     if (!repoName) continue;
     if (applyBucket(repoBucket, { scope: "repository", repository: repoName })) {
       syncedRepos.push(repoName);
+      repoFetchedAt[repoName.toLowerCase()] = String(repoBucket.fetchedAt || "");
     }
   }
   syncedRepos.sort((a, b) => a.localeCompare(b));
@@ -1285,6 +1289,7 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
     userSynced,
     userFetchedAt: userSynced ? String(cloudCache.user.fetchedAt || "") : "",
     syncedRepos,
+    repoFetchedAt,
   };
 }
 
@@ -1313,7 +1318,7 @@ export function observeCopilotMemories({
     settingsUrl: COPILOT_MEMORY_SETTINGS_URL,
     docsUrl: COPILOT_MEMORY_DOCS_URL,
     caveat: OBSERVER_CAVEAT,
-    cloud: { userSynced: false, userFetchedAt: "", syncedRepos: [] },
+    cloud: { userSynced: false, userFetchedAt: "", syncedRepos: [], repoFetchedAt: {} },
   };
 
   if (!fs.existsSync(resolvedDir)) {
@@ -1514,6 +1519,9 @@ export function observeCopilotMemories({
   filtered.sort((a, b) => {
     const timeDiff = compareIsoTimestamps(b.lastSeenAt, a.lastSeenAt);
     if (timeDiff !== 0) return timeDiff;
+    const rankA = Number.isInteger(a.cloudRank) ? a.cloudRank : Number.MAX_SAFE_INTEGER;
+    const rankB = Number.isInteger(b.cloudRank) ? b.cloudRank : Number.MAX_SAFE_INTEGER;
+    if (rankA !== rankB) return rankA - rankB;
     if (a.scope !== b.scope) return a.scope === "user" ? -1 : 1;
     return a.subject.localeCompare(b.subject);
   });
