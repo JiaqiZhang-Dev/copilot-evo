@@ -307,6 +307,12 @@ async function getGitHeadSha(repoPath) {
 
 async function getSyncTargetBranch(repoPath) {
   try {
+    const upstream = await runGit(repoPath, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], 5000);
+    if (upstream && upstream.startsWith("origin/")) return upstream.slice("origin/".length);
+  } catch {
+    // No upstream configured; fall back to local branch, origin/HEAD, or "main".
+  }
+  try {
     const branch = await runGit(repoPath, ["rev-parse", "--abbrev-ref", "HEAD"], 5000);
     if (branch && branch !== "HEAD") return branch;
   } catch {

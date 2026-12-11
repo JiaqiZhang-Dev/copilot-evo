@@ -590,6 +590,21 @@ test("syncSharedGuidance pulls explicit branch cleanly when remote has multiple 
     const synced = await syncSharedGuidance({ evoHome, copilotHome, force: true });
     assert.equal(synced.ok, true);
     assert.equal(synced.synced.instructionsAdded, 1);
+
+    // Local branch with a different name tracking origin/main still pulls from origin/main
+    execFileSync("git", ["checkout", "-b", "team", "--track", "origin/main"], { cwd: conn.repoPath, stdio: "ignore" });
+    fs.writeFileSync(
+      path.join(seedDir, "instructions", "tracked-upstream.instructions.md"),
+      '---\ndescription: "Tracked"\napplyTo: "**"\n---\n\n# Tracked\n\nFollow tracked.\n',
+      "utf8"
+    );
+    execFileSync("git", ["add", "-A"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "add tracked rule"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["push", "origin", "main"], { cwd: seedDir, stdio: "ignore" });
+
+    const syncedTracked = await syncSharedGuidance({ evoHome, copilotHome, force: true });
+    assert.equal(syncedTracked.ok, true);
+    assert.equal(syncedTracked.synced.instructionsAdded, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
