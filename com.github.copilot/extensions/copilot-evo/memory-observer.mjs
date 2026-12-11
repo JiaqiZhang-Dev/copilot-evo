@@ -680,7 +680,6 @@ function cloudBucketFingerprint(memories) {
         m.interactionId || "",
       ])
     )
-    .sort()
     .join("\n");
 }
 
@@ -1155,7 +1154,8 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
     const repoLower = scope === "repository" ? String(repository || "").toLowerCase() : "";
     const liveFactKeys = new Set();
 
-    for (const cm of bucket.memories) {
+    for (let idx = 0; idx < bucket.memories.length; idx += 1) {
+      const cm = bucket.memories[idx];
       const fact = decodeHtmlEntities(String(cm?.fact || "").trim());
       const factKey = normalizeFactKey(fact);
       if (!factKey) continue;
@@ -1172,6 +1172,7 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
 
       if (existing) {
         if (cloudId) existing.cloudId = cloudId;
+        if (!Number.isInteger(existing.cloudRank) || idx < existing.cloudRank) existing.cloudRank = idx;
         if (!existing.sources.includes("cloud")) existing.sources.unshift("cloud");
         if (cloudSubject) existing.subject = cloudSubject;
         if (cloudCitations) existing.citations = cloudCitations;
@@ -1183,6 +1184,7 @@ function reconcileCloudIntoMap(byKey, cloudCache, latestUserSnapshot = null) {
         byKey.set(key, {
           id: makeObservedMemoryId({ scope, repository, fact }),
           ...(cloudId ? { cloudId } : {}),
+          cloudRank: idx,
           scope,
           repository: scope === "repository" ? repository || null : null,
           userHandle: null,
@@ -1514,6 +1516,9 @@ export function observeCopilotMemories({
   filtered.sort((a, b) => {
     const timeDiff = compareIsoTimestamps(b.lastSeenAt, a.lastSeenAt);
     if (timeDiff !== 0) return timeDiff;
+    const rankA = Number.isInteger(a.cloudRank) ? a.cloudRank : Infinity;
+    const rankB = Number.isInteger(b.cloudRank) ? b.cloudRank : Infinity;
+    if (rankA !== rankB) return rankA - rankB;
     if (a.scope !== b.scope) return a.scope === "user" ? -1 : 1;
     return a.subject.localeCompare(b.subject);
   });

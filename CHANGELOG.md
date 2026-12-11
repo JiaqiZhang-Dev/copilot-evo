@@ -2,6 +2,11 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.27.1] - 2026-12-11
+
+### Fixed
+- **Cloud recency ordering for `Newest` and `Highest score` sorts (`memory-observer.mjs`, `canvas-ui/app.js`)**: Preserved GitHub `/recent` response order as `cloudRank` (`0` = newest) on reconciled cloud memories, detected recency reordering during cloud syncs, and used `cloudRank` in `observeCopilotMemories` and Canvas `Newest` / `Highest score` sorting so cloud memories with identical initial sync timestamps sort by recency instead of falling back to A–Z subject order.
+
 ## [0.27.0] - 2026-12-11
 
 ### Added

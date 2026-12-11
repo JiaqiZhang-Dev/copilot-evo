@@ -1490,3 +1490,94 @@ test("collectKnownRepositories discovers repos across extraRepos, cloud cache, m
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("observeCopilotMemories assigns cloudRank from /recent order and breaks same-timestamp ties by recency instead of A-Z", async () => {
+  const root = makeTempDir();
+  clearMemoryObserverCache();
+  try {
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+    const sessionStateDir = path.join(copilotHome, "session-state");
+
+    await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      repository: "org/rank-repo",
+      token: "tok",
+      fetchImpl: async (url) => {
+        if (url.includes("/user/recent")) return { ok: true, status: 200, json: async () => [] };
+        if (url.includes("/org/rank-repo/recent")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { id: "r-newest", subject: "zeta newest", fact: "Most recent repo memory.", scope: "repository" },
+              { id: "r-middle", subject: "middle rule", fact: "Second most recent repo memory.", scope: "repository" },
+              { id: "r-oldest", subject: "alpha oldest", fact: "Oldest repo memory.", scope: "repository" },
+            ],
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      },
+    });
+
+    const observed = observeCopilotMemories({
+      sessionStateDir,
+      copilotHome,
+      evoHome,
+      scope: "repository",
+      repository: "org/rank-repo",
+    });
+    assert.deepEqual(
+      observed.memories.map((m) => [m.subject, m.cloudRank]),
+      [
+        ["zeta newest", 0],
+        ["middle rule", 1],
+        ["alpha oldest", 2],
+      ]
+    );
+
+    // Reordering in /recent must register as changed=true so Canvas refreshes its order.
+    const reordered = await syncCloudMemories({
+      evoHome,
+      copilotHome,
+      repository: "org/rank-repo",
+      force: true,
+      token: "tok",
+      fetchImpl: async (url) => {
+        if (url.includes("/user/recent")) return { ok: true, status: 200, json: async () => [] };
+        if (url.includes("/org/rank-repo/recent")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { id: "r-oldest", subject: "alpha oldest", fact: "Oldest repo memory.", scope: "repository" },
+              { id: "r-newest", subject: "zeta newest", fact: "Most recent repo memory.", scope: "repository" },
+              { id: "r-middle", subject: "middle rule", fact: "Second most recent repo memory.", scope: "repository" },
+            ],
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      },
+    });
+    assert.equal(reordered.changed, true);
+    const observedAfter = observeCopilotMemories({
+      sessionStateDir,
+      copilotHome,
+      evoHome,
+      scope: "repository",
+      repository: "org/rank-repo",
+    });
+    assert.deepEqual(
+      observedAfter.memories.map((m) => [m.subject, m.cloudRank]),
+      [
+        ["alpha oldest", 0],
+        ["zeta newest", 1],
+        ["middle rule", 2],
+      ]
+    );
+  } finally {
+    clearMemoryObserverCache();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

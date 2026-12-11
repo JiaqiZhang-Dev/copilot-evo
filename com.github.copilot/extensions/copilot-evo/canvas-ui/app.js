@@ -426,12 +426,15 @@
     });
 
     const sorted = [...filtered];
+    const cloudRankVal = (m) => (Number.isInteger(m?.cloudRank) ? m.cloudRank : Infinity);
     if (state.sort === "score") {
       sorted.sort((a, b) => {
         const scoreDiff = computeMemoryScore(b).total - computeMemoryScore(a).total;
         if (Math.abs(scoreDiff) > 0.05) return scoreDiff;
         const upDiff = (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
         if (upDiff !== 0) return upDiff;
+        const rankDiff = cloudRankVal(a) - cloudRankVal(b);
+        if (rankDiff !== 0) return rankDiff;
         return cmpText(a.subject, b.subject);
       });
     } else if (state.sort === "votes") {
@@ -455,13 +458,47 @@
         return cmpText(a.subject, b.subject);
       });
     } else if (state.sort === "newest") {
-      sorted.sort((a, b) => {
-        const firstDiff = tsMs(b.firstSeenAt) - tsMs(a.firstSeenAt);
-        if (firstDiff !== 0) return firstDiff;
-        const upDiff = (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
-        if (upDiff !== 0) return upDiff;
-        return cmpText(a.subject, b.subject);
-      });
+      // Within a single cloud-synced bucket (User view or a single Repo filter), GitHub's /recent
+      // order (cloudRank: 0 = newest) is the true server recency order even when all items share
+      // the same firstSeenAt timestamp from their initial sync.
+      const bucketKeyOf = (m) =>
+        m.scope === "repository" ? `repo:${String(m.repository || "").toLowerCase()}` : "user";
+      const firstBucket = sorted.length ? bucketKeyOf(sorted[0]) : "";
+      const isSingleBucket = Boolean(firstBucket) && sorted.every((m) => bucketKeyOf(m) === firstBucket);
+      const hasCloudRanks = isSingleBucket && sorted.some((m) => Number.isInteger(m.cloudRank));
+      if (hasCloudRanks) {
+        const maxCloudTs = sorted.reduce(
+          (max, m) => (Number.isInteger(m.cloudRank) ? Math.max(max, tsMs(m.firstSeenAt), tsMs(m.lastSeenAt)) : max),
+          0
+        );
+        const newestGroup = (m) => {
+          if (Number.isInteger(m.cloudRank)) return 1;
+          return Math.max(tsMs(m.firstSeenAt), tsMs(m.lastSeenAt)) > maxCloudTs ? 0 : 2;
+        };
+        sorted.sort((a, b) => {
+          const groupDiff = newestGroup(a) - newestGroup(b);
+          if (groupDiff !== 0) return groupDiff;
+          if (Number.isInteger(a.cloudRank) && Number.isInteger(b.cloudRank)) {
+            const rankDiff = a.cloudRank - b.cloudRank;
+            if (rankDiff !== 0) return rankDiff;
+          }
+          const firstDiff = tsMs(b.firstSeenAt) - tsMs(a.firstSeenAt);
+          if (firstDiff !== 0) return firstDiff;
+          const upDiff = (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
+          if (upDiff !== 0) return upDiff;
+          return cmpText(a.subject, b.subject);
+        });
+      } else {
+        sorted.sort((a, b) => {
+          const firstDiff = tsMs(b.firstSeenAt) - tsMs(a.firstSeenAt);
+          if (firstDiff !== 0) return firstDiff;
+          const rankDiff = cloudRankVal(a) - cloudRankVal(b);
+          if (rankDiff !== 0) return rankDiff;
+          const upDiff = (b.observedUpvotes || 0) - (a.observedUpvotes || 0);
+          if (upDiff !== 0) return upDiff;
+          return cmpText(a.subject, b.subject);
+        });
+      }
     } else if (state.sort === "subject") {
       sorted.sort((a, b) => {
         const subjDiff = cmpText(a.subject, b.subject);
