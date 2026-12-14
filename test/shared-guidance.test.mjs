@@ -634,6 +634,8 @@ test("buildShareDraft normalizes string citations and omits personal User input 
     },
   });
   assert.ok(fileCitDraft.content.includes("- scripts/build.mjs:12"));
+  assert.ok(fileCitDraft.content.includes("id: exp-"));
+  assert.ok(fileCitDraft.content.includes("evo_vote_shared("));
   assert.equal(fileCitDraft.content.includes("- s\n"), false);
 });
 

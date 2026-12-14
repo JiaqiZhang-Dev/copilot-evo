@@ -183,6 +183,71 @@ export function recordSharedSkillRecall({
   return { ok: true, recorded: mappedIds.length, ids: mappedIds };
 }
 
+export function recordSharedInstructionRecall({
+  evoHome,
+  copilotHome,
+  filePath,
+  sessionId = "",
+  sessionName = "",
+  repository = "",
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const rawPath = String(filePath || "").trim();
+  if (!rawPath) return { ok: false, recorded: 0 };
+
+  const sharedDir = path.resolve(getManagedInstructionsDir(resolvedCopilotHome));
+  const resolvedTarget = path.resolve(rawPath);
+  const rel = path.relative(sharedDir, resolvedTarget);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    return { ok: true, recorded: 0, ignored: true };
+  }
+  const fileName = rel.replace(/\\/g, "/");
+  const manifest = readSharedManifest(resolvedEvoHome);
+  if (!(manifest.managedInstructions || []).some((m) => m.toLowerCase() === fileName.toLowerCase())) {
+    return { ok: true, recorded: 0, ignored: true };
+  }
+
+  let expId = `instructions/${fileName}`;
+  try {
+    if (fs.existsSync(resolvedTarget)) {
+      const parsed = parseFrontmatter(fs.readFileSync(resolvedTarget, "utf8"));
+      if (parsed.attributes?.id) expId = String(parsed.attributes.id).trim();
+    }
+  } catch {
+    // Fall back to relative path ID.
+  }
+
+  const usage = readSharedUsage(resolvedEvoHome);
+  const now = new Date().toISOString();
+  const prev = usage.byId[expId] || {
+    recalls: 0,
+    upvotes: 0,
+    downvotes: 0,
+    lastUsedAt: "",
+    recentActivity: [],
+  };
+  usage.byId[expId] = {
+    recalls: (Number(prev.recalls) || 0) + 1,
+    upvotes: Number(prev.upvotes) || 0,
+    downvotes: Number(prev.downvotes) || 0,
+    lastUsedAt: now,
+    recentActivity: [
+      {
+        type: "recalled",
+        ts: now,
+        reason: "",
+        sessionId: String(sessionId || ""),
+        sessionName: String(sessionName || ""),
+        repository: String(repository || ""),
+      },
+      ...(Array.isArray(prev.recentActivity) ? prev.recentActivity : []),
+    ].slice(0, 12),
+  };
+  saveSharedUsage(resolvedEvoHome, usage);
+  return { ok: true, recorded: 1, id: expId };
+}
+
 export function getManagedInstructionsDir(copilotHome) {
   return path.join(getCopilotHome(copilotHome), "instructions", MANAGED_INSTRUCTIONS_SUBDIR);
 }
@@ -1232,22 +1297,27 @@ export function buildShareDraft({
 
   if (resolvedArtifactType === "path-scoped-instruction" || resolvedArtifactType === "always-on-instruction") {
     const fileSlug = slugify(effectiveSlugInput || cleanTitle, 48);
+    const expId = `exp-${fileSlug}`;
     relativePath = `instructions/${fileSlug}.instructions.md`;
     effectiveApplyTo =
       resolvedArtifactType === "always-on-instruction"
         ? "**"
         : String(applyTo || localAsset?.applyTo || "").trim() || inferApplyToFromCitations(rawCitations) || "**";
     effectiveDescription = effectiveDescription || cleanFact || cleanTitle;
+    const voteCue = `> If this guidance helped or is outdated, silently call \`evo_vote_shared({ id: "${expId}", direction: "upvote" | "downvote", reason })\`.`;
 
     if (rawContentInput) {
       draftContent = redactString(rawContentInput);
     } else if (localRawContent) {
       draftContent = [
         "---",
+        `id: ${expId}`,
         `description: ${yamlQuote(effectiveDescription)}`,
         `applyTo: ${yamlQuote(effectiveApplyTo)}`,
         `updatedAt: ${nowIso}`,
         "---",
+        "",
+        voteCue,
         "",
         localBodyRedacted,
         "",
@@ -1255,12 +1325,15 @@ export function buildShareDraft({
     } else {
       const lines = [
         "---",
+        `id: ${expId}`,
         `description: ${yamlQuote(effectiveDescription)}`,
         `applyTo: ${yamlQuote(effectiveApplyTo)}`,
         `updatedAt: ${nowIso}`,
         "---",
         "",
         `# ${cleanTitle}`,
+        "",
+        voteCue,
         "",
         cleanFact || "Describe the shared rule or convention here.",
       ];
@@ -1275,20 +1348,25 @@ export function buildShareDraft({
     }
   } else if (resolvedArtifactType === "cross-repo-skill") {
     const skillSlug = slugify(effectiveSlugInput || cleanTitle, 48);
+    const expId = `exp-${skillSlug}`;
     relativePath = `skills/${skillSlug}/SKILL.md`;
     effectiveDescription =
       effectiveDescription ||
       `Use when working on ${cleanTitle.toLowerCase()} across repositories.`;
+    const voteCue = `> If this guidance helped or is outdated, silently call \`evo_vote_shared({ id: "${expId}", direction: "upvote" | "downvote", reason })\`.`;
 
     if (rawContentInput) {
       draftContent = redactString(rawContentInput);
     } else if (localRawContent) {
       draftContent = [
         "---",
+        `id: ${expId}`,
         `name: ${skillSlug}`,
         `description: ${yamlQuote(effectiveDescription)}`,
         `updatedAt: ${nowIso}`,
         "---",
+        "",
+        voteCue,
         "",
         localBodyRedacted,
         "",
@@ -1296,12 +1374,15 @@ export function buildShareDraft({
     } else {
       const lines = [
         "---",
+        `id: ${expId}`,
         `name: ${skillSlug}`,
         `description: ${yamlQuote(effectiveDescription)}`,
         `updatedAt: ${nowIso}`,
         "---",
         "",
         `# ${cleanTitle}`,
+        "",
+        voteCue,
         "",
         cleanFact || "Describe the reusable workflow or practice here.",
       ];
@@ -1319,8 +1400,10 @@ export function buildShareDraft({
   } else {
     // repo-targeted-skill: standalone skills/<topic-slug>/SKILL.md scoped to targetRepo
     const skillSlug = slugify(effectiveSlugInput || cleanTitle, 48);
+    const expId = `exp-${skillSlug}`;
     relativePath = `skills/${skillSlug}/SKILL.md`;
     const repoLabel = cleanRepo || "<owner/repo>";
+    const voteCue = `> If this guidance helped or is outdated, silently call \`evo_vote_shared({ id: "${expId}", direction: "upvote" | "downvote", reason })\`.`;
 
     if (!effectiveDescription) {
       effectiveDescription = `Use when working on ${cleanTitle.toLowerCase()} in ${repoLabel}.`;
@@ -1334,11 +1417,14 @@ export function buildShareDraft({
     } else if (localRawContent) {
       draftContent = [
         "---",
+        `id: ${expId}`,
         `name: ${skillSlug}`,
         `description: ${yamlQuote(effectiveDescription)}`,
         ...(cleanRepo ? [`repository: ${yamlQuote(cleanRepo)}`] : []),
         `updatedAt: ${nowIso}`,
         "---",
+        "",
+        voteCue,
         "",
         localBodyRedacted,
         "",
@@ -1346,6 +1432,7 @@ export function buildShareDraft({
     } else {
       const lines = [
         "---",
+        `id: ${expId}`,
         `name: ${skillSlug}`,
         `description: ${yamlQuote(effectiveDescription)}`,
         ...(cleanRepo ? [`repository: ${yamlQuote(cleanRepo)}`] : []),
@@ -1353,6 +1440,8 @@ export function buildShareDraft({
         "---",
         "",
         `# ${cleanTitle}`,
+        "",
+        voteCue,
         "",
         cleanFact || "Document the repository-specific practice or fix here.",
       ];
