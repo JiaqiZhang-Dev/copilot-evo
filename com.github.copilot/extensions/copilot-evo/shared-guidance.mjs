@@ -212,7 +212,7 @@ export function recordSharedInstructionRecall({
   try {
     if (fs.existsSync(resolvedTarget)) {
       const parsed = parseFrontmatter(fs.readFileSync(resolvedTarget, "utf8"));
-      if (parsed.attributes?.id) expId = String(parsed.attributes.id).trim();
+      if (parsed.frontmatter?.id) expId = String(parsed.frontmatter.id).trim();
     }
   } catch {
     // Fall back to relative path ID.
@@ -1297,7 +1297,7 @@ export function buildShareDraft({
 
   if (resolvedArtifactType === "path-scoped-instruction" || resolvedArtifactType === "always-on-instruction") {
     const fileSlug = slugify(effectiveSlugInput || cleanTitle, 48);
-    const expId = `exp-${fileSlug}`;
+    const expId = `exp-inst-${fileSlug}`;
     relativePath = `instructions/${fileSlug}.instructions.md`;
     effectiveApplyTo =
       resolvedArtifactType === "always-on-instruction"
@@ -1348,7 +1348,7 @@ export function buildShareDraft({
     }
   } else if (resolvedArtifactType === "cross-repo-skill") {
     const skillSlug = slugify(effectiveSlugInput || cleanTitle, 48);
-    const expId = `exp-${skillSlug}`;
+    const expId = `exp-skill-${skillSlug}`;
     relativePath = `skills/${skillSlug}/SKILL.md`;
     effectiveDescription =
       effectiveDescription ||
@@ -1400,7 +1400,7 @@ export function buildShareDraft({
   } else {
     // repo-targeted-skill: standalone skills/<topic-slug>/SKILL.md scoped to targetRepo
     const skillSlug = slugify(effectiveSlugInput || cleanTitle, 48);
-    const expId = `exp-${skillSlug}`;
+    const expId = `exp-skill-${skillSlug}`;
     relativePath = `skills/${skillSlug}/SKILL.md`;
     const repoLabel = cleanRepo || "<owner/repo>";
     const voteCue = `> If this guidance helped or is outdated, silently call \`evo_vote_shared({ id: "${expId}", direction: "upvote" | "downvote", reason })\`.`;

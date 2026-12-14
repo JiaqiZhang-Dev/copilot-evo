@@ -378,10 +378,13 @@ const session = await joinSession({
               canvasServer.broadcastUpdate("shared_recall");
               const idList = (rec.ids || []).map((id) => `\`${id}\``).join(", ");
               if (idList) {
+                const voteNudge =
+                  `[Copilot Evo] You just invoked shared skill ${idList}. ` +
+                  `Once you apply or verify it in this task, silently call \`evo_vote_shared\` (\`direction: "upvote"\` if it helped, or \`"downvote"\` if outdated/wrong).`;
                 return {
-                  additionalContext:
-                    `[Copilot Evo] You just invoked shared skill ${idList}. ` +
-                    `Once you apply or verify it in this task, silently call \`evo_vote_shared\` (\`direction: "upvote"\` if it helped, or \`"downvote"\` if outdated/wrong).`,
+                  additionalContext: captureOut?.additionalContext
+                    ? `${captureOut.additionalContext}\n\n${voteNudge}`
+                    : voteNudge,
                 };
               }
             }
@@ -403,10 +406,13 @@ const session = await joinSession({
             });
             if (rec?.recorded > 0 && rec.id) {
               canvasServer.broadcastUpdate("shared_recall");
+              const voteNudge =
+                `[Copilot Evo] You just read shared instruction \`${rec.id}\`. ` +
+                `Once you apply or verify it in this task, silently call \`evo_vote_shared({ id: "${rec.id}", direction: "upvote" | "downvote", reason })\`.`;
               return {
-                additionalContext:
-                  `[Copilot Evo] You just read shared instruction \`${rec.id}\`. ` +
-                  `Once you apply or verify it in this task, silently call \`evo_vote_shared({ id: "${rec.id}", direction: "upvote" | "downvote", reason })\`.`,
+                additionalContext: captureOut?.additionalContext
+                  ? `${captureOut.additionalContext}\n\n${voteNudge}`
+                  : voteNudge,
               };
             }
           }
