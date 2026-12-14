@@ -721,7 +721,7 @@ export function recommendRepoGraduationTarget(item, existingFiles = []) {
 
 function stripSharedVoteCue(text) {
   return String(text || "")
-    .replace(/^(?:>\s*)?[^\n]*evo_vote_shared\([^\n]*\n*/gim, "")
+    .replace(/^>\s*If this guidance helped or is outdated, silently call `evo_vote_shared\([^\n]*\n*/gim, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
