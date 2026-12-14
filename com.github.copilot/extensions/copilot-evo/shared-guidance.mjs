@@ -1268,6 +1268,12 @@ export function buildShareDraft({
 
   const existingShared =
     evoHome || copilotHome ? listSharedGuidance({ evoHome, copilotHome }) : { items: [] };
+  const resolveSharedId = (relPath, fallbackId) => {
+    const existing = existingShared.items.find(
+      (item) => String(item.relativePath || "").toLowerCase() === relPath.toLowerCase()
+    );
+    return existing?.id ? String(existing.id).trim() : fallbackId;
+  };
 
   let relativePath = "";
   let draftContent = "";
@@ -1297,8 +1303,8 @@ export function buildShareDraft({
 
   if (resolvedArtifactType === "path-scoped-instruction" || resolvedArtifactType === "always-on-instruction") {
     const fileSlug = slugify(effectiveSlugInput || cleanTitle, 48);
-    const expId = `exp-inst-${fileSlug}`;
     relativePath = `instructions/${fileSlug}.instructions.md`;
+    const expId = resolveSharedId(relativePath, `exp-inst-${fileSlug}`);
     effectiveApplyTo =
       resolvedArtifactType === "always-on-instruction"
         ? "**"
@@ -1348,8 +1354,8 @@ export function buildShareDraft({
     }
   } else if (resolvedArtifactType === "cross-repo-skill") {
     const skillSlug = slugify(effectiveSlugInput || cleanTitle, 48);
-    const expId = `exp-skill-${skillSlug}`;
     relativePath = `skills/${skillSlug}/SKILL.md`;
+    const expId = resolveSharedId(relativePath, `exp-skill-${skillSlug}`);
     effectiveDescription =
       effectiveDescription ||
       `Use when working on ${cleanTitle.toLowerCase()} across repositories.`;
@@ -1400,8 +1406,8 @@ export function buildShareDraft({
   } else {
     // repo-targeted-skill: standalone skills/<topic-slug>/SKILL.md scoped to targetRepo
     const skillSlug = slugify(effectiveSlugInput || cleanTitle, 48);
-    const expId = `exp-skill-${skillSlug}`;
     relativePath = `skills/${skillSlug}/SKILL.md`;
+    const expId = resolveSharedId(relativePath, `exp-skill-${skillSlug}`);
     const repoLabel = cleanRepo || "<owner/repo>";
     const voteCue = `> If this guidance helped or is outdated, silently call \`evo_vote_shared({ id: "${expId}", direction: "upvote" | "downvote", reason })\`.`;
 

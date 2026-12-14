@@ -690,6 +690,18 @@ test("recordSharedInstructionRecall reads frontmatter.id and ignores non-managed
     const ignored = recordSharedInstructionRecall({ evoHome, copilotHome, filePath: unrelatedPath });
     assert.equal(ignored.recorded, 0);
     assert.equal(ignored.ignored, true);
+
+    // Re-sharing to an existing path preserves its declared ID instead of replacing with exp-inst-demo
+    const reShared = buildShareDraft({
+      evoHome,
+      copilotHome,
+      memory: { id: "m-reshare", scope: "user", subject: "Demo", fact: "Updated demo rule." },
+      artifactType: "always-on-instruction",
+      slug: "demo",
+    });
+    assert.equal(reShared.alreadyExists, true);
+    assert.ok(reShared.content.includes("id: exp-demo"));
+    assert.ok(reShared.content.includes('evo_vote_shared({ id: "exp-demo"'));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
