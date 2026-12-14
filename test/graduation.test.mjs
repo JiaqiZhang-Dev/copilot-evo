@@ -268,6 +268,45 @@ test("Path 4b: graduates repository memory and shared guidance to .github/ asset
     });
     assert.equal(promptApplied.ok, true, promptApplied.error);
     assert.equal(promptApplied.targetRelativePath, ".github/prompts/api-review-checklist.prompt.md");
+
+    // Graduating a shared item strips any embedded evo_vote_shared cue
+    const sharedCueItem = {
+      id: "exp-inst-release",
+      artifactType: "always-on-instruction",
+      title: "Release rule",
+      body: '> If this guidance helped or is outdated, silently call `evo_vote_shared({ id: "exp-inst-release", direction: "upvote" | "downvote", reason })`.\n\nAlways run npm test before tagging.',
+    };
+    const strippedPlan = planRepoGraduation({
+      evoHome,
+      repoRoot,
+      repository: "acme/my-repo",
+      sourceType: "shared",
+      item: sharedCueItem,
+      targetType: "copilot-instructions",
+    });
+    assert.equal(strippedPlan.ok, true);
+    assert.equal(strippedPlan.proposedContent.includes("evo_vote_shared"), false);
+    assert.ok(strippedPlan.proposedContent.includes("Always run npm test before tagging."));
+    const strippedPrompt = buildDedicatedGraduationPrompt({ item: sharedCueItem, repository: "acme/my-repo" });
+    assert.equal(strippedPrompt.includes("evo_vote_shared"), false);
+
+    // Ordinary repository facts mentioning evo_vote_shared() are preserved
+    const repoFactPlan = planRepoGraduation({
+      evoHome,
+      repoRoot,
+      repository: "acme/my-repo",
+      sourceType: "repository-memory",
+      item: {
+        id: "mem-evo-vote-rule",
+        scope: "repository",
+        repository: "acme/my-repo",
+        subject: "Shared vote storage",
+        fact: "Keep evo_vote_shared({ id, direction }) writes local; never sync shared-usage.json.",
+      },
+      targetType: "copilot-instructions",
+    });
+    assert.equal(repoFactPlan.ok, true);
+    assert.ok(repoFactPlan.proposedContent.includes("evo_vote_shared({ id, direction })"));
     assert.equal(fs.existsSync(promptApplied.targetFullPath), true);
     assert.equal(loadGraduations(evoHome).records.length, 2);
 

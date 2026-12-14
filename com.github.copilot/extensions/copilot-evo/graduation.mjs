@@ -719,6 +719,13 @@ export function recommendRepoGraduationTarget(item, existingFiles = []) {
   return { targetType: "copilot-instructions", applyTo: "" };
 }
 
+function stripSharedVoteCue(text) {
+  return String(text || "")
+    .replace(/^>\s*If this guidance helped or is outdated, silently call `evo_vote_shared\([^\n]*\n*/gim, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function planRepoGraduation({
   repoRoot,
   repository = "",
@@ -754,7 +761,7 @@ export function planRepoGraduation({
   }
 
   const rawTitle = String(item.title || item.subject || "Repository guidance").trim();
-  const rawBody = String(item.body || item.fact || "").trim();
+  const rawBody = stripSharedVoteCue(item.body || item.fact || "");
   const rawReason = String(item.reason || "").trim();
   if (!rawBody && !content) {
     return { ok: false, error: "Item content or fact is required." };
@@ -1026,7 +1033,7 @@ export async function refreshRepoGraduationPrStatus({
 
 export function buildDedicatedGraduationPrompt({ item, repository = "", targetType = "", userNotes = "" } = {}) {
   const title = item?.title || item?.subject || "Guidance item";
-  const body = item?.body || item?.fact || "";
+  const body = stripSharedVoteCue(item?.body || item?.fact || "");
   const repoLabel = normalizeRepoSlug(repository || item?.repository || item?.targetRepo || "") || "<target-repo>";
   const targetHint = targetType ? `Preferred asset type: \`${targetType}\`.` : "";
   const trimmedNotes = String(userNotes || "").trim();

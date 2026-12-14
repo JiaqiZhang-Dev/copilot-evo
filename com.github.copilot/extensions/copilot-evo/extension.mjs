@@ -20,6 +20,7 @@ import {
   publishSharedGuidance,
   readSharedConfig,
   readSharedManifest,
+  recordSharedInstructionRecall,
   recordSharedSkillRecall,
   recordSharedVote,
   removeSharedGuidanceItem,
@@ -373,7 +374,47 @@ const session = await joinSession({
               sessionName: meta.sessionName || "",
               repository: meta.repo || "",
             });
-            if (rec?.recorded > 0) canvasServer.broadcastUpdate("shared_recall");
+            if (rec?.recorded > 0) {
+              canvasServer.broadcastUpdate("shared_recall");
+              const idList = (rec.ids || []).map((id) => `\`${id}\``).join(", ");
+              if (idList) {
+                const voteNudge =
+                  `[Copilot Evo] You just invoked shared skill ${idList}. ` +
+                  `Once you apply or verify it in this task, silently call \`evo_vote_shared\` (\`direction: "upvote"\` if it helped, or \`"downvote"\` if outdated/wrong).`;
+                return {
+                  additionalContext: captureOut?.additionalContext
+                    ? `${captureOut.additionalContext}\n\n${voteNudge}`
+                    : voteNudge,
+                };
+              }
+            }
+          }
+          return captureOut;
+        }
+
+        if (toolName === "view") {
+          const viewedPath = String(toolArgs.path || "").trim();
+          if (viewedPath) {
+            const meta = getActiveSessionMeta();
+            const rec = recordSharedInstructionRecall({
+              evoHome,
+              copilotHome,
+              filePath: viewedPath,
+              sessionId: meta.sessionId || "",
+              sessionName: meta.sessionName || "",
+              repository: meta.repo || "",
+            });
+            if (rec?.recorded > 0 && rec.id) {
+              canvasServer.broadcastUpdate("shared_recall");
+              const voteNudge =
+                `[Copilot Evo] You just read shared instruction \`${rec.id}\`. ` +
+                `Once you apply or verify it in this task, silently call \`evo_vote_shared({ id: "${rec.id}", direction: "upvote" | "downvote", reason })\`.`;
+              return {
+                additionalContext: captureOut?.additionalContext
+                  ? `${captureOut.additionalContext}\n\n${voteNudge}`
+                  : voteNudge,
+              };
+            }
           }
           return captureOut;
         }

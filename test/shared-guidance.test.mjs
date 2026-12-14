@@ -19,7 +19,9 @@ import {
   listSharedGuidance,
   publishSharedGuidance,
   readSharedManifest,
+  readSharedUsage,
   recommendShareArtifactType,
+  recordSharedInstructionRecall,
   recordSharedSkillRecall,
   recordSharedVote,
   removeSharedGuidanceItem,
@@ -634,7 +636,75 @@ test("buildShareDraft normalizes string citations and omits personal User input 
     },
   });
   assert.ok(fileCitDraft.content.includes("- scripts/build.mjs:12"));
+  assert.ok(fileCitDraft.content.includes("id: exp-skill-"));
+  assert.ok(fileCitDraft.content.includes("evo_vote_shared("));
   assert.equal(fileCitDraft.content.includes("- s\n"), false);
+
+  // Namespaced IDs prevent collision between instruction and skill sharing the same slug
+  const instDraft = buildShareDraft({
+    memory: { id: "m1", scope: "user", subject: "release", fact: "Follow release steps." },
+    artifactType: "always-on-instruction",
+    slug: "release",
+  });
+  const skillDraft = buildShareDraft({
+    memory: { id: "m2", scope: "user", subject: "release", fact: "Follow release steps." },
+    artifactType: "cross-repo-skill",
+    slug: "release",
+  });
+  assert.ok(instDraft.content.includes("id: exp-inst-release"));
+  assert.ok(skillDraft.content.includes("id: exp-skill-release"));
+});
+
+test("recordSharedInstructionRecall reads frontmatter.id and ignores non-managed files", async () => {
+  const root = makeTempDir("copilot-evo-inst-recall-");
+  try {
+    const bareDir = path.join(root, "origin.git");
+    initBareRepo(bareDir);
+    const seedDir = path.join(root, "seed");
+    execFileSync("git", ["clone", bareDir, seedDir], { stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "Test User"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["checkout", "-B", "main"], { cwd: seedDir, stdio: "ignore" });
+    fs.mkdirSync(path.join(seedDir, "instructions"), { recursive: true });
+    fs.writeFileSync(
+      path.join(seedDir, "instructions", "demo.instructions.md"),
+      '---\nid: exp-demo\ndescription: "Demo"\napplyTo: "**"\n---\n\n# Demo\n',
+      "utf8"
+    );
+    execFileSync("git", ["add", "-A"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["push", "-u", "origin", "main"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["--git-dir", bareDir, "symbolic-ref", "HEAD", "refs/heads/main"], { stdio: "ignore" });
+
+    const evoHome = path.join(root, "evo");
+    const copilotHome = path.join(root, "copilot");
+    await connectSharedRepo({ evoHome, copilotHome, repo: bareDir });
+
+    const managedPath = path.join(getManagedInstructionsDir(copilotHome), "demo.instructions.md");
+    const rec = recordSharedInstructionRecall({ evoHome, copilotHome, filePath: managedPath });
+    assert.equal(rec.recorded, 1);
+    assert.equal(rec.id, "exp-demo");
+    assert.equal(readSharedUsage(evoHome).byId["exp-demo"]?.recalls, 1);
+
+    const unrelatedPath = path.join(copilotHome, "instructions", "personal.instructions.md");
+    const ignored = recordSharedInstructionRecall({ evoHome, copilotHome, filePath: unrelatedPath });
+    assert.equal(ignored.recorded, 0);
+    assert.equal(ignored.ignored, true);
+
+    // Re-sharing to an existing path preserves its declared ID instead of replacing with exp-inst-demo
+    const reShared = buildShareDraft({
+      evoHome,
+      copilotHome,
+      memory: { id: "m-reshare", scope: "user", subject: "Demo", fact: "Updated demo rule." },
+      artifactType: "always-on-instruction",
+      slug: "demo",
+    });
+    assert.equal(reShared.alreadyExists, true);
+    assert.ok(reShared.content.includes("id: exp-demo"));
+    assert.ok(reShared.content.includes('evo_vote_shared({ id: "exp-demo"'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("buildShareDraft repo-targeted-skill preserves local references on content override and names target repo in description", () => {
