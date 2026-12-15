@@ -6,7 +6,7 @@ import { getEvoHome, readJsonSafe, writeJson } from "./common.mjs";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_JSON_PATH = path.resolve(__dirname, "..", "..", "..", "plugin.json");
 
-export const UPDATE_CHECK_TTL_MS = 24 * 60 * 60 * 1000;
+export const UPDATE_CHECK_TTL_MS = 60 * 60 * 1000;
 export const UPDATE_FAILURE_BACKOFF_MS = 30 * 60 * 1000;
 export const DEFAULT_UPDATE_COMMAND = "copilot plugin update copilot-evo";
 export const RELEASES_LATEST_URL = "https://api.github.com/repos/JiaqiZhang-Dev/copilot-evo/releases/latest";

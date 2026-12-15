@@ -33,13 +33,13 @@
     scope: "all",
     repo: "all",
     signal: "all", // all | graduate | voted | downvoted | graduated
-    sort: "score", // score | newest | votes | graduation | subject
+    sort: "newest", // newest | score | votes | graduation | subject
     localKind: "all", // all | instruction | skill
     localSort: "newest", // newest | name
     sharedScope: "all", // all | cross-repo | repo
     sharedRepo: "all",
     sharedSignal: "all", // all | voted | downvoted
-    sharedSort: "score", // score | votes | newest
+    sharedSort: "newest", // newest | score | votes
     eventKind: "all",
     search: "",
     selectedId: "",

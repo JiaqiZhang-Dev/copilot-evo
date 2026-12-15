@@ -737,8 +737,9 @@ test("canvas server non-recursive session-state fallback watches existing and ne
     const openResult = await server.openInstance({ instanceId: "subwatch-panel-1", input: {} });
     const baseUrl = new URL(openResult.url).origin;
     const html = await (await fetch(`${baseUrl}/`)).text();
-    // Default Memories sort option should be Highest score.
-    assert.match(html, /id="memories-sort"[^>]*>\s*<option value="score">Highest score<\/option>/);
+    // Default Memories and Shared sort options should be Newest.
+    assert.match(html, /id="memories-sort"[^>]*>\s*<option value="newest">Newest<\/option>/);
+    assert.match(html, /id="shared-sort"[^>]*>\s*<option value="newest">Newest<\/option>/);
 
     const ac = new AbortController();
     const sseRes = await fetch(`${baseUrl}/api/events`, { signal: ac.signal });

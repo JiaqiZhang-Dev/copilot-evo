@@ -36,7 +36,7 @@ test("normalizeSemver and compareSemver handle standard and v-prefixed versions"
   );
 });
 
-test("checkForPluginUpdate caches for 24h, falls back to raw plugin.json, and survives offline errors", async () => {
+test("checkForPluginUpdate caches for 1h, falls back to raw plugin.json, and survives offline errors", async () => {
   const root = makeTempDir("copilot-evo-update-");
   try {
     const evoHome = path.join(root, "evo");
@@ -68,12 +68,12 @@ test("checkForPluginUpdate caches for 24h, falls back to raw plugin.json, and su
     assert.equal(first.fromCache, false);
     assert.equal(calls, 1);
 
-    // 2. Within 24h TTL uses cache without fetching again
+    // 2. Within 1h TTL uses cache without fetching again
     const second = await checkForPluginUpdate({
       evoHome,
       currentVersion: "0.23.0",
       fetchImpl: releaseFetch,
-      nowMs: t0 + 60 * 60 * 1000,
+      nowMs: t0 + 30 * 60 * 1000,
     });
     assert.equal(second.fromCache, true);
     assert.equal(second.updateAvailable, true);
@@ -100,7 +100,7 @@ test("checkForPluginUpdate caches for 24h, falls back to raw plugin.json, and su
       evoHome,
       currentVersion: "0.23.0",
       fetchImpl: fallbackFetch,
-      nowMs: t0 + 25 * 60 * 60 * 1000,
+      nowMs: t0 + 2 * 60 * 60 * 1000,
     });
     assert.equal(third.latestVersion, "0.25.0");
     assert.equal(third.updateAvailable, true);
