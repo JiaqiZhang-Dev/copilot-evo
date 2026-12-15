@@ -741,6 +741,114 @@ test("recordSharedInstructionRecall reads frontmatter.id and ignores non-managed
   }
 });
 
+test("team usage/<user>.json aggregates counts across teammates without exposing session names or reasons", async () => {
+  const root = makeTempDir("copilot-evo-team-usage-");
+  try {
+    const bareDir = path.join(root, "origin.git");
+    initBareRepo(bareDir);
+    const seedDir = path.join(root, "seed");
+    execFileSync("git", ["clone", bareDir, seedDir], { stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "teammate-a"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "a@example.com"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["checkout", "-B", "main"], { cwd: seedDir, stdio: "ignore" });
+    fs.mkdirSync(path.join(seedDir, "instructions"), { recursive: true });
+    fs.mkdirSync(path.join(seedDir, "usage"), { recursive: true });
+    fs.writeFileSync(
+      path.join(seedDir, "instructions", "team-rule.instructions.md"),
+      '---\nid: exp-inst-team-rule\ndescription: "Team rule"\napplyTo: "**"\n---\n\n# Team rule\n\nFollow team rule.\n',
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(seedDir, "usage", "teammate-a.json"),
+      JSON.stringify({
+        version: 1,
+        user: "teammate-a",
+        updatedAt: "2026-12-15T00:00:00.000Z",
+        byId: {
+          "exp-inst-team-rule": { recalls: 5, upvotes: 3, downvotes: 0, lastUsedAt: "2026-12-15T00:00:00.000Z" },
+        },
+      }),
+      "utf8"
+    );
+    execFileSync("git", ["add", "-A"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "seed rule and teammate usage"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["push", "-u", "origin", "main"], { cwd: seedDir, stdio: "ignore" });
+    execFileSync("git", ["--git-dir", bareDir, "symbolic-ref", "HEAD", "refs/heads/main"], { stdio: "ignore" });
+
+    const evoHome = path.join(root, "evo");
+    const copilotHome = path.join(root, "copilot");
+    const conn = await connectSharedRepo({ evoHome, copilotHome, repo: bareDir });
+    assert.equal(conn.ok, true);
+    configureGitUser(conn.repoPath);
+
+    // Local user votes on both this repo's item and an unrelated foreign item from another team repo
+    recordSharedVote({
+      evoHome,
+      copilotHome,
+      id: "exp-inst-team-rule",
+      direction: "upvote",
+      reason: "Secret private session reason",
+      sessionName: "Private Secret Session",
+      repository: "org/private-repo",
+    });
+    recordSharedVote({
+      evoHome,
+      copilotHome,
+      id: "exp-foreign-team-only",
+      direction: "upvote",
+      reason: "From team A",
+      sessionName: "Team A Session",
+    });
+
+    // Passive sync without publishUsage stays inbound-only (zero usage pushed)
+    const passiveSynced = await syncSharedGuidance({ evoHome, copilotHome, force: true });
+    assert.equal(passiveSynced.ok, true);
+    const checkPassiveDir = path.join(root, "verify-passive");
+    execFileSync("git", ["clone", bareDir, checkPassiveDir], { stdio: "ignore" });
+    assert.deepEqual(fs.readdirSync(path.join(checkPassiveDir, "usage")), ["teammate-a.json"]);
+
+    // Explicit publishUsage: true pushes only this repo's item counts (excluding foreign IDs & PII)
+    const synced = await syncSharedGuidance({ evoHome, copilotHome, force: true, publishUsage: true });
+    assert.equal(synced.ok, true);
+
+    // Verify pushed usage/<user>.json contains NO sessionName, sessionId, repository, reason, or foreign IDs
+    const checkDir = path.join(root, "verify-clone");
+    execFileSync("git", ["clone", bareDir, checkDir], { stdio: "ignore" });
+    const usageFiles = fs.readdirSync(path.join(checkDir, "usage")).filter((f) => f !== "teammate-a.json");
+    assert.equal(usageFiles.length, 1);
+    const pushedContent = fs.readFileSync(path.join(checkDir, "usage", usageFiles[0]), "utf8");
+    assert.equal(pushedContent.includes("Private Secret Session"), false);
+    assert.equal(pushedContent.includes("Secret private session reason"), false);
+    assert.equal(pushedContent.includes("org/private-repo"), false);
+    assert.equal(pushedContent.includes("exp-foreign-team-only"), false);
+    assert.ok(pushedContent.includes("exp-inst-team-rule"));
+
+    // Verify listSharedGuidance aggregates team counts while keeping recentActivity strictly local
+    const listed = listSharedGuidance({ evoHome, copilotHome });
+    const item = listed.items.find((i) => i.id === "exp-inst-team-rule");
+    assert.equal(item.upvotes, 4); // 3 from teammate-a + 1 local
+    assert.equal(item.recallCount, 5);
+    assert.equal(item.localUpvotes, 1);
+    assert.equal(item.teamContributors.length, 2);
+    assert.equal(item.recentActivity.length, 1);
+    assert.equal(item.recentActivity[0].sessionName, "Private Secret Session");
+
+    // Simulate a crash before publishedByRepo was persisted: re-syncing must be idempotent
+    const usageFile = path.join(evoHome, "shared-usage.json");
+    const savedUsage = JSON.parse(fs.readFileSync(usageFile, "utf8"));
+    delete savedUsage.publishedByRepo;
+    fs.writeFileSync(usageFile, JSON.stringify(savedUsage, null, 2), "utf8");
+    const resynced = await syncSharedGuidance({ evoHome, copilotHome, force: true, publishUsage: true });
+    assert.equal(resynced.ok, true);
+    const listedAfterRetry = listSharedGuidance({ evoHome, copilotHome });
+    const itemAfterRetry = listedAfterRetry.items.find((i) => i.id === "exp-inst-team-rule");
+    assert.equal(itemAfterRetry.upvotes, 4);
+    assert.equal(itemAfterRetry.recallCount, 5);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("buildShareDraft repo-targeted-skill preserves local references on content override and names target repo in description", () => {
   const localSkill = {
     kind: "skill",

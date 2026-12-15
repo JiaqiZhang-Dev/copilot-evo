@@ -338,6 +338,7 @@ export function createEvoCanvasServer({
           evoHome: resolvedEvoHome,
           copilotHome: resolvedCopilotHome,
           force: true,
+          publishUsage: body.publishUsage === true,
         });
       } else if (reqUrl.pathname === "/api/shared/draft") {
         const memory = body.memoryId

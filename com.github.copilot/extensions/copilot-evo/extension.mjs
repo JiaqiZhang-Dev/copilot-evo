@@ -597,6 +597,11 @@ const session = await joinSession({
             type: "boolean",
             description: "When disconnecting, remove Evo-managed local copies (default true; never touches user-authored files).",
           },
+          publishUsage: {
+            type: "boolean",
+            description:
+              "For action='sync': set true after user opt-in to publish sanitized aggregate counts (recalls, upvotes, downvotes, lastUsedAt — no session names, IDs, repos, or reasons) to usage/<login>.json in the connected shared repository; consent is remembered for this repository.",
+          },
         },
         required: ["action"],
       },
@@ -634,7 +639,12 @@ const session = await joinSession({
           canvasServer.broadcastUpdate("shared_disconnected");
           return JSON.stringify(res, null, 2);
         }
-        const res = await syncSharedGuidance({ evoHome, copilotHome, force: true });
+        const res = await syncSharedGuidance({
+          evoHome,
+          copilotHome,
+          force: true,
+          publishUsage: Boolean(args.publishUsage),
+        });
         if (res.ok) canvasServer.broadcastUpdate("shared_synced");
         return JSON.stringify(res, null, 2);
       },

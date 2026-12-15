@@ -33,13 +33,13 @@
     scope: "all",
     repo: "all",
     signal: "all", // all | graduate | voted | downvoted | graduated
-    sort: "score", // score | newest | votes | graduation | subject
+    sort: "newest", // newest | score | votes | graduation | subject
     localKind: "all", // all | instruction | skill
     localSort: "newest", // newest | name
     sharedScope: "all", // all | cross-repo | repo
     sharedRepo: "all",
     sharedSignal: "all", // all | voted | downvoted
-    sharedSort: "score", // score | votes | newest
+    sharedSort: "newest", // newest | score | votes
     eventKind: "all",
     search: "",
     selectedId: "",
@@ -1131,7 +1131,7 @@
       ${
         citationItems.length
           ? `<div class="section-label">${isRepo ? "Code citations" : "Citations"}</div>
-             <div class="detail-box"><ul class="citation-list">${citationItems.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>`
+             <div class="detail-box is-structured"><ul class="citation-list">${citationItems.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>`
           : ""
       }
 
@@ -1178,7 +1178,7 @@
       ${
         grads.length
           ? `<div class="section-label">Graduation history</div>
-             <div class="detail-box">
+             <div class="detail-box is-structured">
                ${grads
                  .map((g) => {
                    const statusClass =
@@ -1603,13 +1603,33 @@
       item.updatedAt ? `<span>${escapeHtml(formatTimePhrase("Updated", item.updatedAt))}</span>` : "",
     ].filter(Boolean);
     const displayId = item.id && item.id !== item.relativePath ? item.id : item.relativePath;
+    const contributors = Array.isArray(item.teamContributors) ? item.teamContributors : [];
+    const teamVotesSectionHtml = contributors.length
+      ? `<div class="section-label">Team votes (${contributors.length})</div>
+         <div class="detail-box is-structured"><div class="usage-list">${contributors
+           .map((c) => {
+             const parts = [];
+             if (c.upvotes) parts.push(`${c.upvotes} voted`);
+             if (c.downvotes) parts.push(`${c.downvotes} downvoted`);
+             if (c.recalls) parts.push(`${c.recalls} used`);
+             return `<div class="usage-item">
+               <div class="usage-item-row">
+                 <div class="usage-main">
+                   <span class="usage-where">${escapeHtml(c.user)}</span>
+                 </div>
+                 <span class="usage-value">${escapeHtml(parts.join(" · "))}</span>
+               </div>
+             </div>`;
+           })
+           .join("")}</div></div>`
+      : "";
     const activity = (Array.isArray(item.recentActivity) ? item.recentActivity : []).filter((ev) => ev.type !== "recalled");
     const activityLabelMap = {
       voted: { text: "Voted", cls: "is-voted" },
       downvoted: { text: "Downvoted", cls: "is-downvoted" },
     };
     const activitySectionHtml = activity.length
-      ? `<div class="section-label">Activity (${activity.length})</div>
+      ? `<div class="section-label">Your recent activity (${activity.length})</div>
          <div class="detail-box is-structured"><div class="usage-list">${activity
            .map((ev) => {
              const meta = activityLabelMap[ev.type] || { text: "Observed", cls: "" };
@@ -1629,8 +1649,8 @@
              </div>`;
            })
            .join("")}</div></div>`
-      : `<div class="section-label">Activity</div>
-         <p class="empty-note">${up || down ? `Historical totals: ${up} voted, ${down} downvoted. New local votes will appear here.` : "No vote events recorded yet."}</p>`;
+      : `<div class="section-label">Your recent activity</div>
+         <p class="empty-note">${item.localUpvotes || item.localDownvotes ? `Your totals: ${item.localUpvotes || 0} voted, ${item.localDownvotes || 0} downvoted.` : "No local vote events recorded yet."}</p>`;
 
     pane.innerHTML = `
       <div class="detail-top${isRepoScoped ? " has-action-bar" : ""}">
@@ -1677,6 +1697,7 @@
              </div>`
       }
 
+      ${teamVotesSectionHtml}
       ${activitySectionHtml}
 
       <div class="section-label">Managed local path</div>
@@ -1698,7 +1719,7 @@
       ${
         grads.length
           ? `<div class="section-label">Repository graduation history</div>
-             <div class="detail-box">
+             <div class="detail-box is-structured">
                ${grads
                  .map(
                    (g) => `
