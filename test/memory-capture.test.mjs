@@ -152,6 +152,8 @@ test("store_memory triggers post-save ask_user next-step + optimize prompt in ba
     assert.match(userRes?.additionalContext || "", /omit `default`/);
     assert.match(userRes?.additionalContext || "", /do NOT call `create_session`/);
     assert.match(userRes?.additionalContext || "", /action: "propose"/);
+    assert.match(userRes?.additionalContext || "", /action: "list"/);
+    assert.match(userRes?.additionalContext || "", /similarItems/);
     assert.match(userRes?.additionalContext || "", /Share with team/);
     assert.match(userRes?.additionalContext || "", /Graduate to local \(~\/\.copilot\/\)/);
     assert.match(userRes?.additionalContext || "", /Handle later/);

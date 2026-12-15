@@ -4,12 +4,14 @@ import path from "node:path";
 import {
   getCopilotHome,
   getEvoHome,
+  jaccardOverlap,
   normalizeRepoSlug,
   parseFrontmatter,
   readJsonSafe,
   runExecFile,
   safeResolveInside,
   slugify,
+  tokenizeForSimilarity,
   writeJson,
 } from "./common.mjs";
 import { fullLeakCheck, redactString } from "./sanitize.mjs";
@@ -182,29 +184,6 @@ export function clearMemoryProposal({ evoHome, copilotHome, memoryId = "" } = {}
     saveMemoryProposals(resolvedEvoHome, next);
   }
   return { ok: true };
-}
-
-function tokenizeForSimilarity(text) {
-  const stop = new Set([
-    "the", "and", "for", "with", "that", "this", "from", "when", "into", "your", "must",
-    "should", "always", "never", "use", "using", "all", "are", "not", "can", "have",
-  ]);
-  const tokens = String(text || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9_./-]+/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length >= 3 && !stop.has(w));
-  return new Set(tokens);
-}
-
-function jaccardOverlap(setA, setB) {
-  if (!setA.size || !setB.size) return 0;
-  let common = 0;
-  for (const tok of setA) {
-    if (setB.has(tok)) common++;
-  }
-  const union = setA.size + setB.size - common;
-  return union > 0 ? common / union : 0;
 }
 
 function listMarkdownFilesRecursive(rootDir, relPrefix = "", suffix = ".md") {

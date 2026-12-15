@@ -668,7 +668,7 @@ test("recordSharedInstructionRecall reads frontmatter.id and ignores non-managed
     fs.mkdirSync(path.join(seedDir, "instructions"), { recursive: true });
     fs.writeFileSync(
       path.join(seedDir, "instructions", "demo.instructions.md"),
-      '---\nid: exp-demo\ndescription: "Demo"\napplyTo: "**"\n---\n\n# Demo\n',
+      '---\nid: exp-demo\ndescription: "Always keep shared instruction formatting consistent across repos."\napplyTo: "**"\n---\n\n# Demo\n\nAlways keep shared instruction formatting consistent across repos.\n',
       "utf8"
     );
     execFileSync("git", ["add", "-A"], { cwd: seedDir, stdio: "ignore" });
@@ -702,6 +702,24 @@ test("recordSharedInstructionRecall reads frontmatter.id and ignores non-managed
     assert.equal(reShared.alreadyExists, true);
     assert.ok(reShared.content.includes("id: exp-demo"));
     assert.ok(reShared.content.includes('evo_vote_shared({ id: "exp-demo"'));
+
+    // Similar item under a different slug is flagged in draft.similarItems and warnings
+    const similarDraft = buildShareDraft({
+      evoHome,
+      copilotHome,
+      memory: {
+        id: "m-similar",
+        scope: "user",
+        subject: "Shared formatting",
+        fact: "Always keep shared instruction formatting consistent across repos.",
+      },
+      artifactType: "always-on-instruction",
+      slug: "different-slug",
+    });
+    assert.equal(similarDraft.alreadyExists, false);
+    assert.equal(similarDraft.similarItems.length, 1);
+    assert.equal(similarDraft.similarItems[0].id, "exp-demo");
+    assert.ok(similarDraft.warnings.some((w) => w.includes("similar existing shared item")));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

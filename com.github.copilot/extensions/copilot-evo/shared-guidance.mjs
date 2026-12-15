@@ -4,12 +4,14 @@ import { execFileSync } from "node:child_process";
 import {
   getCopilotHome,
   getEvoHome,
+  jaccardOverlap,
   normalizeRepoSlug,
   parseFrontmatter,
   readJsonSafe,
   runExecFile,
   safeResolveInside,
   slugify,
+  tokenizeForSimilarity,
   writeJson,
 } from "./common.mjs";
 import { fullLeakCheck, normalizeEvidenceLink, redactString } from "./sanitize.mjs";
@@ -1471,6 +1473,35 @@ export function buildShareDraft({
     warnings.push(`A shared item already exists at ${relativePath}. Sharing will update it.`);
   }
 
+  const candidateText = `${cleanTitle} ${cleanFact} ${effectiveDescription}`.trim();
+  const candTokens = tokenizeForSimilarity(candidateText);
+  const needle = (cleanFact || cleanTitle).trim().toLowerCase().slice(0, 60);
+  const similarItems = [];
+  for (const item of existingShared.items) {
+    const itemRel = String(item.relativePath || "");
+    if (itemRel.toLowerCase() === relativePath.toLowerCase()) continue;
+    const itemText = `${item.title || ""} ${item.description || ""} ${item.body || ""}`;
+    const overlap = jaccardOverlap(candTokens, tokenizeForSimilarity(itemText));
+    const exactPhraseMatch = needle.length >= 24 && itemText.toLowerCase().includes(needle);
+    if (exactPhraseMatch || overlap >= 0.3) {
+      similarItems.push({
+        id: item.id,
+        relativePath: itemRel,
+        title: item.title || itemRel,
+        artifactType: item.artifactType || "",
+        similarity: Number(overlap.toFixed(2)),
+        exactPhraseMatch,
+      });
+    }
+  }
+  similarItems.sort((a, b) => Number(b.exactPhraseMatch) - Number(a.exactPhraseMatch) || b.similarity - a.similarity);
+  const topSimilar = similarItems.slice(0, 5);
+  if (topSimilar.length > 0) {
+    warnings.push(
+      `Found ${topSimilar.length} similar existing shared item(s) (${topSimilar.map((s) => s.relativePath).join(", ")}). Consider updating an existing item with action="update" instead of publishing a duplicate.`
+    );
+  }
+
   const leakResult = fullLeakCheck([draftContent, ...extraFiles.map((f) => f.content)].join("\n"));
   const localBodyRaw = localRawContent ? parseFrontmatter(localRawContent).body.trim() : "";
 
@@ -1495,6 +1526,7 @@ export function buildShareDraft({
     leaks: leakResult.leaks,
     warnings,
     alreadyExists,
+    similarItems: topSimilar,
     sourceMemoryId: memory?.id || "",
     sourceLocalRelativePath: localAsset?.relativePath || "",
   };

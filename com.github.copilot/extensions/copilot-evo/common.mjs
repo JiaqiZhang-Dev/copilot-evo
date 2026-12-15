@@ -178,3 +178,26 @@ export function runExecFile(cmd, args, { cwd, timeout = 30000, env } = {}) {
     );
   });
 }
+
+export function tokenizeForSimilarity(text) {
+  const stop = new Set([
+    "the", "and", "for", "with", "that", "this", "from", "when", "into", "your", "must",
+    "should", "always", "never", "use", "using", "all", "are", "not", "can", "have",
+  ]);
+  const tokens = String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_./-]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !stop.has(w));
+  return new Set(tokens);
+}
+
+export function jaccardOverlap(setA, setB) {
+  if (!setA.size || !setB.size) return 0;
+  let common = 0;
+  for (const tok of setA) {
+    if (setB.has(tok)) common++;
+  }
+  const union = setA.size + setB.size - common;
+  return union > 0 ? common / union : 0;
+}
