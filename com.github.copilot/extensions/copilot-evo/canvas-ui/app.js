@@ -1131,7 +1131,7 @@
       ${
         citationItems.length
           ? `<div class="section-label">${isRepo ? "Code citations" : "Citations"}</div>
-             <div class="detail-box"><ul class="citation-list">${citationItems.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>`
+             <div class="detail-box is-structured"><ul class="citation-list">${citationItems.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul></div>`
           : ""
       }
 
@@ -1178,7 +1178,7 @@
       ${
         grads.length
           ? `<div class="section-label">Graduation history</div>
-             <div class="detail-box">
+             <div class="detail-box is-structured">
                ${grads
                  .map((g) => {
                    const statusClass =
@@ -1719,7 +1719,7 @@
       ${
         grads.length
           ? `<div class="section-label">Repository graduation history</div>
-             <div class="detail-box">
+             <div class="detail-box is-structured">
                ${grads
                  .map(
                    (g) => `
