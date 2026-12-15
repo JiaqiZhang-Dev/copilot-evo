@@ -89,10 +89,9 @@ async function acquireInterprocessLock(lockFile, ownerToken, timeoutMs = 30000, 
               fs.rmSync(reclaimLock, { force: true });
             }
           }
-          continue;
         }
       } catch {
-        continue;
+        // Fall through to timeout and backoff before retrying.
       }
       if (Date.now() - start > timeoutMs) {
         throw new Error(`Timed out waiting for shared repo lock: ${lockFile}`);
