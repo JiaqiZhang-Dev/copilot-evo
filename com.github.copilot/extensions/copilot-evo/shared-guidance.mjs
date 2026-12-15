@@ -70,10 +70,30 @@ export function readSharedUsage(evoHome) {
   if (!loaded || typeof loaded !== "object" || !loaded.byId || typeof loaded.byId !== "object") {
     return base;
   }
+  let byRepo = loaded.byRepo && typeof loaded.byRepo === "object" ? loaded.byRepo : null;
+  if (!byRepo && Object.keys(loaded.byId).length > 0) {
+    const activeRepo = readSharedConfig(evoHome).repo || "";
+    if (activeRepo) {
+      const migrated = {};
+      for (const [id, entry] of Object.entries(loaded.byId)) {
+        const recalls = Number(entry?.recalls) || 0;
+        const upvotes = Number(entry?.upvotes) || 0;
+        const downvotes = Number(entry?.downvotes) || 0;
+        if (recalls <= 0 && upvotes <= 0 && downvotes <= 0) continue;
+        migrated[id] = {
+          recalls,
+          upvotes,
+          downvotes,
+          lastUsedAt: String(entry?.lastUsedAt || ""),
+        };
+      }
+      byRepo = { [activeRepo]: migrated };
+    }
+  }
   return {
     version: 1,
     byId: loaded.byId,
-    byRepo: loaded.byRepo && typeof loaded.byRepo === "object" ? loaded.byRepo : null,
+    byRepo,
     publishedByRepo:
       loaded.publishedByRepo && typeof loaded.publishedByRepo === "object" ? loaded.publishedByRepo : {},
   };
@@ -1437,32 +1457,29 @@ export async function syncSharedGuidance({
           try {
             const userLogin = resolveUsageAuthor(config.repoPath);
             const beforeUsageSha = await runGit(config.repoPath, ["rev-parse", "HEAD"], 5000);
-            const written = writeLocalUsageSnapshotIfChanged(resolvedEvoHome, config.repoPath, userLogin, config.repo);
-            if (written) {
-              const { relPath: usageRel, absPath: usageAbs, previousRaw, localBaselineNext } = written;
-              await runGit(config.repoPath, ["add", "--", usageRel]);
-              const st = await runGit(config.repoPath, ["status", "--porcelain", "--", usageRel]);
-              if (st) {
-                await runGit(config.repoPath, ["commit", "-m", `chore(usage): update ${userLogin} usage counts`, "--", usageRel]);
+            const remoteTipSha = await runGit(config.repoPath, ["rev-parse", `origin/${branch}`], 5000).catch(() => "");
+            if (remoteTipSha && beforeUsageSha === remoteTipSha) {
+              const written = writeLocalUsageSnapshotIfChanged(resolvedEvoHome, config.repoPath, userLogin, config.repo);
+              if (written) {
+                const { relPath: usageRel, absPath: usageAbs, previousRaw, localBaselineNext } = written;
                 try {
-                  await runGit(config.repoPath, ["push", "origin", `HEAD:${branch}`]);
+                  await runGit(config.repoPath, ["add", "--", usageRel]);
+                  const st = await runGit(config.repoPath, ["status", "--porcelain", "--", usageRel]);
+                  if (st) {
+                    await runGit(config.repoPath, ["commit", "-m", `chore(usage): update ${userLogin} usage counts`, "--", usageRel]);
+                    await runGit(config.repoPath, ["push", "origin", `HEAD:${branch}`]);
+                  }
                   markUsagePublished(resolvedEvoHome, config.repo, localBaselineNext);
                 } catch {
-                  // Roll back only the usage commit without disturbing any unrelated working-tree or index state.
-                  await runGit(config.repoPath, ["reset", "--soft", beforeUsageSha]);
-                  try {
-                    await runGit(config.repoPath, ["reset", "HEAD", "--", usageRel]);
-                  } catch {
-                    // Ignore unstage error
-                  }
+                  // Roll back both failed commits and failed pushes without disturbing unrelated changes.
+                  await runGit(config.repoPath, ["reset", "--soft", beforeUsageSha]).catch(() => {});
+                  await runGit(config.repoPath, ["reset", "HEAD", "--", usageRel]).catch(() => {});
                   if (previousRaw !== null) {
                     fs.writeFileSync(usageAbs, previousRaw, "utf8");
                   } else if (fs.existsSync(usageAbs)) {
                     fs.rmSync(usageAbs, { force: true });
                   }
                 }
-              } else {
-                markUsagePublished(resolvedEvoHome, config.repo, localBaselineNext);
               }
             }
           } catch {
