@@ -33,14 +33,25 @@ const REPO_SLUG_IN_TEXT_RE = /\b([A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0
 // Serialize git/reconcile mutations per local clone so concurrent async shares, removes, and syncs never race.
 const repoLocks = new Map();
 
-async function acquireInterprocessLock(lockFile, timeoutMs = 30000, staleMs = 60000) {
+function isPidAlive(pid) {
+  const num = Number(pid);
+  if (!Number.isInteger(num) || num <= 0) return false;
+  try {
+    process.kill(num, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+
+async function acquireInterprocessLock(lockFile, ownerToken, timeoutMs = 30000, staleMs = 60000) {
   const start = Date.now();
   fs.mkdirSync(path.dirname(lockFile), { recursive: true });
   while (true) {
     try {
       const fd = fs.openSync(lockFile, "wx");
       try {
-        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now() }), "utf8");
+        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, token: ownerToken, ts: Date.now() }), "utf8");
       } finally {
         fs.closeSync(fd);
       }
@@ -49,7 +60,9 @@ async function acquireInterprocessLock(lockFile, timeoutMs = 30000, staleMs = 60
       if (err?.code !== "EEXIST") throw err;
       try {
         const st = fs.statSync(lockFile);
-        if (Date.now() - st.mtimeMs > staleMs) {
+        const holder = readJsonSafe(lockFile, null);
+        const holderAlive = holder?.pid ? isPidAlive(holder.pid) : false;
+        if (!holderAlive && Date.now() - st.mtimeMs > staleMs) {
           fs.rmSync(lockFile, { force: true });
           continue;
         }
@@ -76,17 +89,34 @@ async function withRepoLock(repoPath, fn) {
   repoLocks.set(key, tail);
   await prev.catch(() => {});
   const lockFile = `${resolved}.evo-sync.lock`;
+  const ownerToken = crypto.randomUUID();
   let lockAcquired = false;
+  let leaseTimer = null;
   try {
     if (String(repoPath || "").trim()) {
-      await acquireInterprocessLock(lockFile);
+      await acquireInterprocessLock(lockFile, ownerToken);
       lockAcquired = true;
+      leaseTimer = setInterval(() => {
+        try {
+          const holder = readJsonSafe(lockFile, null);
+          if (holder?.token === ownerToken) {
+            fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, token: ownerToken, ts: Date.now() }), "utf8");
+          }
+        } catch {
+          // ignore lease refresh errors
+        }
+      }, 15000);
+      if (typeof leaseTimer.unref === "function") leaseTimer.unref();
     }
     return await fn();
   } finally {
+    if (leaseTimer) clearInterval(leaseTimer);
     if (lockAcquired) {
       try {
-        fs.rmSync(lockFile, { force: true });
+        const holder = readJsonSafe(lockFile, null);
+        if (!holder || holder.token === ownerToken) {
+          fs.rmSync(lockFile, { force: true });
+        }
       } catch {
         // ignore lock cleanup failure
       }
@@ -111,7 +141,7 @@ function usagePath(evoHome) {
 }
 
 export function readSharedUsage(evoHome) {
-  const base = { version: 1, deviceId: "", byId: {}, byRepo: {}, publishedByRepo: {} };
+  const base = { version: 1, deviceId: "", authorByRepo: {}, byId: {}, byRepo: {}, publishedByRepo: {} };
   const loaded = readJsonSafe(usagePath(evoHome), null);
   if (!loaded || typeof loaded !== "object" || !loaded.byId || typeof loaded.byId !== "object") {
     return base;
@@ -119,6 +149,7 @@ export function readSharedUsage(evoHome) {
   return {
     version: 1,
     deviceId: typeof loaded.deviceId === "string" ? loaded.deviceId : "",
+    authorByRepo: loaded.authorByRepo && typeof loaded.authorByRepo === "object" ? loaded.authorByRepo : {},
     byId: loaded.byId,
     byRepo: loaded.byRepo && typeof loaded.byRepo === "object" ? loaded.byRepo : {},
     publishedByRepo:
@@ -152,6 +183,7 @@ function saveSharedUsage(evoHome, data) {
   const next = {
     version: 1,
     ...(data?.deviceId ? { deviceId: String(data.deviceId) } : {}),
+    ...(data?.authorByRepo && typeof data.authorByRepo === "object" ? { authorByRepo: data.authorByRepo } : {}),
     byId: data?.byId && typeof data.byId === "object" ? data.byId : {},
     ...(data?.byRepo && typeof data.byRepo === "object" ? { byRepo: data.byRepo } : {}),
     ...(data?.publishedByRepo && typeof data.publishedByRepo === "object" ? { publishedByRepo: data.publishedByRepo } : {}),
@@ -349,7 +381,10 @@ export function getManagedSkillsRoot(copilotHome) {
 }
 
 let cachedGhLogin = null;
-function resolveUsageAuthor(repoPath) {
+function resolveUsageAuthor(repoPath, evoHome = "", repo = "") {
+  const repoKey = String(repo || "").trim();
+  const usage = evoHome ? readSharedUsage(evoHome) : null;
+  const pinned = repoKey && usage?.authorByRepo?.[repoKey] ? String(usage.authorByRepo[repoKey]).trim() : "";
   if (cachedGhLogin === null) {
     try {
       const login = execFileSync("gh", ["api", "user", "--jq", ".login"], {
@@ -363,7 +398,7 @@ function resolveUsageAuthor(repoPath) {
       cachedGhLogin = "";
     }
   }
-  let raw = cachedGhLogin;
+  let raw = cachedGhLogin || pinned;
   if (!raw && repoPath) {
     try {
       raw = execFileSync("git", ["-C", repoPath, "config", "user.name"], {
@@ -388,7 +423,15 @@ function resolveUsageAuthor(repoPath) {
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 64);
-  return safe || "anonymous";
+  const resolved = safe || "anonymous";
+  if (evoHome && repoKey && !pinned && resolved !== "anonymous") {
+    const latest = readSharedUsage(evoHome);
+    saveSharedUsage(evoHome, {
+      ...latest,
+      authorByRepo: { ...(latest.authorByRepo || {}), [repoKey]: resolved },
+    });
+  }
+  return resolved;
 }
 
 function collectRepoItemIds(repoPath) {
@@ -425,6 +468,7 @@ function buildSanitizedUserUsageSnapshot(evoHome, userLogin, allowedIds = null, 
   const resolvedDeviceId = String(deviceId || usage.deviceId || ensureSharedDeviceId(evoHome));
   const repoKey = String(repo || "").trim();
   const repoEntries = (repoKey && usage.byRepo?.[repoKey]) || {};
+  const publishedEntries = (repoKey && usage.publishedByRepo?.[repoKey]) || {};
   const devices = {};
   const localBaselineNext = {};
 
@@ -443,12 +487,14 @@ function buildSanitizedUserUsageSnapshot(evoHome, userLogin, allowedIds = null, 
       if (Object.keys(filtered).length > 0) devices[devId] = filtered;
     }
   } else if (existingRemote?.byId && typeof existingRemote.byId === "object") {
+    // Reconcile already-published baseline when migrating a legacy byId-only snapshot to per-device counters.
     const legacy = {};
     for (const [id, entry] of Object.entries(existingRemote.byId)) {
       if (allowedIds && !allowedIds.has(id)) continue;
-      const recalls = Number(entry?.recalls) || 0;
-      const upvotes = Number(entry?.upvotes) || 0;
-      const downvotes = Number(entry?.downvotes) || 0;
+      const pub = publishedEntries[id] || {};
+      const recalls = Math.max(0, (Number(entry?.recalls) || 0) - (Number(pub.recalls) || 0));
+      const upvotes = Math.max(0, (Number(entry?.upvotes) || 0) - (Number(pub.upvotes) || 0));
+      const downvotes = Math.max(0, (Number(entry?.downvotes) || 0) - (Number(pub.downvotes) || 0));
       if (recalls <= 0 && upvotes <= 0 && downvotes <= 0) continue;
       legacy[id] = { recalls, upvotes, downvotes, lastUsedAt: String(entry?.lastUsedAt || "") };
     }
@@ -1163,7 +1209,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
   const repoUsageItems = (config.repo && usage.byRepo?.[config.repo]) || {};
   const repoPublishedItems = (config.repo && usage.publishedByRepo?.[config.repo]) || {};
   const teamByUser = readTeamUsageFromRepo(config.repoPath);
-  const localLogin = resolveUsageAuthor(config.repoPath);
+  const localLogin = resolveUsageAuthor(config.repoPath, resolvedEvoHome, config.repo);
   const items = [];
 
   // Resolve last git commit author per file once when native v2 files exist
@@ -1564,6 +1610,7 @@ export async function syncSharedGuidance({
   }
 
   return withRepoLock(config.repoPath, async () => {
+    let usagePublishResult = null;
     try {
       if ((await hasGitHead(config.repoPath)) && (await hasOriginRemote(config.repoPath))) {
         const branch = await getSyncTargetBranch(config.repoPath);
@@ -1575,7 +1622,7 @@ export async function syncSharedGuidance({
             saveSharedConfig(resolvedEvoHome, { shareUsage: true, shareUsageRepo: config.repo });
           }
           try {
-            const userLogin = resolveUsageAuthor(config.repoPath);
+            const userLogin = resolveUsageAuthor(config.repoPath, resolvedEvoHome, config.repo);
             const beforeUsageSha = await runGit(config.repoPath, ["rev-parse", "HEAD"], 5000);
             const remoteTipSha = await runGit(config.repoPath, ["rev-parse", `origin/${branch}`], 5000).catch(() => "");
             if (remoteTipSha && beforeUsageSha === remoteTipSha) {
@@ -1590,7 +1637,8 @@ export async function syncSharedGuidance({
                     await runGit(config.repoPath, ["push", "origin", `HEAD:${branch}`]);
                   }
                   markUsagePublished(resolvedEvoHome, config.repo, localBaselineNext);
-                } catch {
+                  usagePublishResult = { ok: true, published: Boolean(st) };
+                } catch (pubErr) {
                   // Roll back both failed commits and failed pushes without disturbing unrelated changes.
                   await runGit(config.repoPath, ["reset", "--soft", beforeUsageSha]).catch(() => {});
                   await runGit(config.repoPath, ["reset", "HEAD", "--", usageRel]).catch(() => {});
@@ -1599,11 +1647,25 @@ export async function syncSharedGuidance({
                   } else if (fs.existsSync(usageAbs)) {
                     fs.rmSync(usageAbs, { force: true });
                   }
+                  usagePublishResult = {
+                    ok: false,
+                    error: pubErr?.message || "Failed to commit or push usage counts.",
+                  };
                 }
+              } else {
+                usagePublishResult = { ok: true, published: false };
               }
+            } else {
+              usagePublishResult = {
+                ok: false,
+                error: "Skipped usage publication because local clone is not at the remote branch tip.",
+              };
             }
-          } catch {
-            // Non-fatal: inbound sync succeeds even if usage push is skipped (e.g. offline/read-only).
+          } catch (pubErr) {
+            usagePublishResult = {
+              ok: false,
+              error: pubErr?.message || "Failed to publish usage counts.",
+            };
           }
         }
       }
@@ -1619,6 +1681,7 @@ export async function syncSharedGuidance({
         lastSyncAt: now,
         lastSyncCommit: commit,
         lastSyncError: "",
+        lastUsagePublishError: usagePublishResult && !usagePublishResult.ok ? usagePublishResult.error : "",
         lastSyncStats: stats,
       });
       const listing = listSharedGuidance({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome });
@@ -1631,6 +1694,7 @@ export async function syncSharedGuidance({
         synced: stats,
         conflicts,
         itemsCount: listing.items.length,
+        ...(usagePublishResult ? { usagePublish: usagePublishResult } : {}),
       };
     } catch (err) {
       const message = err?.message || "Failed to sync shared guidance repository.";
