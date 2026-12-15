@@ -1473,9 +1473,12 @@ export function buildShareDraft({
     warnings.push(`A shared item already exists at ${relativePath}. Sharing will update it.`);
   }
 
-  const candidateText = `${cleanTitle} ${cleanFact} ${effectiveDescription}`.trim();
+  const draftBody = parseFrontmatter(draftContent)
+    .body.replace(/^>\s*If this guidance helped or is outdated, silently call `evo_vote_shared\([^\n]*\n*/gim, "")
+    .trim();
+  const candidateText = `${cleanTitle} ${cleanFact} ${effectiveDescription} ${draftBody}`.trim();
   const candTokens = tokenizeForSimilarity(candidateText);
-  const needle = (cleanFact || cleanTitle).trim().toLowerCase().slice(0, 60);
+  const needle = (cleanFact || draftBody || cleanTitle).trim().toLowerCase().slice(0, 60);
   const similarItems = [];
   for (const item of existingShared.items) {
     const itemRel = String(item.relativePath || "");

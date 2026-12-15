@@ -720,6 +720,22 @@ test("recordSharedInstructionRecall reads frontmatter.id and ignores non-managed
     assert.equal(similarDraft.similarItems.length, 1);
     assert.equal(similarDraft.similarItems[0].id, "exp-demo");
     assert.ok(similarDraft.warnings.some((w) => w.includes("similar existing shared item")));
+
+    // localAsset drafts with different titles and no description also detect body duplicates
+    const localSimilarDraft = buildShareDraft({
+      evoHome,
+      copilotHome,
+      localAsset: {
+        kind: "instruction",
+        title: "Unrelated local title",
+        relativePath: "instructions/local-copy.instructions.md",
+        content: "---\napplyTo: \"**\"\n---\n\nAlways keep shared instruction formatting consistent across repos.\n",
+      },
+      artifactType: "always-on-instruction",
+      slug: "unrelated-local-slug",
+    });
+    assert.equal(localSimilarDraft.similarItems.length, 1);
+    assert.equal(localSimilarDraft.similarItems[0].id, "exp-demo");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
