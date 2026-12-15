@@ -65,35 +65,15 @@ function usagePath(evoHome) {
 }
 
 export function readSharedUsage(evoHome) {
-  const base = { version: 1, byId: {}, byRepo: null, publishedByRepo: {} };
+  const base = { version: 1, byId: {}, byRepo: {}, publishedByRepo: {} };
   const loaded = readJsonSafe(usagePath(evoHome), null);
   if (!loaded || typeof loaded !== "object" || !loaded.byId || typeof loaded.byId !== "object") {
     return base;
   }
-  let byRepo = loaded.byRepo && typeof loaded.byRepo === "object" ? loaded.byRepo : null;
-  if (!byRepo && Object.keys(loaded.byId).length > 0) {
-    const activeRepo = readSharedConfig(evoHome).repo || "";
-    if (activeRepo) {
-      const migrated = {};
-      for (const [id, entry] of Object.entries(loaded.byId)) {
-        const recalls = Number(entry?.recalls) || 0;
-        const upvotes = Number(entry?.upvotes) || 0;
-        const downvotes = Number(entry?.downvotes) || 0;
-        if (recalls <= 0 && upvotes <= 0 && downvotes <= 0) continue;
-        migrated[id] = {
-          recalls,
-          upvotes,
-          downvotes,
-          lastUsedAt: String(entry?.lastUsedAt || ""),
-        };
-      }
-      byRepo = { [activeRepo]: migrated };
-    }
-  }
   return {
     version: 1,
     byId: loaded.byId,
-    byRepo,
+    byRepo: loaded.byRepo && typeof loaded.byRepo === "object" ? loaded.byRepo : {},
     publishedByRepo:
       loaded.publishedByRepo && typeof loaded.publishedByRepo === "object" ? loaded.publishedByRepo : {},
   };
@@ -386,7 +366,7 @@ function collectRepoItemIds(repoPath) {
 function buildSanitizedUserUsageSnapshot(evoHome, userLogin, allowedIds = null, existingRemoteById = null, repo = "") {
   const usage = readSharedUsage(evoHome);
   const repoKey = String(repo || "").trim();
-  const repoEntries = (repoKey && usage.byRepo?.[repoKey]) || (!usage.byRepo ? usage.byId : {});
+  const repoEntries = (repoKey && usage.byRepo?.[repoKey]) || {};
   const publishedEntries = (repoKey && usage.publishedByRepo?.[repoKey]) || {};
   const byId = {};
   const localBaselineNext = {};
@@ -486,7 +466,21 @@ function readTeamUsageFromRepo(repoPath) {
   return byUser;
 }
 
-function aggregateItemUsage({ itemId, localUsageItem, localRepoEntry, localPublishedEntry, teamByUser, localLogin }) {
+function sumByRepoCounters(byRepo, itemId) {
+  let recalls = 0;
+  let upvotes = 0;
+  let downvotes = 0;
+  for (const entries of Object.values(byRepo || {})) {
+    const e = entries?.[itemId];
+    if (!e) continue;
+    recalls += Number(e.recalls) || 0;
+    upvotes += Number(e.upvotes) || 0;
+    downvotes += Number(e.downvotes) || 0;
+  }
+  return { recalls, upvotes, downvotes };
+}
+
+function aggregateItemUsage({ itemId, localUsageItem, localRepoEntry, localPublishedEntry, allByRepoSum, teamByUser, localLogin }) {
   const merged = new Map();
   for (const [user, byId] of teamByUser.entries()) {
     const e = byId?.[itemId];
@@ -499,14 +493,22 @@ function aggregateItemUsage({ itemId, localUsageItem, localRepoEntry, localPubli
       lastUsedAt: String(e.lastUsedAt || ""),
     });
   }
-  const srcLocal = localRepoEntry || localUsageItem || {};
-  const localRecalls = Number(srcLocal.recalls) || 0;
-  const localUpvotes = Number(srcLocal.upvotes) || 0;
-  const localDownvotes = Number(srcLocal.downvotes) || 0;
-  const localLastUsed = String(srcLocal.lastUsedAt || localUsageItem?.lastUsedAt || "");
-  const deltaRecalls = Math.max(0, localRecalls - (Number(localPublishedEntry?.recalls) || 0));
-  const deltaUpvotes = Math.max(0, localUpvotes - (Number(localPublishedEntry?.upvotes) || 0));
-  const deltaDownvotes = Math.max(0, localDownvotes - (Number(localPublishedEntry?.downvotes) || 0));
+  const srcRepo = localRepoEntry || {};
+  const repoRecalls = Number(srcRepo.recalls) || 0;
+  const repoUpvotes = Number(srcRepo.upvotes) || 0;
+  const repoDownvotes = Number(srcRepo.downvotes) || 0;
+  // Preserve legacy unattributed byId counters locally for display without exporting them to team repos.
+  const legacyRecalls = Math.max(0, (Number(localUsageItem?.recalls) || 0) - (allByRepoSum?.recalls || 0));
+  const legacyUpvotes = Math.max(0, (Number(localUsageItem?.upvotes) || 0) - (allByRepoSum?.upvotes || 0));
+  const legacyDownvotes = Math.max(0, (Number(localUsageItem?.downvotes) || 0) - (allByRepoSum?.downvotes || 0));
+
+  const localRecalls = repoRecalls + legacyRecalls;
+  const localUpvotes = repoUpvotes + legacyUpvotes;
+  const localDownvotes = repoDownvotes + legacyDownvotes;
+  const localLastUsed = String(srcRepo.lastUsedAt || localUsageItem?.lastUsedAt || "");
+  const deltaRecalls = Math.max(0, repoRecalls - (Number(localPublishedEntry?.recalls) || 0)) + legacyRecalls;
+  const deltaUpvotes = Math.max(0, repoUpvotes - (Number(localPublishedEntry?.upvotes) || 0)) + legacyUpvotes;
+  const deltaDownvotes = Math.max(0, repoDownvotes - (Number(localPublishedEntry?.downvotes) || 0)) + legacyDownvotes;
 
   if (deltaRecalls > 0 || deltaUpvotes > 0 || deltaDownvotes > 0 || localRecalls > 0 || localUpvotes > 0 || localDownvotes > 0) {
     const prevRemote = merged.get(localLogin);
@@ -1044,7 +1046,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
   const conflictByRel = new Map((manifest.conflicts || []).map((c) => [c.relativePath, c]));
   const usage = readSharedUsage(resolvedEvoHome);
   const usageItems = usage.byId || {};
-  const repoUsageItems = (config.repo && usage.byRepo?.[config.repo]) || (!usage.byRepo ? usageItems : {});
+  const repoUsageItems = (config.repo && usage.byRepo?.[config.repo]) || {};
   const repoPublishedItems = (config.repo && usage.publishedByRepo?.[config.repo]) || {};
   const teamByUser = readTeamUsageFromRepo(config.repoPath);
   const localLogin = resolveUsageAuthor(config.repoPath);
@@ -1101,6 +1103,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       localUsageItem: usageItems[itemId],
       localRepoEntry: repoUsageItems[itemId],
       localPublishedEntry: repoPublishedItems[itemId],
+      allByRepoSum: sumByRepoCounters(usage.byRepo, itemId),
       teamByUser,
       localLogin,
     });
@@ -1170,6 +1173,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       localUsageItem: usageItems[itemId],
       localRepoEntry: repoUsageItems[itemId],
       localPublishedEntry: repoPublishedItems[itemId],
+      allByRepoSum: sumByRepoCounters(usage.byRepo, itemId),
       teamByUser,
       localLogin,
     });
