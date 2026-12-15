@@ -71,7 +71,7 @@ export function buildPostSaveNextStepPrompt({ scope = "", subject = "", fact = "
     "2. `optimize_memory` (boolean, default `false`, title `\"Optimize / refine this memory?\"` — optional polish for wording, scope, or citations).",
     responseHandlingNote,
     "- If `optimize_memory` is `true`, refine the memory's `fact`, `subject`, `reason`, or `citations` first while keeping the original `scope` and `repository` unchanged (update via `store_memory` if deferring, or carry the refined text forward).",
-    "- If `next_step` is `\"share\"`, call `evo_shared_guidance({ action: \"draft\", ... })`, show the sanitized draft, confirm via `ask_user`, and `publish` with `confirm: true`.",
+    "- If `next_step` is `\"share\"`, first call `evo_shared_guidance({ action: \"list\" })` and `evo_shared_guidance({ action: \"draft\", ... })` to check for existing or similar shared items; if a similar item already exists (`draft.similarItems` or matching topic), ask the user whether to update it (`action: \"update\"`) instead of publishing a duplicate, otherwise show the sanitized draft, confirm via `ask_user`, and `publish` with `confirm: true`.",
     `- If \`next_step\` is \`"graduate"\`, ${graduateInstruction}.`,
     "- If `next_step` is `\"later\"` (or skipped/cancelled):",
     `  - Silently evaluate whether this memory is durable and worth graduating or sharing (${normalizedScope === "user" ? "`local-instruction`, `local-skill`, or `share`" : "`repo-pr` or `share`"}).`,
