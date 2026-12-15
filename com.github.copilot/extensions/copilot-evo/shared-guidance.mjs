@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -32,8 +33,40 @@ const REPO_SLUG_IN_TEXT_RE = /\b([A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0
 // Serialize git/reconcile mutations per local clone so concurrent async shares, removes, and syncs never race.
 const repoLocks = new Map();
 
+async function acquireInterprocessLock(lockFile, timeoutMs = 30000, staleMs = 60000) {
+  const start = Date.now();
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+  while (true) {
+    try {
+      const fd = fs.openSync(lockFile, "wx");
+      try {
+        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now() }), "utf8");
+      } finally {
+        fs.closeSync(fd);
+      }
+      return;
+    } catch (err) {
+      if (err?.code !== "EEXIST") throw err;
+      try {
+        const st = fs.statSync(lockFile);
+        if (Date.now() - st.mtimeMs > staleMs) {
+          fs.rmSync(lockFile, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() - start > timeoutMs) {
+        throw new Error(`Timed out waiting for shared repo lock: ${lockFile}`);
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+}
+
 async function withRepoLock(repoPath, fn) {
-  const key = path.resolve(String(repoPath || "")).toLowerCase();
+  const resolved = path.resolve(String(repoPath || ""));
+  const key = resolved.toLowerCase();
   const prev = repoLocks.get(key) || Promise.resolve();
   let release;
   const current = new Promise((resolve) => {
@@ -42,9 +75,22 @@ async function withRepoLock(repoPath, fn) {
   const tail = prev.then(() => current, () => current);
   repoLocks.set(key, tail);
   await prev.catch(() => {});
+  const lockFile = `${resolved}.evo-sync.lock`;
+  let lockAcquired = false;
   try {
+    if (String(repoPath || "").trim()) {
+      await acquireInterprocessLock(lockFile);
+      lockAcquired = true;
+    }
     return await fn();
   } finally {
+    if (lockAcquired) {
+      try {
+        fs.rmSync(lockFile, { force: true });
+      } catch {
+        // ignore lock cleanup failure
+      }
+    }
     release();
     if (repoLocks.get(key) === tail) {
       repoLocks.delete(key);
@@ -65,18 +111,27 @@ function usagePath(evoHome) {
 }
 
 export function readSharedUsage(evoHome) {
-  const base = { version: 1, byId: {}, byRepo: {}, publishedByRepo: {} };
+  const base = { version: 1, deviceId: "", byId: {}, byRepo: {}, publishedByRepo: {} };
   const loaded = readJsonSafe(usagePath(evoHome), null);
   if (!loaded || typeof loaded !== "object" || !loaded.byId || typeof loaded.byId !== "object") {
     return base;
   }
   return {
     version: 1,
+    deviceId: typeof loaded.deviceId === "string" ? loaded.deviceId : "",
     byId: loaded.byId,
     byRepo: loaded.byRepo && typeof loaded.byRepo === "object" ? loaded.byRepo : {},
     publishedByRepo:
       loaded.publishedByRepo && typeof loaded.publishedByRepo === "object" ? loaded.publishedByRepo : {},
   };
+}
+
+function ensureSharedDeviceId(evoHome) {
+  const usage = readSharedUsage(evoHome);
+  if (usage.deviceId) return usage.deviceId;
+  const deviceId = crypto.randomUUID();
+  saveSharedUsage(evoHome, { ...usage, deviceId });
+  return deviceId;
 }
 
 function recordRepoUsageCounter(usage, repo, expId, { recallDelta = 0, upvoteDelta = 0, downvoteDelta = 0, ts = "" } = {}) {
@@ -96,6 +151,7 @@ function recordRepoUsageCounter(usage, repo, expId, { recallDelta = 0, upvoteDel
 function saveSharedUsage(evoHome, data) {
   const next = {
     version: 1,
+    ...(data?.deviceId ? { deviceId: String(data.deviceId) } : {}),
     byId: data?.byId && typeof data.byId === "object" ? data.byId : {},
     ...(data?.byRepo && typeof data.byRepo === "object" ? { byRepo: data.byRepo } : {}),
     ...(data?.publishedByRepo && typeof data.publishedByRepo === "object" ? { publishedByRepo: data.publishedByRepo } : {}),
@@ -364,40 +420,49 @@ function collectRepoItemIds(repoPath) {
   return ids;
 }
 
-function buildSanitizedUserUsageSnapshot(evoHome, userLogin, allowedIds = null, existingRemoteById = null, repo = "") {
+function buildSanitizedUserUsageSnapshot(evoHome, userLogin, allowedIds = null, existingRemote = null, repo = "", deviceId = "") {
   const usage = readSharedUsage(evoHome);
+  const resolvedDeviceId = String(deviceId || usage.deviceId || ensureSharedDeviceId(evoHome));
   const repoKey = String(repo || "").trim();
   const repoEntries = (repoKey && usage.byRepo?.[repoKey]) || {};
-  const publishedEntries = (repoKey && usage.publishedByRepo?.[repoKey]) || {};
-  const byId = {};
+  const devices = {};
   const localBaselineNext = {};
 
-  if (existingRemoteById && typeof existingRemoteById === "object") {
-    for (const [id, entry] of Object.entries(existingRemoteById)) {
+  if (existingRemote?.devices && typeof existingRemote.devices === "object") {
+    for (const [devId, devEntries] of Object.entries(existingRemote.devices)) {
+      if (!devId || devId === resolvedDeviceId || !devEntries || typeof devEntries !== "object") continue;
+      const filtered = {};
+      for (const [id, entry] of Object.entries(devEntries)) {
+        if (allowedIds && !allowedIds.has(id)) continue;
+        const recalls = Number(entry?.recalls) || 0;
+        const upvotes = Number(entry?.upvotes) || 0;
+        const downvotes = Number(entry?.downvotes) || 0;
+        if (recalls <= 0 && upvotes <= 0 && downvotes <= 0) continue;
+        filtered[id] = { recalls, upvotes, downvotes, lastUsedAt: String(entry?.lastUsedAt || "") };
+      }
+      if (Object.keys(filtered).length > 0) devices[devId] = filtered;
+    }
+  } else if (existingRemote?.byId && typeof existingRemote.byId === "object") {
+    const legacy = {};
+    for (const [id, entry] of Object.entries(existingRemote.byId)) {
       if (allowedIds && !allowedIds.has(id)) continue;
       const recalls = Number(entry?.recalls) || 0;
       const upvotes = Number(entry?.upvotes) || 0;
       const downvotes = Number(entry?.downvotes) || 0;
       if (recalls <= 0 && upvotes <= 0 && downvotes <= 0) continue;
-      byId[id] = {
-        recalls,
-        upvotes,
-        downvotes,
-        lastUsedAt: String(entry?.lastUsedAt || ""),
-      };
+      legacy[id] = { recalls, upvotes, downvotes, lastUsedAt: String(entry?.lastUsedAt || "") };
     }
+    if (Object.keys(legacy).length > 0) devices._legacy = legacy;
   }
 
+  // Record absolute per-device counters for this repo so repeated pushes/retries are idempotent.
+  const currentDevice = {};
   for (const [id, entry] of Object.entries(repoEntries || {})) {
     if (allowedIds && !allowedIds.has(id)) continue;
     const localRecalls = Number(entry?.recalls) || 0;
     const localUpvotes = Number(entry?.upvotes) || 0;
     const localDownvotes = Number(entry?.downvotes) || 0;
     const localLastUsed = String(entry?.lastUsedAt || "");
-    const pub = publishedEntries[id] || {};
-    const deltaRecalls = Math.max(0, localRecalls - (Number(pub.recalls) || 0));
-    const deltaUpvotes = Math.max(0, localUpvotes - (Number(pub.upvotes) || 0));
-    const deltaDownvotes = Math.max(0, localDownvotes - (Number(pub.downvotes) || 0));
     if (localRecalls <= 0 && localUpvotes <= 0 && localDownvotes <= 0) continue;
 
     localBaselineNext[id] = {
@@ -405,18 +470,29 @@ function buildSanitizedUserUsageSnapshot(evoHome, userLogin, allowedIds = null, 
       upvotes: localUpvotes,
       downvotes: localDownvotes,
     };
-
-    const prev = byId[id];
-    const nextRecalls = (prev?.recalls || 0) + deltaRecalls;
-    const nextUpvotes = (prev?.upvotes || 0) + deltaUpvotes;
-    const nextDownvotes = (prev?.downvotes || 0) + deltaDownvotes;
-    if (nextRecalls <= 0 && nextUpvotes <= 0 && nextDownvotes <= 0) continue;
-    byId[id] = {
-      recalls: nextRecalls,
-      upvotes: nextUpvotes,
-      downvotes: nextDownvotes,
-      lastUsedAt: localLastUsed > (prev?.lastUsedAt || "") ? localLastUsed : (prev?.lastUsedAt || localLastUsed),
+    currentDevice[id] = {
+      recalls: localRecalls,
+      upvotes: localUpvotes,
+      downvotes: localDownvotes,
+      lastUsedAt: localLastUsed,
     };
+  }
+  if (Object.keys(currentDevice).length > 0) {
+    devices[resolvedDeviceId] = currentDevice;
+  }
+
+  const byId = {};
+  for (const devEntries of Object.values(devices)) {
+    for (const [id, entry] of Object.entries(devEntries)) {
+      const prev = byId[id];
+      const nextLast = String(entry.lastUsedAt || "");
+      byId[id] = {
+        recalls: (prev?.recalls || 0) + (Number(entry.recalls) || 0),
+        upvotes: (prev?.upvotes || 0) + (Number(entry.upvotes) || 0),
+        downvotes: (prev?.downvotes || 0) + (Number(entry.downvotes) || 0),
+        lastUsedAt: nextLast > (prev?.lastUsedAt || "") ? nextLast : (prev?.lastUsedAt || nextLast),
+      };
+    }
   }
   return {
     snapshot: {
@@ -424,6 +500,7 @@ function buildSanitizedUserUsageSnapshot(evoHome, userLogin, allowedIds = null, 
       user: userLogin,
       updatedAt: new Date().toISOString(),
       byId,
+      devices,
     },
     localBaselineNext,
   };
@@ -462,7 +539,7 @@ function readTeamUsageFromRepo(repoPath) {
     if (!data || typeof data.byId !== "object") continue;
     const user = String(data.user || entry.name.replace(/\.json$/i, "")).trim();
     if (!user) continue;
-    byUser.set(user, data.byId);
+    byUser.set(user, { byId: data.byId, devices: data.devices && typeof data.devices === "object" ? data.devices : null });
   }
   return byUser;
 }
@@ -481,10 +558,10 @@ function sumByRepoCounters(byRepo, itemId) {
   return { recalls, upvotes, downvotes };
 }
 
-function aggregateItemUsage({ itemId, localUsageItem, localRepoEntry, localPublishedEntry, allByRepoSum, teamByUser, localLogin }) {
+function aggregateItemUsage({ itemId, localUsageItem, localRepoEntry, localPublishedEntry, allByRepoSum, teamByUser, localLogin, localDeviceId = "" }) {
   const merged = new Map();
-  for (const [user, byId] of teamByUser.entries()) {
-    const e = byId?.[itemId];
+  for (const [user, userData] of teamByUser.entries()) {
+    const e = userData?.byId?.[itemId];
     if (!e) continue;
     merged.set(user, {
       user,
@@ -507,23 +584,54 @@ function aggregateItemUsage({ itemId, localUsageItem, localRepoEntry, localPubli
   const localUpvotes = repoUpvotes + legacyUpvotes;
   const localDownvotes = repoDownvotes + legacyDownvotes;
   const localLastUsed = String(srcRepo.lastUsedAt || localUsageItem?.lastUsedAt || "");
-  const deltaRecalls = Math.max(0, repoRecalls - (Number(localPublishedEntry?.recalls) || 0)) + legacyRecalls;
-  const deltaUpvotes = Math.max(0, repoUpvotes - (Number(localPublishedEntry?.upvotes) || 0)) + legacyUpvotes;
-  const deltaDownvotes = Math.max(0, repoDownvotes - (Number(localPublishedEntry?.downvotes) || 0)) + legacyDownvotes;
+  const remoteDevices = teamByUser.get(localLogin)?.devices || null;
 
-  if (deltaRecalls > 0 || deltaUpvotes > 0 || deltaDownvotes > 0 || localRecalls > 0 || localUpvotes > 0 || localDownvotes > 0) {
-    const prevRemote = merged.get(localLogin);
-    const nextRecalls = (prevRemote?.recalls || 0) + deltaRecalls;
-    const nextUpvotes = (prevRemote?.upvotes || 0) + deltaUpvotes;
-    const nextDownvotes = (prevRemote?.downvotes || 0) + deltaDownvotes;
+  if (remoteDevices && localDeviceId) {
+    let otherRecalls = 0;
+    let otherUpvotes = 0;
+    let otherDownvotes = 0;
+    let otherLastUsed = "";
+    for (const [devId, devEntries] of Object.entries(remoteDevices)) {
+      if (devId === localDeviceId) continue;
+      const e = devEntries?.[itemId];
+      if (!e) continue;
+      otherRecalls += Number(e.recalls) || 0;
+      otherUpvotes += Number(e.upvotes) || 0;
+      otherDownvotes += Number(e.downvotes) || 0;
+      const ts = String(e.lastUsedAt || "");
+      if (ts > otherLastUsed) otherLastUsed = ts;
+    }
+    const nextRecalls = otherRecalls + localRecalls;
+    const nextUpvotes = otherUpvotes + localUpvotes;
+    const nextDownvotes = otherDownvotes + localDownvotes;
     if (nextRecalls > 0 || nextUpvotes > 0 || nextDownvotes > 0) {
       merged.set(localLogin, {
         user: localLogin,
         recalls: nextRecalls,
         upvotes: nextUpvotes,
         downvotes: nextDownvotes,
-        lastUsedAt: localLastUsed > (prevRemote?.lastUsedAt || "") ? localLastUsed : (prevRemote?.lastUsedAt || localLastUsed),
+        lastUsedAt: localLastUsed > otherLastUsed ? localLastUsed : (otherLastUsed || localLastUsed),
       });
+    }
+  } else {
+    const deltaRecalls = Math.max(0, repoRecalls - (Number(localPublishedEntry?.recalls) || 0)) + legacyRecalls;
+    const deltaUpvotes = Math.max(0, repoUpvotes - (Number(localPublishedEntry?.upvotes) || 0)) + legacyUpvotes;
+    const deltaDownvotes = Math.max(0, repoDownvotes - (Number(localPublishedEntry?.downvotes) || 0)) + legacyDownvotes;
+
+    if (deltaRecalls > 0 || deltaUpvotes > 0 || deltaDownvotes > 0 || localRecalls > 0 || localUpvotes > 0 || localDownvotes > 0) {
+      const prevRemote = merged.get(localLogin);
+      const nextRecalls = (prevRemote?.recalls || 0) + deltaRecalls;
+      const nextUpvotes = (prevRemote?.upvotes || 0) + deltaUpvotes;
+      const nextDownvotes = (prevRemote?.downvotes || 0) + deltaDownvotes;
+      if (nextRecalls > 0 || nextUpvotes > 0 || nextDownvotes > 0) {
+        merged.set(localLogin, {
+          user: localLogin,
+          recalls: nextRecalls,
+          upvotes: nextUpvotes,
+          downvotes: nextDownvotes,
+          lastUsedAt: localLastUsed > (prevRemote?.lastUsedAt || "") ? localLastUsed : (prevRemote?.lastUsedAt || localLastUsed),
+        });
+      }
     }
   }
 
@@ -569,16 +677,21 @@ function writeLocalUsageSnapshotIfChanged(evoHome, repoPath, userLogin, repo = "
   const existing = fs.existsSync(absPath) ? readJsonSafe(absPath, null) : null;
   const existingRaw = fs.existsSync(absPath) ? fs.readFileSync(absPath, "utf8") : null;
   const allowedIds = collectRepoItemIds(repoPath);
+  const deviceId = ensureSharedDeviceId(evoHome);
   const { snapshot, localBaselineNext } = buildSanitizedUserUsageSnapshot(
     evoHome,
     userLogin,
     allowedIds,
-    existing?.byId || null,
-    repo
+    existing,
+    repo,
+    deviceId
   );
   if (Object.keys(snapshot.byId).length === 0) return null;
 
-  const unchanged = existing && JSON.stringify(existing.byId || {}) === JSON.stringify(snapshot.byId);
+  const unchanged =
+    existing &&
+    JSON.stringify(existing.byId || {}) === JSON.stringify(snapshot.byId) &&
+    JSON.stringify(existing.devices || {}) === JSON.stringify(snapshot.devices || {});
   if (!unchanged) {
     writeJson(absPath, snapshot);
   }
@@ -1107,6 +1220,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       allByRepoSum: sumByRepoCounters(usage.byRepo, itemId),
       teamByUser,
       localLogin,
+      localDeviceId: usage.deviceId || "",
     });
     items.push({
       id: itemId,
@@ -1177,6 +1291,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       allByRepoSum: sumByRepoCounters(usage.byRepo, itemId),
       teamByUser,
       localLogin,
+      localDeviceId: usage.deviceId || "",
     });
     items.push({
       id: itemId,

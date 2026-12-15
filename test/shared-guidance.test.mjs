@@ -832,6 +832,18 @@ test("team usage/<user>.json aggregates counts across teammates without exposing
     assert.equal(item.teamContributors.length, 2);
     assert.equal(item.recentActivity.length, 1);
     assert.equal(item.recentActivity[0].sessionName, "Private Secret Session");
+
+    // Simulate a crash before publishedByRepo was persisted: re-syncing must be idempotent
+    const usageFile = path.join(evoHome, "shared-usage.json");
+    const savedUsage = JSON.parse(fs.readFileSync(usageFile, "utf8"));
+    delete savedUsage.publishedByRepo;
+    fs.writeFileSync(usageFile, JSON.stringify(savedUsage, null, 2), "utf8");
+    const resynced = await syncSharedGuidance({ evoHome, copilotHome, force: true, publishUsage: true });
+    assert.equal(resynced.ok, true);
+    const listedAfterRetry = listSharedGuidance({ evoHome, copilotHome });
+    const itemAfterRetry = listedAfterRetry.items.find((i) => i.id === "exp-inst-team-rule");
+    assert.equal(itemAfterRetry.upvotes, 4);
+    assert.equal(itemAfterRetry.recallCount, 5);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
