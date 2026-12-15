@@ -597,6 +597,11 @@ const session = await joinSession({
             type: "boolean",
             description: "When disconnecting, remove Evo-managed local copies (default true; never touches user-authored files).",
           },
+          publishUsage: {
+            type: "boolean",
+            description:
+              "For action='sync': set true after user opt-in to publish sanitized aggregate counts (recalls, upvotes, downvotes, lastUsedAt — no session names, IDs, repos, or reasons) to usage/<login>.json in the connected shared repository; consent is remembered for this repository.",
+          },
         },
         required: ["action"],
       },
