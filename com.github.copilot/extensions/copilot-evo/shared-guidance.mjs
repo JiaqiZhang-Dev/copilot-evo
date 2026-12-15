@@ -149,7 +149,8 @@ export function recordSharedVote({
     ].slice(0, 12),
   };
   usage.byId[expId] = nextEntry;
-  const activeRepo = readSharedConfig(resolvedEvoHome).repo || "";
+  const activeRepo =
+    readSharedManifest(resolvedEvoHome).repo || readSharedConfig(resolvedEvoHome).repo || "";
   recordRepoUsageCounter(usage, activeRepo, expId, {
     upvoteDelta: dir === "upvote" ? 1 : 0,
     downvoteDelta: dir === "downvote" ? 1 : 0,
