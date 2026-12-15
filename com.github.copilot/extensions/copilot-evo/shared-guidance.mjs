@@ -63,7 +63,32 @@ async function acquireInterprocessLock(lockFile, ownerToken, timeoutMs = 30000, 
         const holder = readJsonSafe(lockFile, null);
         const holderAlive = holder?.pid ? isPidAlive(holder.pid) : false;
         if (!holderAlive && Date.now() - st.mtimeMs > staleMs) {
-          fs.rmSync(lockFile, { force: true });
+          const reclaimLock = `${lockFile}.reclaim`;
+          let reclaimFd = null;
+          try {
+            reclaimFd = fs.openSync(reclaimLock, "wx");
+            const currentSt = fs.statSync(lockFile);
+            const currentHolder = readJsonSafe(lockFile, null);
+            const currentAlive = currentHolder?.pid ? isPidAlive(currentHolder.pid) : false;
+            if (
+              !currentAlive &&
+              Date.now() - currentSt.mtimeMs > staleMs &&
+              currentHolder?.token === holder?.token
+            ) {
+              fs.rmSync(lockFile, { force: true });
+            }
+          } catch {
+            // Another waiter is already reclaiming or lock was replaced.
+          } finally {
+            if (reclaimFd !== null) {
+              try {
+                fs.closeSync(reclaimFd);
+              } catch {
+                // ignore
+              }
+              fs.rmSync(reclaimLock, { force: true });
+            }
+          }
           continue;
         }
       } catch {
@@ -385,6 +410,7 @@ function resolveUsageAuthor(repoPath, evoHome = "", repo = "") {
   const repoKey = String(repo || "").trim();
   const usage = evoHome ? readSharedUsage(evoHome) : null;
   const pinned = repoKey && usage?.authorByRepo?.[repoKey] ? String(usage.authorByRepo[repoKey]).trim() : "";
+  if (pinned) return pinned;
   if (cachedGhLogin === null) {
     try {
       const login = execFileSync("gh", ["api", "user", "--jq", ".login"], {
@@ -398,7 +424,7 @@ function resolveUsageAuthor(repoPath, evoHome = "", repo = "") {
       cachedGhLogin = "";
     }
   }
-  let raw = cachedGhLogin || pinned;
+  let raw = cachedGhLogin;
   if (!raw && repoPath) {
     try {
       raw = execFileSync("git", ["-C", repoPath, "config", "user.name"], {
