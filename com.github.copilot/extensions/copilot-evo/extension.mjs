@@ -634,7 +634,12 @@ const session = await joinSession({
           canvasServer.broadcastUpdate("shared_disconnected");
           return JSON.stringify(res, null, 2);
         }
-        const res = await syncSharedGuidance({ evoHome, copilotHome, force: true });
+        const res = await syncSharedGuidance({
+          evoHome,
+          copilotHome,
+          force: true,
+          publishUsage: Boolean(args.publishUsage),
+        });
         if (res.ok) canvasServer.broadcastUpdate("shared_synced");
         return JSON.stringify(res, null, 2);
       },

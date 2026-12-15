@@ -302,19 +302,69 @@ function resolveUsageAuthor(repoPath) {
   return safe || "anonymous";
 }
 
-function buildSanitizedUserUsageSnapshot(evoHome, userLogin) {
+function collectRepoItemIds(repoPath) {
+  const ids = new Set();
+  if (!repoPath) return ids;
+  const instrRoot = path.join(repoPath, "instructions");
+  for (const rel of listInstructionRelPaths(instrRoot)) {
+    const full = safeResolveInside(instrRoot, rel);
+    if (!full || isSymlinkSafe(full)) continue;
+    try {
+      const { frontmatter } = parseFrontmatter(fs.readFileSync(full, "utf8"));
+      ids.add(String(frontmatter.id || `instructions/${rel}`));
+    } catch {
+      ids.add(`instructions/${rel}`);
+    }
+  }
+  const skillsRoot = path.join(repoPath, "skills");
+  for (const dirName of listSkillDirNames(skillsRoot)) {
+    const skillFile = safeResolveInside(skillsRoot, `${dirName}/SKILL.md`);
+    if (!skillFile || isSymlinkSafe(skillFile)) continue;
+    const rel = `skills/${dirName}/SKILL.md`;
+    try {
+      const { frontmatter } = parseFrontmatter(fs.readFileSync(skillFile, "utf8"));
+      ids.add(String(frontmatter.id || rel));
+    } catch {
+      ids.add(rel);
+    }
+  }
+  return ids;
+}
+
+function buildSanitizedUserUsageSnapshot(evoHome, userLogin, allowedIds = null, existingRemoteById = null) {
   const usage = readSharedUsage(evoHome);
   const byId = {};
+
+  // Seed with existing remote counters (for items still in this repo) so multi-device counts are never overwritten.
+  if (existingRemoteById && typeof existingRemoteById === "object") {
+    for (const [id, entry] of Object.entries(existingRemoteById)) {
+      if (allowedIds && !allowedIds.has(id)) continue;
+      const recalls = Number(entry?.recalls) || 0;
+      const upvotes = Number(entry?.upvotes) || 0;
+      const downvotes = Number(entry?.downvotes) || 0;
+      if (recalls <= 0 && upvotes <= 0 && downvotes <= 0) continue;
+      byId[id] = {
+        recalls,
+        upvotes,
+        downvotes,
+        lastUsedAt: String(entry?.lastUsedAt || ""),
+      };
+    }
+  }
+
   for (const [id, entry] of Object.entries(usage.byId || {})) {
-    const recalls = Number(entry?.recalls) || 0;
-    const upvotes = Number(entry?.upvotes) || 0;
-    const downvotes = Number(entry?.downvotes) || 0;
-    if (recalls <= 0 && upvotes <= 0 && downvotes <= 0) continue;
+    if (allowedIds && !allowedIds.has(id)) continue;
+    const localRecalls = Number(entry?.recalls) || 0;
+    const localUpvotes = Number(entry?.upvotes) || 0;
+    const localDownvotes = Number(entry?.downvotes) || 0;
+    const localLastUsed = String(entry?.lastUsedAt || "");
+    if (localRecalls <= 0 && localUpvotes <= 0 && localDownvotes <= 0) continue;
+    const prev = byId[id];
     byId[id] = {
-      recalls,
-      upvotes,
-      downvotes,
-      lastUsedAt: String(entry?.lastUsedAt || ""),
+      recalls: Math.max(localRecalls, prev?.recalls || 0),
+      upvotes: Math.max(localUpvotes, prev?.upvotes || 0),
+      downvotes: Math.max(localDownvotes, prev?.downvotes || 0),
+      lastUsedAt: localLastUsed > (prev?.lastUsedAt || "") ? localLastUsed : (prev?.lastUsedAt || localLastUsed),
     };
   }
   return {
@@ -329,7 +379,7 @@ function readTeamUsageFromRepo(repoPath) {
   const byUser = new Map();
   if (!repoPath) return byUser;
   const usageDir = path.join(repoPath, "usage");
-  if (!fs.existsSync(usageDir)) return byUser;
+  if (!fs.existsSync(usageDir) || isSymlinkSafe(usageDir)) return byUser;
   let entries;
   try {
     entries = fs.readdirSync(usageDir, { withFileTypes: true });
@@ -339,7 +389,7 @@ function readTeamUsageFromRepo(repoPath) {
   for (const entry of entries) {
     if (!entry.isFile() || entry.isSymbolicLink() || !entry.name.toLowerCase().endsWith(".json")) continue;
     const full = safeResolveInside(usageDir, entry.name);
-    if (!full) continue;
+    if (!full || isSymlinkSafe(full)) continue;
     const data = readJsonSafe(full, null);
     if (!data || typeof data.byId !== "object") continue;
     const user = String(data.user || entry.name.replace(/\.json$/i, "")).trim();
@@ -406,17 +456,27 @@ function aggregateItemUsage({ itemId, localUsageItem, teamByUser, localLogin }) 
 }
 
 function writeLocalUsageSnapshotIfChanged(evoHome, repoPath, userLogin) {
-  const snapshot = buildSanitizedUserUsageSnapshot(evoHome, userLogin);
-  if (Object.keys(snapshot.byId).length === 0) return null;
+  const usageDir = path.join(repoPath, "usage");
+  if (fs.existsSync(usageDir) && isSymlinkSafe(usageDir)) {
+    throw new Error("Refusing to write usage snapshot: usage directory is a symlink.");
+  }
   const relPath = `usage/${userLogin}.json`;
   const absPath = safeResolveInside(repoPath, relPath);
   if (!absPath) return null;
-  const existing = readJsonSafe(absPath, null);
-  if (existing && JSON.stringify(existing.byId || {}) === JSON.stringify(snapshot.byId)) {
-    return null;
+  if (fs.existsSync(absPath) && isSymlinkSafe(absPath)) {
+    throw new Error(`Refusing to write usage snapshot: ${relPath} is a symlink.`);
   }
-  writeJson(absPath, snapshot);
-  return relPath;
+  const existing = fs.existsSync(absPath) ? readJsonSafe(absPath, null) : null;
+  const existingRaw = fs.existsSync(absPath) ? fs.readFileSync(absPath, "utf8") : null;
+  const allowedIds = collectRepoItemIds(repoPath);
+  const snapshot = buildSanitizedUserUsageSnapshot(evoHome, userLogin, allowedIds, existing?.byId || null);
+  if (Object.keys(snapshot.byId).length === 0) return null;
+
+  const unchanged = existing && JSON.stringify(existing.byId || {}) === JSON.stringify(snapshot.byId);
+  if (!unchanged) {
+    writeJson(absPath, snapshot);
+  }
+  return { relPath, absPath, previousRaw: existingRaw };
 }
 
 export function readSharedConfig(evoHome) {
@@ -1244,6 +1304,7 @@ export async function syncSharedGuidance({
   copilotHome,
   force = false,
   throttleMs = 0,
+  publishUsage = false,
 } = {}) {
   const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
   const resolvedCopilotHome = getCopilotHome(copilotHome);
@@ -1276,25 +1337,43 @@ export async function syncSharedGuidance({
       if ((await hasGitHead(config.repoPath)) && (await hasOriginRemote(config.repoPath))) {
         const branch = await getSyncTargetBranch(config.repoPath);
         await runGit(config.repoPath, ["pull", "--ff-only", "origin", branch]);
-        // Best-effort push of this user's own sanitized counts (usage/<login>.json) without failing inbound sync.
-        try {
-          const userLogin = resolveUsageAuthor(config.repoPath);
-          const beforeUsageSha = await runGit(config.repoPath, ["rev-parse", "HEAD"], 5000);
-          const usageRel = writeLocalUsageSnapshotIfChanged(resolvedEvoHome, config.repoPath, userLogin);
-          if (usageRel) {
-            await runGit(config.repoPath, ["add", usageRel]);
-            const st = await runGit(config.repoPath, ["status", "--porcelain", "--", usageRel]);
-            if (st) {
-              await runGit(config.repoPath, ["commit", "-m", `chore(usage): update ${userLogin} usage counts`]);
-              try {
-                await runGit(config.repoPath, ["push", "origin", "HEAD"]);
-              } catch {
-                await runGit(config.repoPath, ["reset", "--hard", beforeUsageSha]);
+        // Only publish usage counts when explicitly consented (config.shareUsage === true or publishUsage === true).
+        const allowUsagePublish = Boolean(publishUsage || config.shareUsage);
+        if (allowUsagePublish) {
+          if (publishUsage && !config.shareUsage) {
+            saveSharedConfig(resolvedEvoHome, { shareUsage: true });
+          }
+          try {
+            const userLogin = resolveUsageAuthor(config.repoPath);
+            const beforeUsageSha = await runGit(config.repoPath, ["rev-parse", "HEAD"], 5000);
+            const written = writeLocalUsageSnapshotIfChanged(resolvedEvoHome, config.repoPath, userLogin);
+            if (written) {
+              const { relPath: usageRel, absPath: usageAbs, previousRaw } = written;
+              await runGit(config.repoPath, ["add", "--", usageRel]);
+              const st = await runGit(config.repoPath, ["status", "--porcelain", "--", usageRel]);
+              if (st) {
+                await runGit(config.repoPath, ["commit", "-m", `chore(usage): update ${userLogin} usage counts`, "--", usageRel]);
+                try {
+                  await runGit(config.repoPath, ["push", "origin", `HEAD:${branch}`]);
+                } catch {
+                  // Roll back only the usage commit without disturbing any unrelated working-tree or index state.
+                  await runGit(config.repoPath, ["reset", "--soft", beforeUsageSha]);
+                  try {
+                    await runGit(config.repoPath, ["reset", "HEAD", "--", usageRel]);
+                  } catch {
+                    // Ignore unstage error
+                  }
+                  if (previousRaw !== null) {
+                    fs.writeFileSync(usageAbs, previousRaw, "utf8");
+                  } else if (fs.existsSync(usageAbs)) {
+                    fs.rmSync(usageAbs, { force: true });
+                  }
+                }
               }
             }
+          } catch {
+            // Non-fatal: inbound sync succeeds even if usage push is skipped (e.g. offline/read-only).
           }
-        } catch {
-          // Non-fatal: inbound sync succeeds even if usage push is skipped (e.g. offline/read-only).
         }
       }
       const { stats, conflicts } = reconcileManagedLocalPaths({

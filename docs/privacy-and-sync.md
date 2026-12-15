@@ -11,7 +11,7 @@ Plugin operational metadata lives locally under `~/.copilot/evo/` (or `$COPILOT_
 | `~/.copilot/evo/shared-config.json` | Connected private shared guidance repo slug/URL, clone path, and last sync metadata | Never shared |
 | `~/.copilot/evo/shared-manifest.json` | Ownership manifest tracking Evo-managed instruction and skill paths plus conflict warnings | Never shared |
 | `~/.copilot/evo/shared-usage.json` | Local per-ID votes (`evo_vote_shared`) and recall counts plus your local session activity (`sessionName`, `reason`) | Never shared directly |
-| `~/.copilot/evo/shared-repos/<slug>/usage/<user>.json` | Per-user sanitized aggregate counts only (`recalls`, `upvotes`, `downvotes`, `lastUsedAt` — zero session names, IDs, repos, or reasons) | Synced via Git |
+| `~/.copilot/evo/shared-repos/<slug>/usage/<user>.json` | Per-user sanitized aggregate counts only (`recalls`, `upvotes`, `downvotes`, `lastUsedAt` — zero session names, IDs, repos, or reasons); published only with explicit `publishUsage` / `shareUsage` consent | Synced via Git (opt-in) |
 | `~/.copilot/evo/capture-config.json` | User-selected proactive memory capture mode (`passive`, `balanced`, or `aggressive`) | Never shared |
 | `~/.copilot/evo/mine-state.json` | Incremental per-session mining watermarks (`turnOffset`, `lastTimestamp`) and imported external IDs | Never shared |
 | `~/.copilot/evo/graduations.json` | History of local `~/.copilot/` and repository PR graduations (`pending` until merged) | Never shared |

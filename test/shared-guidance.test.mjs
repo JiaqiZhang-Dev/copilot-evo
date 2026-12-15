@@ -779,8 +779,9 @@ test("team usage/<user>.json aggregates counts across teammates without exposing
     const copilotHome = path.join(root, "copilot");
     const conn = await connectSharedRepo({ evoHome, copilotHome, repo: bareDir });
     assert.equal(conn.ok, true);
+    configureGitUser(conn.repoPath);
 
-    // Local user votes with private sessionName & reason
+    // Local user votes on both this repo's item and an unrelated foreign item from another team repo
     recordSharedVote({
       evoHome,
       copilotHome,
@@ -790,11 +791,27 @@ test("team usage/<user>.json aggregates counts across teammates without exposing
       sessionName: "Private Secret Session",
       repository: "org/private-repo",
     });
+    recordSharedVote({
+      evoHome,
+      copilotHome,
+      id: "exp-foreign-team-only",
+      direction: "upvote",
+      reason: "From team A",
+      sessionName: "Team A Session",
+    });
 
-    const synced = await syncSharedGuidance({ evoHome, copilotHome, force: true });
+    // Passive sync without publishUsage stays inbound-only (zero usage pushed)
+    const passiveSynced = await syncSharedGuidance({ evoHome, copilotHome, force: true });
+    assert.equal(passiveSynced.ok, true);
+    const checkPassiveDir = path.join(root, "verify-passive");
+    execFileSync("git", ["clone", bareDir, checkPassiveDir], { stdio: "ignore" });
+    assert.deepEqual(fs.readdirSync(path.join(checkPassiveDir, "usage")), ["teammate-a.json"]);
+
+    // Explicit publishUsage: true pushes only this repo's item counts (excluding foreign IDs & PII)
+    const synced = await syncSharedGuidance({ evoHome, copilotHome, force: true, publishUsage: true });
     assert.equal(synced.ok, true);
 
-    // Verify pushed usage/<user>.json contains NO sessionName, sessionId, repository, or reason
+    // Verify pushed usage/<user>.json contains NO sessionName, sessionId, repository, reason, or foreign IDs
     const checkDir = path.join(root, "verify-clone");
     execFileSync("git", ["clone", bareDir, checkDir], { stdio: "ignore" });
     const usageFiles = fs.readdirSync(path.join(checkDir, "usage")).filter((f) => f !== "teammate-a.json");
@@ -803,6 +820,8 @@ test("team usage/<user>.json aggregates counts across teammates without exposing
     assert.equal(pushedContent.includes("Private Secret Session"), false);
     assert.equal(pushedContent.includes("Secret private session reason"), false);
     assert.equal(pushedContent.includes("org/private-repo"), false);
+    assert.equal(pushedContent.includes("exp-foreign-team-only"), false);
+    assert.ok(pushedContent.includes("exp-inst-team-rule"));
 
     // Verify listSharedGuidance aggregates team counts while keeping recentActivity strictly local
     const listed = listSharedGuidance({ evoHome, copilotHome });
