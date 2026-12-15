@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
@@ -256,6 +257,166 @@ export function getManagedInstructionsDir(copilotHome) {
 
 export function getManagedSkillsRoot(copilotHome) {
   return path.join(getCopilotHome(copilotHome), "skills");
+}
+
+let cachedGhLogin = null;
+function resolveUsageAuthor(repoPath) {
+  if (cachedGhLogin === null) {
+    try {
+      const login = execFileSync("gh", ["api", "user", "--jq", ".login"], {
+        encoding: "utf8",
+        timeout: 2500,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      cachedGhLogin = login || "";
+    } catch {
+      cachedGhLogin = "";
+    }
+  }
+  let raw = cachedGhLogin;
+  if (!raw && repoPath) {
+    try {
+      raw = execFileSync("git", ["-C", repoPath, "config", "user.name"], {
+        encoding: "utf8",
+        timeout: 1500,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+    } catch {
+      raw = "";
+    }
+  }
+  if (!raw) {
+    try {
+      raw = os.userInfo().username || "";
+    } catch {
+      raw = "";
+    }
+  }
+  const safe = String(raw || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64);
+  return safe || "anonymous";
+}
+
+function buildSanitizedUserUsageSnapshot(evoHome, userLogin) {
+  const usage = readSharedUsage(evoHome);
+  const byId = {};
+  for (const [id, entry] of Object.entries(usage.byId || {})) {
+    const recalls = Number(entry?.recalls) || 0;
+    const upvotes = Number(entry?.upvotes) || 0;
+    const downvotes = Number(entry?.downvotes) || 0;
+    if (recalls <= 0 && upvotes <= 0 && downvotes <= 0) continue;
+    byId[id] = {
+      recalls,
+      upvotes,
+      downvotes,
+      lastUsedAt: String(entry?.lastUsedAt || ""),
+    };
+  }
+  return {
+    version: 1,
+    user: userLogin,
+    updatedAt: new Date().toISOString(),
+    byId,
+  };
+}
+
+function readTeamUsageFromRepo(repoPath) {
+  const byUser = new Map();
+  if (!repoPath) return byUser;
+  const usageDir = path.join(repoPath, "usage");
+  if (!fs.existsSync(usageDir)) return byUser;
+  let entries;
+  try {
+    entries = fs.readdirSync(usageDir, { withFileTypes: true });
+  } catch {
+    return byUser;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || entry.isSymbolicLink() || !entry.name.toLowerCase().endsWith(".json")) continue;
+    const full = safeResolveInside(usageDir, entry.name);
+    if (!full) continue;
+    const data = readJsonSafe(full, null);
+    if (!data || typeof data.byId !== "object") continue;
+    const user = String(data.user || entry.name.replace(/\.json$/i, "")).trim();
+    if (!user) continue;
+    byUser.set(user, data.byId);
+  }
+  return byUser;
+}
+
+function aggregateItemUsage({ itemId, localUsageItem, teamByUser, localLogin }) {
+  const merged = new Map();
+  for (const [user, byId] of teamByUser.entries()) {
+    const e = byId?.[itemId];
+    if (!e) continue;
+    merged.set(user, {
+      user,
+      recalls: Number(e.recalls) || 0,
+      upvotes: Number(e.upvotes) || 0,
+      downvotes: Number(e.downvotes) || 0,
+      lastUsedAt: String(e.lastUsedAt || ""),
+    });
+  }
+  const localRecalls = Number(localUsageItem?.recalls) || 0;
+  const localUpvotes = Number(localUsageItem?.upvotes) || 0;
+  const localDownvotes = Number(localUsageItem?.downvotes) || 0;
+  const localLastUsed = String(localUsageItem?.lastUsedAt || "");
+  if (localRecalls > 0 || localUpvotes > 0 || localDownvotes > 0) {
+    const prevRemote = merged.get(localLogin);
+    merged.set(localLogin, {
+      user: localLogin,
+      recalls: Math.max(localRecalls, prevRemote?.recalls || 0),
+      upvotes: Math.max(localUpvotes, prevRemote?.upvotes || 0),
+      downvotes: Math.max(localDownvotes, prevRemote?.downvotes || 0),
+      lastUsedAt: localLastUsed > (prevRemote?.lastUsedAt || "") ? localLastUsed : (prevRemote?.lastUsedAt || localLastUsed),
+    });
+  }
+
+  let recallCount = 0;
+  let upvotes = 0;
+  let downvotes = 0;
+  let lastUsedAt = "";
+  const contributors = [];
+  for (const c of merged.values()) {
+    if (c.recalls <= 0 && c.upvotes <= 0 && c.downvotes <= 0) continue;
+    recallCount += c.recalls;
+    upvotes += c.upvotes;
+    downvotes += c.downvotes;
+    if (c.lastUsedAt && c.lastUsedAt > lastUsedAt) lastUsedAt = c.lastUsedAt;
+    contributors.push(c);
+  }
+  contributors.sort((a, b) => (b.upvotes + b.downvotes) - (a.upvotes + a.downvotes) || b.recalls - a.recalls || a.user.localeCompare(b.user));
+
+  return {
+    recallCount,
+    upvotes,
+    downvotes,
+    localRecalls,
+    localUpvotes,
+    localDownvotes,
+    lastUsedAt,
+    teamContributors: contributors,
+    recentActivity: Array.isArray(localUsageItem?.recentActivity) ? localUsageItem.recentActivity : [],
+  };
+}
+
+function writeLocalUsageSnapshotIfChanged(evoHome, repoPath, userLogin) {
+  const snapshot = buildSanitizedUserUsageSnapshot(evoHome, userLogin);
+  if (Object.keys(snapshot.byId).length === 0) return null;
+  const relPath = `usage/${userLogin}.json`;
+  const absPath = safeResolveInside(repoPath, relPath);
+  if (!absPath) return null;
+  const existing = readJsonSafe(absPath, null);
+  if (existing && JSON.stringify(existing.byId || {}) === JSON.stringify(snapshot.byId)) {
+    return null;
+  }
+  writeJson(absPath, snapshot);
+  return relPath;
 }
 
 export function readSharedConfig(evoHome) {
@@ -720,6 +881,8 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
   const conflictByRel = new Map((manifest.conflicts || []).map((c) => [c.relativePath, c]));
   const usage = readSharedUsage(resolvedEvoHome);
   const usageItems = usage.byId || {};
+  const teamByUser = readTeamUsageFromRepo(config.repoPath);
+  const localLogin = resolveUsageAuthor(config.repoPath);
   const items = [];
 
   // Resolve last git commit author per file once when native v2 files exist
@@ -768,7 +931,12 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
     const relativePath = `instructions/${rel}`;
     const localPath = path.join(managedInstrDir, ...rel.split("/"));
     const itemId = String(frontmatter.id || relativePath);
-    const u = usageItems[itemId] || {};
+    const agg = aggregateItemUsage({
+      itemId,
+      localUsageItem: usageItems[itemId],
+      teamByUser,
+      localLogin,
+    });
     items.push({
       id: itemId,
       sourceFormat: "v2-markdown",
@@ -788,11 +956,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       content,
       body: body.trim(),
       updatedAt: String(frontmatter.updatedAt || mtimeIso),
-      recallCount: Number(u.recalls) || 0,
-      upvotes: Number(u.upvotes) || 0,
-      downvotes: Number(u.downvotes) || 0,
-      lastUsedAt: u.lastUsedAt || "",
-      recentActivity: Array.isArray(u.recentActivity) ? u.recentActivity : [],
+      ...agg,
     });
   }
 
@@ -834,7 +998,12 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
     const localDir = path.join(skillsRoot, dirName);
     const conflict = conflictByRel.get(relativePath)?.reason || "";
     const itemId = String(frontmatter.id || relativePath);
-    const u = usageItems[itemId] || {};
+    const agg = aggregateItemUsage({
+      itemId,
+      localUsageItem: usageItems[itemId],
+      teamByUser,
+      localLogin,
+    });
     items.push({
       id: itemId,
       sourceFormat: "v2-markdown",
@@ -855,11 +1024,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       content,
       body: body.trim(),
       updatedAt: String(frontmatter.updatedAt || mtimeIso),
-      recallCount: Number(u.recalls) || 0,
-      upvotes: Number(u.upvotes) || 0,
-      downvotes: Number(u.downvotes) || 0,
-      lastUsedAt: u.lastUsedAt || "",
-      recentActivity: Array.isArray(u.recentActivity) ? u.recentActivity : [],
+      ...agg,
     });
   }
 
@@ -1111,6 +1276,26 @@ export async function syncSharedGuidance({
       if ((await hasGitHead(config.repoPath)) && (await hasOriginRemote(config.repoPath))) {
         const branch = await getSyncTargetBranch(config.repoPath);
         await runGit(config.repoPath, ["pull", "--ff-only", "origin", branch]);
+        // Best-effort push of this user's own sanitized counts (usage/<login>.json) without failing inbound sync.
+        try {
+          const userLogin = resolveUsageAuthor(config.repoPath);
+          const beforeUsageSha = await runGit(config.repoPath, ["rev-parse", "HEAD"], 5000);
+          const usageRel = writeLocalUsageSnapshotIfChanged(resolvedEvoHome, config.repoPath, userLogin);
+          if (usageRel) {
+            await runGit(config.repoPath, ["add", usageRel]);
+            const st = await runGit(config.repoPath, ["status", "--porcelain", "--", usageRel]);
+            if (st) {
+              await runGit(config.repoPath, ["commit", "-m", `chore(usage): update ${userLogin} usage counts`]);
+              try {
+                await runGit(config.repoPath, ["push", "origin", "HEAD"]);
+              } catch {
+                await runGit(config.repoPath, ["reset", "--hard", beforeUsageSha]);
+              }
+            }
+          }
+        } catch {
+          // Non-fatal: inbound sync succeeds even if usage push is skipped (e.g. offline/read-only).
+        }
       }
       const { stats, conflicts } = reconcileManagedLocalPaths({
         evoHome: resolvedEvoHome,
