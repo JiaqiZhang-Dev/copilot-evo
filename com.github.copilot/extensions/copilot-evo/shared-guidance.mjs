@@ -183,7 +183,7 @@ export function recordSharedSkillRecall({
     ? manifest.skillExperienceIds[dir]
     : [`skills/${dir}/SKILL.md`];
   const usage = readSharedUsage(resolvedEvoHome);
-  const activeRepo = readSharedConfig(resolvedEvoHome).repo || "";
+  const activeRepo = manifest.repo || readSharedConfig(resolvedEvoHome).repo || "";
   const now = new Date().toISOString();
   for (const expId of mappedIds) {
     const prev = usage.byId[expId] || {
@@ -252,7 +252,7 @@ export function recordSharedInstructionRecall({
   }
 
   const usage = readSharedUsage(resolvedEvoHome);
-  const activeRepo = readSharedConfig(resolvedEvoHome).repo || "";
+  const activeRepo = manifest.repo || readSharedConfig(resolvedEvoHome).repo || "";
   const now = new Date().toISOString();
   const prev = usage.byId[expId] || {
     recalls: 0,
