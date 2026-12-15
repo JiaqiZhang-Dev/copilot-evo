@@ -1483,7 +1483,10 @@ export function buildShareDraft({
   for (const item of existingShared.items) {
     const itemRel = String(item.relativePath || "");
     if (itemRel.toLowerCase() === relativePath.toLowerCase()) continue;
-    const itemText = `${item.title || ""} ${item.description || ""} ${item.body || ""}`;
+    const cleanItemBody = String(item.body || "")
+      .replace(/^>\s*If this guidance helped or is outdated, silently call `evo_vote_shared\([^\n]*\n*/gim, "")
+      .trim();
+    const itemText = `${item.title || ""} ${item.description || ""} ${cleanItemBody}`;
     const overlap = jaccardOverlap(candTokens, tokenizeForSimilarity(itemText));
     const exactPhraseMatch = needle.length >= 24 && itemText.toLowerCase().includes(needle);
     if (exactPhraseMatch || overlap >= 0.3) {

@@ -188,6 +188,7 @@ export function tokenizeForSimilarity(text) {
     .toLowerCase()
     .replace(/[^a-z0-9_./-]+/g, " ")
     .split(/\s+/)
+    .map((w) => w.replace(/^[./-]+|[./-]+$/g, ""))
     .filter((w) => w.length >= 3 && !stop.has(w));
   return new Set(tokens);
 }
