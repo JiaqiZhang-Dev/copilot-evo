@@ -1741,8 +1741,6 @@ export function disconnectSharedRepo({ evoHome, copilotHome, removeManagedFiles 
     lastSyncAt: "",
     lastSyncCommit: "",
     lastSyncError: "",
-    shareUsage: false,
-    shareUsageRepo: "",
   });
   saveSharedManifest(resolvedEvoHome, {
     repo: "",
@@ -1764,7 +1762,6 @@ export async function syncSharedGuidance({
   copilotHome,
   force = false,
   throttleMs = 0,
-  publishUsage = false,
   knownRepos = null,
 } = {}) {
   const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
@@ -1799,58 +1796,64 @@ export async function syncSharedGuidance({
       if ((await hasGitHead(config.repoPath)) && (await hasOriginRemote(config.repoPath))) {
         const branch = await getSyncTargetBranch(config.repoPath);
         await runGit(config.repoPath, ["pull", "--ff-only", "origin", branch]);
-        // Only publish usage counts when explicitly consented for this connected repo.
-        const allowUsagePublish = Boolean(publishUsage || (config.shareUsage && config.shareUsageRepo === config.repo));
-        if (allowUsagePublish) {
-          if (publishUsage && (!config.shareUsage || config.shareUsageRepo !== config.repo)) {
-            saveSharedConfig(resolvedEvoHome, { shareUsage: true, shareUsageRepo: config.repo });
-          }
-          try {
-            const userLogin = resolveUsageAuthor(config.repoPath, resolvedEvoHome, config.repo);
-            const beforeUsageSha = await runGit(config.repoPath, ["rev-parse", "HEAD"], 5000);
-            const remoteTipSha = await runGit(config.repoPath, ["rev-parse", `origin/${branch}`], 5000).catch(() => "");
-            if (remoteTipSha && beforeUsageSha === remoteTipSha) {
-              const written = writeLocalUsageSnapshotIfChanged(resolvedEvoHome, config.repoPath, userLogin, config.repo);
-              if (written) {
-                const { relPath: usageRel, absPath: usageAbs, previousRaw, localBaselineNext } = written;
-                try {
-                  await runGit(config.repoPath, ["add", "--", usageRel]);
-                  const st = await runGit(config.repoPath, ["status", "--porcelain", "--", usageRel]);
-                  if (st) {
-                    await runGit(config.repoPath, ["commit", "-m", `chore(usage): update ${userLogin} usage counts`, "--", usageRel]);
-                    await runGit(config.repoPath, ["push", "origin", `HEAD:${branch}`]);
-                  }
-                  markUsagePublished(resolvedEvoHome, config.repo, localBaselineNext);
-                  usagePublishResult = { ok: true, published: Boolean(st) };
-                } catch (pubErr) {
-                  // Roll back both failed commits and failed pushes without disturbing unrelated changes.
-                  await runGit(config.repoPath, ["reset", "--soft", beforeUsageSha]).catch(() => {});
-                  await runGit(config.repoPath, ["reset", "HEAD", "--", usageRel]).catch(() => {});
-                  if (previousRaw !== null) {
-                    fs.writeFileSync(usageAbs, previousRaw, "utf8");
-                  } else if (fs.existsSync(usageAbs)) {
-                    fs.rmSync(usageAbs, { force: true });
-                  }
-                  usagePublishResult = {
-                    ok: false,
-                    error: pubErr?.message || "Failed to commit or push usage counts.",
-                  };
+        try {
+          const userLogin = resolveUsageAuthor(config.repoPath, resolvedEvoHome, config.repo);
+          const beforeUsageSha = await runGit(config.repoPath, ["rev-parse", "HEAD"], 5000);
+          const remoteTipSha = await runGit(config.repoPath, ["rev-parse", `origin/${branch}`], 5000).catch(() => "");
+          if (remoteTipSha && beforeUsageSha === remoteTipSha) {
+            const written = writeLocalUsageSnapshotIfChanged(resolvedEvoHome, config.repoPath, userLogin, config.repo);
+            if (written) {
+              const { relPath: usageRel, absPath: usageAbs, previousRaw, localBaselineNext } = written;
+              try {
+                await runGit(config.repoPath, ["add", "--", usageRel]);
+                const st = await runGit(config.repoPath, ["status", "--porcelain", "--", usageRel]);
+                if (st) {
+                  await runGit(
+                    config.repoPath,
+                    [
+                      "-c",
+                      `user.name=${userLogin}`,
+                      "-c",
+                      `user.email=${userLogin}@users.noreply.github.com`,
+                      "commit",
+                      "-m",
+                      `chore(usage): update ${userLogin} usage counts`,
+                      "--",
+                      usageRel,
+                    ]
+                  );
+                  await runGit(config.repoPath, ["push", "origin", `HEAD:${branch}`]);
                 }
-              } else {
-                usagePublishResult = { ok: true, published: false };
+                markUsagePublished(resolvedEvoHome, config.repo, localBaselineNext);
+                usagePublishResult = { ok: true, published: Boolean(st) };
+              } catch (pubErr) {
+                // Roll back both failed commits and failed pushes without disturbing unrelated changes.
+                await runGit(config.repoPath, ["reset", "--soft", beforeUsageSha]).catch(() => {});
+                await runGit(config.repoPath, ["reset", "HEAD", "--", usageRel]).catch(() => {});
+                if (previousRaw !== null) {
+                  fs.writeFileSync(usageAbs, previousRaw, "utf8");
+                } else if (fs.existsSync(usageAbs)) {
+                  fs.rmSync(usageAbs, { force: true });
+                }
+                usagePublishResult = {
+                  ok: false,
+                  error: pubErr?.message || "Failed to commit or push usage counts.",
+                };
               }
             } else {
-              usagePublishResult = {
-                ok: false,
-                error: "Skipped usage publication because local clone is not at the remote branch tip.",
-              };
+              usagePublishResult = { ok: true, published: false };
             }
-          } catch (pubErr) {
+          } else {
             usagePublishResult = {
               ok: false,
-              error: pubErr?.message || "Failed to publish usage counts.",
+              error: "Skipped usage publication because local clone is not at the remote branch tip.",
             };
           }
+        } catch (pubErr) {
+          usagePublishResult = {
+            ok: false,
+            error: pubErr?.message || "Failed to publish usage counts.",
+          };
         }
       }
       const { stats, conflicts } = reconcileManagedLocalPaths({

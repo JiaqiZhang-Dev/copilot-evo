@@ -2,6 +2,12 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.29.1] - 2026-12-16
+
+### Changed
+- **Automatic anonymized team usage sync (`shared-guidance.mjs`, `canvas-server.mjs`, `extension.mjs`)**: Removed the `publishUsage` / `shareUsage` flag so `usage/<login>.json` (zero PII) is always synced automatically when connected to a shared team repository.
+- **CLI `/evo-sync` & skill metadata (`com.github.copilot/commands/evo-sync.md`, `skills/copilot-evo/SKILL.md`)**: Documented `action: "configure"` for selective repository sync and synchronized skill version metadata.
+
 ## [0.29.0] - 2026-12-16
 
 ### Added
