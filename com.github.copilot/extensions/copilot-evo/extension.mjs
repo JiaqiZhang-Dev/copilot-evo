@@ -695,7 +695,7 @@ const session = await joinSession({
           evoHome,
           copilotHome,
           force: true,
-          publishUsage: Boolean(args.publishUsage),
+          publishUsage: typeof args.publishUsage === "boolean" ? args.publishUsage : undefined,
           knownRepos,
         });
         if (res.ok) canvasServer.broadcastUpdate("shared_synced");

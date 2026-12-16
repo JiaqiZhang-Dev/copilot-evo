@@ -809,14 +809,14 @@ test("team usage/<user>.json aggregates counts across teammates without exposing
       sessionName: "Team A Session",
     });
 
-    // Passive sync without publishUsage stays inbound-only (zero usage pushed)
-    const passiveSynced = await syncSharedGuidance({ evoHome, copilotHome, force: true });
-    assert.equal(passiveSynced.ok, true);
+    // Explicit publishUsage: false stays inbound-only (zero usage pushed)
+    const optOutSynced = await syncSharedGuidance({ evoHome, copilotHome, force: true, publishUsage: false });
+    assert.equal(optOutSynced.ok, true);
     const checkPassiveDir = path.join(root, "verify-passive");
     execFileSync("git", ["clone", bareDir, checkPassiveDir], { stdio: "ignore" });
     assert.deepEqual(fs.readdirSync(path.join(checkPassiveDir, "usage")), ["teammate-a.json"]);
 
-    // Explicit publishUsage: true pushes only this repo's item counts (excluding foreign IDs & PII)
+    // Default sync (or publishUsage: true) pushes only this repo's item counts (excluding foreign IDs & PII)
     const synced = await syncSharedGuidance({ evoHome, copilotHome, force: true, publishUsage: true });
     assert.equal(synced.ok, true);
 

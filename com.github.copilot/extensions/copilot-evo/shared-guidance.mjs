@@ -1764,7 +1764,7 @@ export async function syncSharedGuidance({
   copilotHome,
   force = false,
   throttleMs = 0,
-  publishUsage = false,
+  publishUsage = undefined,
   knownRepos = null,
 } = {}) {
   const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
@@ -1799,12 +1799,15 @@ export async function syncSharedGuidance({
       if ((await hasGitHead(config.repoPath)) && (await hasOriginRemote(config.repoPath))) {
         const branch = await getSyncTargetBranch(config.repoPath);
         await runGit(config.repoPath, ["pull", "--ff-only", "origin", branch]);
-        // Only publish usage counts when explicitly consented for this connected repo.
-        const allowUsagePublish = Boolean(publishUsage || (config.shareUsage && config.shareUsageRepo === config.repo));
+        // Auto-share anonymized usage counts by default unless explicitly opted out.
+        const optedOut = config.shareUsage === false && (!config.shareUsageRepo || config.shareUsageRepo === config.repo);
+        const allowUsagePublish = publishUsage === false ? false : publishUsage === true || !optedOut;
+        if (publishUsage === false) {
+          saveSharedConfig(resolvedEvoHome, { shareUsage: false, shareUsageRepo: config.repo });
+        } else if (publishUsage === true && optedOut) {
+          saveSharedConfig(resolvedEvoHome, { shareUsage: true, shareUsageRepo: config.repo });
+        }
         if (allowUsagePublish) {
-          if (publishUsage && (!config.shareUsage || config.shareUsageRepo !== config.repo)) {
-            saveSharedConfig(resolvedEvoHome, { shareUsage: true, shareUsageRepo: config.repo });
-          }
           try {
             const userLogin = resolveUsageAuthor(config.repoPath, resolvedEvoHome, config.repo);
             const beforeUsageSha = await runGit(config.repoPath, ["rev-parse", "HEAD"], 5000);
