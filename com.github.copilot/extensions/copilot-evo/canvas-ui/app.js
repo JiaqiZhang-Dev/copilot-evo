@@ -275,10 +275,18 @@
     return String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base" });
   }
 
-  function isMemoryGraduatedOrPending(memory) {
+  function isMemoryShared(memory) {
+    return getGraduationsForMemory(memory.id).some((g) => g.status === "shared");
+  }
+
+  function isMemoryGraduatedOnly(memory) {
     return getGraduationsForMemory(memory.id).some(
-      (g) => g.status === "applied" || g.status === "merged" || g.status === "pending" || g.status === "shared"
+      (g) => g.status === "applied" || g.status === "merged" || g.status === "pending"
     );
+  }
+
+  function isMemoryGraduatedOrPending(memory) {
+    return isMemoryGraduatedOnly(memory) || isMemoryShared(memory);
   }
 
   function computeMemoryScore(m) {
@@ -418,7 +426,8 @@
       if (state.signal === "revise" && !isReviseProposal(m)) return false;
       if (state.signal === "voted" && !((m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0)) return false;
       if (state.signal === "downvoted" && !(m.observedDownvotes > 0)) return false;
-      if (state.signal === "graduated" && !isMemoryGraduatedOrPending(m)) return false;
+      if (state.signal === "graduated" && !isMemoryGraduatedOnly(m)) return false;
+      if (state.signal === "shared" && !isMemoryShared(m)) return false;
       if (!q) return true;
       const citeText = Array.isArray(m.citations) ? m.citations.join(" ") : String(m.citations || "");
       const hay = `${m.subject} ${m.fact} ${m.reason} ${m.repository || ""} ${citeText}`.toLowerCase();
@@ -632,13 +641,15 @@
     const reviseProposalCount = base.filter((m) => isReviseProposal(m)).length;
     const votedCount = base.filter((m) => (m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0).length;
     const downvotedCount = base.filter((m) => (m.observedDownvotes || 0) > 0).length;
-    const gradCount = base.filter((m) => isMemoryGraduatedOrPending(m)).length;
+    const gradCount = base.filter((m) => isMemoryGraduatedOnly(m)).length;
+    const sharedCount = base.filter((m) => isMemoryShared(m)).length;
 
     // Reset stale signal filter if no items exist for it.
     if (state.signal === "graduate" && gradProposalCount === 0) state.signal = "all";
     if (state.signal === "revise" && reviseProposalCount === 0) state.signal = "all";
     if (state.signal === "downvoted" && downvotedCount === 0) state.signal = "all";
     if (state.signal === "graduated" && gradCount === 0) state.signal = "all";
+    if (state.signal === "shared" && sharedCount === 0) state.signal = "all";
 
     const buildSignalChips = (includeAllChip) => {
       const chips = [];
@@ -670,6 +681,11 @@
       if (gradCount > 0) {
         chips.push(
           `<button class="chip${state.signal === "graduated" ? " active" : ""}" type="button" data-signal="graduated">Graduated <span class="chip-count">${gradCount}</span></button>`
+        );
+      }
+      if (sharedCount > 0) {
+        chips.push(
+          `<button class="chip${state.signal === "shared" ? " active" : ""}" type="button" data-signal="shared">Shared <span class="chip-count">${sharedCount}</span></button>`
         );
       }
       return chips.join("");
