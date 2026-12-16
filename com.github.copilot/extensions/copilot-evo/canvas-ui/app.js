@@ -2177,14 +2177,22 @@
     $("input-repo-slug").value = cfg.repo || "";
     $("input-repo-create").checked = false;
 
-    const connectFields = $("repo-connect-fields");
     const filterSection = $("repo-sync-filter-section");
     const summary = $("repo-connected-summary");
     const disconnectRow = $("repo-disconnect-row");
     const disconnectConfirm = $("repo-disconnect-confirm");
+    const createRow = $("repo-create-row");
+    const repoInput = $("input-repo-slug");
     const submitBtn = $("btn-repo-connect");
-    const switchBtn = $("btn-repo-switch");
     disconnectConfirm?.classList.add("hidden");
+
+    const syncInputControls = () => {
+      const typed = (repoInput?.value || "").trim();
+      const repoChanged = !isConnected || (typed !== "" && typed !== (cfg.repo || ""));
+      createRow?.classList.toggle("hidden", !repoChanged);
+      if (!repoChanged) $("input-repo-create").checked = false;
+      if (submitBtn) submitBtn.textContent = repoChanged ? "Connect & Sync" : "Save";
+    };
 
     const scopeEl = $("input-sync-scope");
     if (scopeEl) {
@@ -2193,24 +2201,18 @@
       scopeEl.onchange = () => renderRepoFilterList(scopeEl.value, cfg);
     }
 
+    if (repoInput) {
+      repoInput.oninput = syncInputControls;
+    }
+
     if (isConnected) {
       summary.classList.remove("hidden");
       summary.innerHTML = `<strong>${escapeHtml(cfg.repo)}</strong>${
         cfg.lastSyncCommit ? ` · <code>${escapeHtml(cfg.lastSyncCommit.slice(0, 7))}</code>` : ""
       }${cfg.lastSyncAt ? ` · synced ${escapeHtml(formatShortDate(cfg.lastSyncAt))}` : ""}`;
-      connectFields?.classList.add("hidden");
       filterSection?.classList.remove("hidden");
       disconnectRow.classList.remove("hidden");
       disconnectRow.style.display = "flex";
-      if (submitBtn) submitBtn.textContent = "Save";
-      if (switchBtn) {
-        switchBtn.textContent = "Switch repo";
-        switchBtn.onclick = () => {
-          const isHidden = connectFields?.classList.toggle("hidden");
-          switchBtn.textContent = isHidden ? "Switch repo" : "Hide repo input";
-          if (submitBtn) submitBtn.textContent = isHidden ? "Save" : "Connect & Sync";
-        };
-      }
       const discName = $("disconnect-repo-name");
       if (discName) discName.textContent = cfg.repo || "repository";
       $("input-remove-managed").checked = true;
@@ -2225,12 +2227,11 @@
       $("btn-repo-disconnect-confirm").onclick = handleDisconnectRepo;
     } else {
       summary.classList.add("hidden");
-      connectFields?.classList.remove("hidden");
       filterSection?.classList.add("hidden");
       disconnectRow.classList.add("hidden");
       disconnectRow.style.display = "none";
-      if (submitBtn) submitBtn.textContent = "Connect & Sync";
     }
+    syncInputControls();
     openModal("modal-repo");
   }
 

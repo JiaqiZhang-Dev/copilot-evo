@@ -258,14 +258,11 @@
           <div id="repo-connected-summary" class="info-box hidden"></div>
           <div id="repo-modal-error" class="safety-box safety-danger hidden"></div>
           <div id="repo-connect-fields">
-            <p class="help-text">
-              Sync team instructions and skills from a private Git repo into Evo-managed paths under <code>~/.copilot/</code>.
-            </p>
             <label class="field">
               <span>GitHub repository (<code>owner/repo</code>) or Git URL</span>
               <input id="input-repo-slug" class="text-input" type="text" placeholder="my-org/team-copilot-guidance" />
             </label>
-            <label class="checkbox-row">
+            <label id="repo-create-row" class="checkbox-row">
               <input id="input-repo-create" type="checkbox" />
               <span>Create a new private GitHub repository if it does not exist</span>
             </label>
@@ -281,7 +278,6 @@
             <div id="repo-filter-list" class="repo-filter-list hidden"></div>
           </div>
           <div id="repo-disconnect-row" class="hidden" style="margin-top: 12px; display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
-            <button id="btn-repo-switch" class="btn btn-xs btn-quiet" type="button">Switch repo</button>
             <button id="btn-repo-disconnect" class="btn btn-xs btn-danger-quiet" type="button">Disconnect</button>
           </div>
           <div id="repo-disconnect-confirm" class="disconnect-box hidden" style="margin-top: 12px;">
