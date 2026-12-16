@@ -668,6 +668,11 @@
           `<button class="chip${state.signal === "revise" ? " active" : ""}" type="button" data-signal="revise" title="Downvoted memories with an AI proposal to update or delete">Needs review <span class="chip-count">${reviseProposalCount}</span></button>`
         );
       }
+      if (downvotedCount > 0) {
+        chips.push(
+          `<button class="chip${state.signal === "downvoted" ? " active" : ""}" type="button" data-signal="downvoted" title="Show memories downvoted locally">Downvoted <span class="chip-count">${downvotedCount}</span></button>`
+        );
+      }
       if (gradCount > 0) {
         chips.push(
           `<button class="chip${state.signal === "graduated" ? " active" : ""}" type="button" data-signal="graduated">Graduated <span class="chip-count">${gradCount}</span></button>`
@@ -681,11 +686,6 @@
       if (votedCount > 0 || state.signal === "voted") {
         chips.push(
           `<button class="chip${state.signal === "voted" ? " active" : ""}" type="button" data-signal="voted" title="Show memories with local votes">Voted <span class="chip-count">${votedCount}</span></button>`
-        );
-      }
-      if (downvotedCount > 0) {
-        chips.push(
-          `<button class="chip${state.signal === "downvoted" ? " active" : ""}" type="button" data-signal="downvoted" title="Show memories downvoted locally">Downvoted <span class="chip-count">${downvotedCount}</span></button>`
         );
       }
       return chips.join("");
