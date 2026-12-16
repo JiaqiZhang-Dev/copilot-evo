@@ -514,14 +514,8 @@
 
   function getScopedSharedBase() {
     const list = snapshot?.shared?.items || [];
-    const showMutedOnly = state.sharedSignal === "muted";
     return list.filter((item) => {
       if (item.filteredByRepo) return false;
-      if (showMutedOnly) {
-        if (!item.ignored) return false;
-      } else if (item.ignored) {
-        return false;
-      }
       const isRepo = Boolean(item.targetRepo);
       if (state.sharedScope === "cross-repo" && isRepo) return false;
       if (state.sharedScope === "repo" && !isRepo) return false;
@@ -567,8 +561,7 @@
     const left = $("shared-subbar-left");
     const repoSelect = $("shared-repo-filter");
     const allShared = snapshot?.shared?.items || [];
-    const activeShared = allShared.filter((i) => !i.ignored && !i.filteredByRepo);
-    const mutedCount = allShared.filter((i) => i.ignored && !i.filteredByRepo).length;
+    const activeShared = allShared.filter((i) => !i.filteredByRepo);
     const repoCounts = new Map();
     for (const item of activeShared) {
       if (!item.targetRepo) continue;
@@ -590,7 +583,6 @@
     const downvotedCount = base.filter((i) => (Number(i.downvotes) || 0) > 0).length;
 
     if (state.sharedSignal === "downvoted" && downvotedCount === 0) state.sharedSignal = "all";
-    if (state.sharedSignal === "muted" && mutedCount === 0) state.sharedSignal = "all";
 
     const chips = [
       `<button class="chip${state.sharedSignal === "all" ? " active" : ""}" type="button" data-shared-signal="all">All</button>`,
@@ -599,11 +591,6 @@
     if (downvotedCount > 0 || state.sharedSignal === "downvoted") {
       chips.push(
         `<button class="chip${state.sharedSignal === "downvoted" ? " active" : ""}" type="button" data-shared-signal="downvoted" title="Show shared items downvoted locally">Downvoted <span class="chip-count">${downvotedCount}</span></button>`
-      );
-    }
-    if (mutedCount > 0 || state.sharedSignal === "muted") {
-      chips.push(
-        `<button class="chip${state.sharedSignal === "muted" ? " active" : ""}" type="button" data-shared-signal="muted" title="Show individually muted shared items">Muted <span class="chip-count">${mutedCount}</span></button>`
       );
     }
     left.innerHTML = chips.join("");
@@ -1410,9 +1397,7 @@
         const originLabel = item.targetRepo || (!isWildcardApplyTo ? item.applyTo : "Cross-repo");
         const conflictPill = item.conflict
           ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
-          : item.ignored
-            ? `<span class="status-tag" title="Muted locally — skipped from ~/.copilot/"><span class="status-dot"></span>Muted</span>`
-            : "";
+          : "";
         const score = computeSharedScore(item);
         const up = Number(item.upvotes) || 0;
         const down = Number(item.downvotes) || 0;
@@ -1684,7 +1669,6 @@
           </div>
         </div>
         <div class="detail-top-actions">
-          <button id="btn-shared-toggle-ignore" class="btn btn-xs btn-quiet" type="button" title="${item.ignored ? "Resume syncing this item into ~/.copilot/" : "Ignore locally (skip syncing into ~/.copilot/)"}">${item.ignored ? "Resume syncing" : "Ignore locally"}</button>
           ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost btn-xs" type="button" title="Remove from shared repository">${ICON_TRASH}Remove</button>` : ""}
           <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
         </div>
@@ -1807,16 +1791,6 @@
     $("btn-shared-grad-repo")?.addEventListener("click", () =>
       openCopilotLaunchModal({ mode: "grad-repo", sourceType: "shared", item })
     );
-    $("btn-shared-toggle-ignore")?.addEventListener("click", async () => {
-      const targetId = item.id || item.relativePath;
-      try {
-        await apiPost("/api/shared/preferences", item.ignored ? { unignoreId: targetId } : { ignoreId: targetId });
-        await loadSnapshot();
-        showToast(item.ignored ? "Resumed syncing item to ~/.copilot/." : "Muted item locally (removed from ~/.copilot/).");
-      } catch (err) {
-        showToast(err.message, true);
-      }
-    });
     $("btn-shared-remove")?.addEventListener("click", () => openRemoveSharedModal(item));
 
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
