@@ -2146,13 +2146,18 @@
       listEl.innerHTML = `<span class="help-text">No repository-targeted items or local repositories detected yet.</span>`;
       return;
     }
-    const explicit = Array.isArray(cfg?.subscribedRepos) && cfg.subscribedRepos.length > 0
-      ? new Set(cfg.subscribedRepos.map((r) => String(r || "").toLowerCase()))
-      : activeRepos;
+    const explicitSubscribed = new Set(
+      (Array.isArray(cfg?.subscribedRepos) ? cfg.subscribedRepos : []).map((r) => String(r || "").toLowerCase())
+    );
+    const excludedSet = new Set(
+      (Array.isArray(cfg?.excludedRepos) ? cfg.excludedRepos : []).map((r) => String(r || "").toLowerCase())
+    );
     listEl.innerHTML = allRepos
       .map((repoSlug) => {
-        const checked = explicit.has(repoSlug.toLowerCase()) ? " checked" : "";
-        const activeHint = activeRepos.has(repoSlug.toLowerCase()) ? ` <span class="muted">(active)</span>` : "";
+        const lower = repoSlug.toLowerCase();
+        const isChecked = (activeRepos.has(lower) || explicitSubscribed.has(lower)) && !excludedSet.has(lower);
+        const checked = isChecked ? " checked" : "";
+        const activeHint = activeRepos.has(lower) ? ` <span class="muted">(active)</span>` : "";
         return `<label class="checkbox-row repo-filter-item"><input type="checkbox" class="repo-filter-cb" value="${escapeHtml(repoSlug)}"${checked} /><span>${escapeHtml(repoSlug)}${activeHint}</span></label>`;
       })
       .join("");
@@ -2228,7 +2233,12 @@
     const repo = $("input-repo-slug").value.trim();
     const createPrivate = $("input-repo-create").checked;
     const syncScope = $("input-sync-scope")?.value === "my-repos" ? "my-repos" : "all";
-    const subscribedRepos = Array.from(document.querySelectorAll(".repo-filter-cb:checked")).map((el) => el.value);
+    const activeRepos = new Set((snapshot?.repositories || []).map((r) => String(r || "").toLowerCase()));
+    const allCheckboxes = Array.from(document.querySelectorAll(".repo-filter-cb"));
+    const subscribedRepos = allCheckboxes
+      .filter((el) => el.checked && !activeRepos.has(el.value.toLowerCase()))
+      .map((el) => el.value);
+    const excludedRepos = allCheckboxes.filter((el) => !el.checked).map((el) => el.value);
     if (!repo) {
       setModalError("repo-modal-error", "Enter an owner/repo or Git URL.");
       return;
@@ -2243,7 +2253,7 @@
       if (!sameConnected) {
         await apiPost("/api/shared/connect", { repo, createPrivate });
       }
-      await apiPost("/api/shared/preferences", { syncScope, subscribedRepos });
+      await apiPost("/api/shared/preferences", { syncScope, subscribedRepos, excludedRepos });
       closeModal("modal-repo");
       await loadSnapshot();
       showToast(sameConnected ? "Updated sync settings." : `Connected and synced ${repo}.`);

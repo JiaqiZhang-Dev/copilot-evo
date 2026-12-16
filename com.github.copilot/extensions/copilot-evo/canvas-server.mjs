@@ -359,6 +359,7 @@ export function createEvoCanvasServer({
           copilotHome: resolvedCopilotHome,
           syncScope: body.syncScope,
           subscribedRepos: body.subscribedRepos,
+          excludedRepos: body.excludedRepos,
           ignoreId: body.ignoreId,
           unignoreId: body.unignoreId,
           knownRepos,

@@ -603,7 +603,12 @@ const session = await joinSession({
           subscribedRepos: {
             type: "array",
             items: { type: "string" },
-            description: "Optional list of owner/repo slugs to sync when syncScope='my-repos'.",
+            description: "Optional list of additional owner/repo slugs to sync when syncScope='my-repos'.",
+          },
+          excludedRepos: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional list of owner/repo slugs to exclude even if detected locally when syncScope='my-repos'.",
           },
           removeManagedFiles: {
             type: "boolean",
@@ -640,6 +645,7 @@ const session = await joinSession({
             copilotHome,
             syncScope: args.syncScope,
             subscribedRepos: args.subscribedRepos,
+            excludedRepos: args.excludedRepos,
             knownRepos,
           });
           if (res.ok) canvasServer.broadcastUpdate("shared_preferences_updated");
@@ -652,12 +658,13 @@ const session = await joinSession({
             repo: args.repo || "",
             createPrivate: args.action === "create_private",
           });
-          if (res.ok && (args.syncScope || Array.isArray(args.subscribedRepos))) {
+          if (res.ok && (args.syncScope || Array.isArray(args.subscribedRepos) || Array.isArray(args.excludedRepos))) {
             await updateSharedSyncPreferences({
               evoHome,
               copilotHome,
               syncScope: args.syncScope,
               subscribedRepos: args.subscribedRepos,
+              excludedRepos: args.excludedRepos,
               knownRepos,
             });
           }
@@ -673,12 +680,13 @@ const session = await joinSession({
           canvasServer.broadcastUpdate("shared_disconnected");
           return JSON.stringify(res, null, 2);
         }
-        if (args.syncScope || Array.isArray(args.subscribedRepos)) {
+        if (args.syncScope || Array.isArray(args.subscribedRepos) || Array.isArray(args.excludedRepos)) {
           await updateSharedSyncPreferences({
             evoHome,
             copilotHome,
             syncScope: args.syncScope,
             subscribedRepos: args.subscribedRepos,
+            excludedRepos: args.excludedRepos,
             knownRepos,
           });
         }

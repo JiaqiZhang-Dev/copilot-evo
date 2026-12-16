@@ -1095,6 +1095,22 @@ test("updateSharedSyncPreferences filters by subscribed repos and per-item ignor
     // Unignore restores it locally
     await updateSharedSyncPreferences({ evoHome, copilotHome, unignoreId: "exp-always" });
     assert.equal(fs.existsSync(instrFile), true);
+
+    // Newly detected active repo in knownRepos auto-syncs unless explicitly excluded
+    await updateSharedSyncPreferences({
+      evoHome,
+      copilotHome,
+      knownRepos: ["org/sdk-repo", "org/chatbot-repo"],
+    });
+    assert.equal(fs.existsSync(chatbotSkill), true);
+
+    await updateSharedSyncPreferences({
+      evoHome,
+      copilotHome,
+      excludedRepos: ["org/chatbot-repo"],
+      knownRepos: ["org/sdk-repo", "org/chatbot-repo"],
+    });
+    assert.equal(fs.existsSync(chatbotSkill), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

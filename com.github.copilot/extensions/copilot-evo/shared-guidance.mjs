@@ -780,6 +780,7 @@ export function readSharedConfig(evoHome) {
     lastSyncError: "",
     syncScope: "all",
     subscribedRepos: [],
+    excludedRepos: [],
     ignoredIds: [],
   };
   const loaded = readJsonSafe(configPath(evoHome), null);
@@ -799,7 +800,13 @@ function buildSyncFilterState(config, knownRepos = null) {
   const detectedRepos = (Array.isArray(knownRepos) ? knownRepos : [])
     .map((r) => String(r || "").trim().toLowerCase())
     .filter(Boolean);
-  const activeReposSet = new Set(explicitRepos.length > 0 ? explicitRepos : detectedRepos);
+  const excludedSet = new Set(
+    (Array.isArray(config?.excludedRepos) ? config.excludedRepos : [])
+      .map((r) => String(r || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const activeReposSet = new Set([...detectedRepos, ...explicitRepos]);
+  for (const ex of excludedSet) activeReposSet.delete(ex);
   return { syncScope, ignoredSet, activeReposSet };
 }
 
@@ -1220,6 +1227,7 @@ export async function updateSharedSyncPreferences({
   copilotHome,
   syncScope,
   subscribedRepos,
+  excludedRepos,
   ignoreId,
   unignoreId,
   knownRepos = null,
@@ -1235,6 +1243,11 @@ export async function updateSharedSyncPreferences({
   if (Array.isArray(subscribedRepos)) {
     patch.subscribedRepos = Array.from(
       new Set(subscribedRepos.map((r) => String(r || "").trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+  }
+  if (Array.isArray(excludedRepos)) {
+    patch.excludedRepos = Array.from(
+      new Set(excludedRepos.map((r) => String(r || "").trim()).filter(Boolean))
     ).sort((a, b) => a.localeCompare(b));
   }
   const ignoredSet = new Set(
