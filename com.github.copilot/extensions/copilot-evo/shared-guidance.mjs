@@ -1117,7 +1117,7 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
     try {
       const { frontmatter } = parseFrontmatter(fs.readFileSync(srcFile, "utf8"));
       if (frontmatter.id) itemId = String(frontmatter.id);
-      if (frontmatter.repository) targetRepo = String(frontmatter.repository);
+      targetRepo = normalizeRepoSlug(frontmatter.repository || frontmatter.repo || "") || "";
     } catch {
       // fall back to relativePath
     }
