@@ -1808,7 +1808,20 @@ export async function syncSharedGuidance({
                 await runGit(config.repoPath, ["add", "--", usageRel]);
                 const st = await runGit(config.repoPath, ["status", "--porcelain", "--", usageRel]);
                 if (st) {
-                  await runGit(config.repoPath, ["commit", "-m", `chore(usage): update ${userLogin} usage counts`, "--", usageRel]);
+                  await runGit(
+                    config.repoPath,
+                    [
+                      "-c",
+                      `user.name=${userLogin}`,
+                      "-c",
+                      `user.email=${userLogin}@users.noreply.github.com`,
+                      "commit",
+                      "-m",
+                      `chore(usage): update ${userLogin} usage counts`,
+                      "--",
+                      usageRel,
+                    ]
+                  );
                   await runGit(config.repoPath, ["push", "origin", `HEAD:${branch}`]);
                 }
                 markUsagePublished(resolvedEvoHome, config.repo, localBaselineNext);
