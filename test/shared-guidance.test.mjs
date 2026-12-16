@@ -809,15 +809,8 @@ test("team usage/<user>.json aggregates counts across teammates without exposing
       sessionName: "Team A Session",
     });
 
-    // Explicit publishUsage: false stays inbound-only (zero usage pushed)
-    const optOutSynced = await syncSharedGuidance({ evoHome, copilotHome, force: true, publishUsage: false });
-    assert.equal(optOutSynced.ok, true);
-    const checkPassiveDir = path.join(root, "verify-passive");
-    execFileSync("git", ["clone", bareDir, checkPassiveDir], { stdio: "ignore" });
-    assert.deepEqual(fs.readdirSync(path.join(checkPassiveDir, "usage")), ["teammate-a.json"]);
-
-    // Default sync (or publishUsage: true) pushes only this repo's item counts (excluding foreign IDs & PII)
-    const synced = await syncSharedGuidance({ evoHome, copilotHome, force: true, publishUsage: true });
+    // Sync automatically pushes only this repo's item counts (excluding foreign IDs & PII)
+    const synced = await syncSharedGuidance({ evoHome, copilotHome, force: true });
     assert.equal(synced.ok, true);
 
     // Verify pushed usage/<user>.json contains NO sessionName, sessionId, repository, reason, or foreign IDs
@@ -847,7 +840,7 @@ test("team usage/<user>.json aggregates counts across teammates without exposing
     const savedUsage = JSON.parse(fs.readFileSync(usageFile, "utf8"));
     delete savedUsage.publishedByRepo;
     fs.writeFileSync(usageFile, JSON.stringify(savedUsage, null, 2), "utf8");
-    const resynced = await syncSharedGuidance({ evoHome, copilotHome, force: true, publishUsage: true });
+    const resynced = await syncSharedGuidance({ evoHome, copilotHome, force: true });
     assert.equal(resynced.ok, true);
     const listedAfterRetry = listSharedGuidance({ evoHome, copilotHome });
     const itemAfterRetry = listedAfterRetry.items.find((i) => i.id === "exp-inst-team-rule");

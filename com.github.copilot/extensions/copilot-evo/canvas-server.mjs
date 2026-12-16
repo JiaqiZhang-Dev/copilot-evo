@@ -352,7 +352,6 @@ export function createEvoCanvasServer({
           evoHome: resolvedEvoHome,
           copilotHome: resolvedCopilotHome,
           force: true,
-          publishUsage: typeof body.publishUsage === "boolean" ? body.publishUsage : undefined,
           knownRepos,
         });
       } else if (reqUrl.pathname === "/api/shared/preferences") {
