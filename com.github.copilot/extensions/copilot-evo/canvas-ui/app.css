@@ -2022,6 +2022,23 @@ a.dropdown-item {
   padding-top: 0;
 }
 
+.repo-filter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-elevated, var(--bg));
+}
+
+.repo-filter-item {
+  font-size: 12px;
+}
+
 .empty-state {
   padding: 32px 20px;
   text-align: center;

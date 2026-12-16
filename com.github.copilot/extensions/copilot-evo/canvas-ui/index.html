@@ -268,6 +268,16 @@
             <input id="input-repo-create" type="checkbox" />
             <span>Create a new private GitHub repository if it does not exist (uses <code>gh</code>)</span>
           </label>
+          <div id="repo-sync-filter-section" class="disconnect-box">
+            <label class="field">
+              <span>What to sync into <code>~/.copilot/</code></span>
+              <select id="input-sync-scope" class="text-input">
+                <option value="all">All team items (cross-repo + all repo-targeted)</option>
+                <option value="my-repos">Cross-repo + selected repositories only</option>
+              </select>
+            </label>
+            <div id="repo-filter-list" class="repo-filter-list hidden"></div>
+          </div>
           <div id="repo-disconnect-row" class="disconnect-box hidden">
             <label class="checkbox-row">
               <input id="input-remove-managed" type="checkbox" checked />

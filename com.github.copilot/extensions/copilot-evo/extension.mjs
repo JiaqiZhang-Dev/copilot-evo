@@ -288,6 +288,7 @@ const session = await joinSession({
         evoHome,
         copilotHome,
         throttleMs: PASSIVE_SYNC_THROTTLE_MS,
+        knownRepos: collectKnownRepositories({ evoHome, copilotHome }),
       })
         .then((res) => {
           if (res?.ok && !res.skipped && !res.throttled) {
@@ -644,6 +645,7 @@ const session = await joinSession({
           copilotHome,
           force: true,
           publishUsage: Boolean(args.publishUsage),
+          knownRepos: collectKnownRepositories({ evoHome, copilotHome }),
         });
         if (res.ok) canvasServer.broadcastUpdate("shared_synced");
         return JSON.stringify(res, null, 2);

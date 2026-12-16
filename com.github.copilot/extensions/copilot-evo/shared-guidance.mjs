@@ -778,9 +778,42 @@ export function readSharedConfig(evoHome) {
     lastSyncAt: "",
     lastSyncCommit: "",
     lastSyncError: "",
+    syncScope: "all",
+    subscribedRepos: [],
+    ignoredIds: [],
   };
   const loaded = readJsonSafe(configPath(evoHome), null);
   return loaded && typeof loaded === "object" ? { ...base, ...loaded } : base;
+}
+
+function buildSyncFilterState(config, knownRepos = null) {
+  const syncScope = config?.syncScope === "my-repos" ? "my-repos" : "all";
+  const ignoredSet = new Set(
+    (Array.isArray(config?.ignoredIds) ? config.ignoredIds : [])
+      .map((v) => String(v || "").trim())
+      .filter(Boolean)
+  );
+  const explicitRepos = (Array.isArray(config?.subscribedRepos) ? config.subscribedRepos : [])
+    .map((r) => String(r || "").trim().toLowerCase())
+    .filter(Boolean);
+  const detectedRepos = (Array.isArray(knownRepos) ? knownRepos : [])
+    .map((r) => String(r || "").trim().toLowerCase())
+    .filter(Boolean);
+  const activeReposSet = new Set(explicitRepos.length > 0 ? explicitRepos : detectedRepos);
+  return { syncScope, ignoredSet, activeReposSet };
+}
+
+function getSharedItemSyncDecision({ itemId = "", relativePath = "", targetRepo = "", filterState }) {
+  const id = String(itemId || "").trim();
+  const rel = String(relativePath || "").trim();
+  if ((id && filterState.ignoredSet.has(id)) || (rel && filterState.ignoredSet.has(rel))) {
+    return { selected: false, ignored: true, filteredByRepo: false };
+  }
+  const repo = String(targetRepo || "").trim().toLowerCase();
+  if (filterState.syncScope === "my-repos" && repo && !filterState.activeReposSet.has(repo)) {
+    return { selected: false, ignored: false, filteredByRepo: true };
+  }
+  return { selected: true, ignored: false, filteredByRepo: false };
 }
 
 function saveSharedConfig(evoHome, patch) {
@@ -1041,13 +1074,14 @@ function mirrorSkillDirectory(srcDir, dstDir) {
 }
 
 // Reconciles ONLY Evo-managed paths under ~/.copilot/instructions/evo-shared/ and manifest-tracked ~/.copilot/skills/<dir>/.
-export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, repo = "" }) {
+export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, repo = "", knownRepos = null }) {
   const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
   const resolvedCopilotHome = getCopilotHome(copilotHome);
   const managedInstrDir = getManagedInstructionsDir(resolvedCopilotHome);
   const skillsRoot = getManagedSkillsRoot(resolvedCopilotHome);
   const prevManifest = readSharedManifest(resolvedEvoHome);
   const prevManagedSkills = new Set(prevManifest.managedSkills || []);
+  const filterState = buildSyncFilterState(readSharedConfig(resolvedEvoHome), knownRepos);
 
   const stats = {
     instructionsAdded: 0,
@@ -1062,12 +1096,36 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
   // 1. Reconcile instructions -> ~/.copilot/instructions/evo-shared/
   const srcInstructionsRoot = path.join(repoPath, "instructions");
   const remoteInstructions = listInstructionRelPaths(srcInstructionsRoot);
-  const remoteInstrSet = new Set(remoteInstructions);
+  const selectedInstructions = [];
 
-  if (remoteInstructions.length > 0) {
+  for (const rel of remoteInstructions) {
+    const srcFile = safeResolveInside(srcInstructionsRoot, rel);
+    if (!srcFile) continue;
+    let itemId = `instructions/${rel}`;
+    let targetRepo = "";
+    try {
+      const { frontmatter } = parseFrontmatter(fs.readFileSync(srcFile, "utf8"));
+      if (frontmatter.id) itemId = String(frontmatter.id);
+      if (frontmatter.repository) targetRepo = String(frontmatter.repository);
+    } catch {
+      // fall back to relativePath
+    }
+    const decision = getSharedItemSyncDecision({
+      itemId,
+      relativePath: `instructions/${rel}`,
+      targetRepo,
+      filterState,
+    });
+    if (decision.selected) {
+      selectedInstructions.push(rel);
+    }
+  }
+  const remoteInstrSet = new Set(selectedInstructions);
+
+  if (selectedInstructions.length > 0) {
     fs.mkdirSync(managedInstrDir, { recursive: true });
   }
-  for (const rel of remoteInstructions) {
+  for (const rel of selectedInstructions) {
     const srcFile = safeResolveInside(srcInstructionsRoot, rel);
     const dstFile = safeResolveInside(managedInstrDir, rel);
     if (!srcFile || !dstFile) continue;
@@ -1090,7 +1148,7 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
   // 2. Reconcile skills -> ~/.copilot/skills/<dir>/ (never overwrite unmanaged user-authored skills)
   const srcSkillsRoot = path.join(repoPath, "skills");
   const remoteSkills = listSkillDirNames(srcSkillsRoot);
-  const remoteSkillSet = new Set(remoteSkills);
+  const selectedSkillSet = new Set();
   const nextManagedSkills = [];
   const skillExperienceIds = {};
 
@@ -1098,6 +1156,25 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
     const srcSkillDir = safeResolveInside(srcSkillsRoot, dirName);
     const dstSkillDir = safeResolveInside(skillsRoot, dirName);
     if (!srcSkillDir || !dstSkillDir) continue;
+
+    let itemId = `skills/${dirName}/SKILL.md`;
+    let targetRepo = "";
+    try {
+      const skillMd = fs.readFileSync(path.join(srcSkillDir, "SKILL.md"), "utf8");
+      const { frontmatter, body } = parseFrontmatter(skillMd);
+      if (frontmatter.id) itemId = String(frontmatter.id);
+      targetRepo = inferTargetRepoFromSkill(frontmatter, body);
+    } catch {
+      // fall back to relativePath
+    }
+    const decision = getSharedItemSyncDecision({
+      itemId,
+      relativePath: `skills/${dirName}/SKILL.md`,
+      targetRepo,
+      filterState,
+    });
+    if (!decision.selected) continue;
+    selectedSkillSet.add(dirName);
 
     if (fs.existsSync(dstSkillDir) && !prevManagedSkills.has(dirName)) {
       conflicts.push({
@@ -1114,16 +1191,11 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
     if (res === "added") stats.skillsAdded++;
     else if (res === "updated") stats.skillsUpdated++;
     nextManagedSkills.push(dirName);
-    try {
-      const { frontmatter } = parseFrontmatter(fs.readFileSync(path.join(srcSkillDir, "SKILL.md"), "utf8"));
-      skillExperienceIds[dirName] = [String(frontmatter.id || `skills/${dirName}/SKILL.md`)];
-    } catch {
-      skillExperienceIds[dirName] = [`skills/${dirName}/SKILL.md`];
-    }
+    skillExperienceIds[dirName] = [itemId];
   }
 
   for (const oldDirName of prevManagedSkills) {
-    if (remoteSkillSet.has(oldDirName)) continue;
+    if (selectedSkillSet.has(oldDirName)) continue;
     if (!SKILL_DIR_RE.test(oldDirName)) continue;
     const staleDir = safeResolveInside(skillsRoot, oldDirName);
     if (staleDir && fs.existsSync(staleDir) && !isSymlinkSafe(staleDir)) {
@@ -1134,13 +1206,61 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
 
   const manifest = saveSharedManifest(resolvedEvoHome, {
     repo,
-    managedInstructions: remoteInstructions,
+    managedInstructions: selectedInstructions,
     managedSkills: nextManagedSkills,
     skillExperienceIds,
     conflicts,
   });
 
   return { stats, conflicts, manifest };
+}
+
+export async function updateSharedSyncPreferences({
+  evoHome,
+  copilotHome,
+  syncScope,
+  subscribedRepos,
+  ignoreId,
+  unignoreId,
+  knownRepos = null,
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const resolvedCopilotHome = getCopilotHome(copilotHome);
+  const current = readSharedConfig(resolvedEvoHome);
+  const patch = {};
+
+  if (syncScope === "all" || syncScope === "my-repos") {
+    patch.syncScope = syncScope;
+  }
+  if (Array.isArray(subscribedRepos)) {
+    patch.subscribedRepos = Array.from(
+      new Set(subscribedRepos.map((r) => String(r || "").trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+  }
+  const ignoredSet = new Set(
+    (Array.isArray(current.ignoredIds) ? current.ignoredIds : [])
+      .map((v) => String(v || "").trim())
+      .filter(Boolean)
+  );
+  if (ignoreId) ignoredSet.add(String(ignoreId).trim());
+  if (unignoreId) ignoredSet.delete(String(unignoreId).trim());
+  patch.ignoredIds = Array.from(ignoredSet).sort();
+
+  const updatedConfig = saveSharedConfig(resolvedEvoHome, patch);
+  if (!updatedConfig.repoPath || !fs.existsSync(updatedConfig.repoPath)) {
+    return { ok: true, config: updatedConfig, synced: null };
+  }
+  return withRepoLock(updatedConfig.repoPath, async () => {
+    const { stats, conflicts } = reconcileManagedLocalPaths({
+      evoHome: resolvedEvoHome,
+      copilotHome: resolvedCopilotHome,
+      repoPath: updatedConfig.repoPath,
+      repo: updatedConfig.repo,
+      knownRepos,
+    });
+    saveSharedConfig(resolvedEvoHome, { lastSyncStats: stats });
+    return { ok: true, config: readSharedConfig(resolvedEvoHome), synced: stats, conflicts };
+  });
 }
 
 export function validateSharedRelativePath(relativePath) {
@@ -1210,7 +1330,7 @@ function humanizeSlug(name) {
     .trim();
 }
 
-export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactType = "all" } = {}) {
+export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactType = "all", knownRepos = null } = {}) {
   const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
   const resolvedCopilotHome = getCopilotHome(copilotHome);
   const config = readSharedConfig(resolvedEvoHome);
@@ -1403,12 +1523,28 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
 
   filtered.sort((a, b) => (a.title || a.relativePath).localeCompare(b.title || b.relativePath));
 
+  const filterState = buildSyncFilterState(config, knownRepos);
+  const availableRepos = Array.from(
+    new Set(items.map((item) => String(item.targetRepo || "").trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+  for (const item of items) {
+    const decision = getSharedItemSyncDecision({
+      itemId: item.id,
+      relativePath: item.relativePath,
+      targetRepo: item.targetRepo,
+      filterState,
+    });
+    item.ignored = decision.ignored;
+    item.filteredByRepo = decision.filteredByRepo;
+  }
+
   return {
     connected: true,
     config,
     manifest,
     items: filtered,
     totalCount: items.length,
+    availableRepos,
     conflicts: manifest.conflicts || [],
   };
 }
@@ -1607,6 +1743,7 @@ export async function syncSharedGuidance({
   force = false,
   throttleMs = 0,
   publishUsage = false,
+  knownRepos = null,
 } = {}) {
   const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
   const resolvedCopilotHome = getCopilotHome(copilotHome);
@@ -1699,6 +1836,7 @@ export async function syncSharedGuidance({
         copilotHome: resolvedCopilotHome,
         repoPath: config.repoPath,
         repo: config.repo,
+        knownRepos,
       });
       const commit = await getGitHeadSha(config.repoPath);
       const now = new Date().toISOString();

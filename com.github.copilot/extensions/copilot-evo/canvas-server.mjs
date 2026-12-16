@@ -22,6 +22,7 @@ import {
   removeSharedGuidanceItem,
   syncSharedGuidance,
   updateSharedGuidanceItem,
+  updateSharedSyncPreferences,
 } from "./shared-guidance.mjs";
 import { countUnminedSessions, DREAMING_NOTE, loadMineState } from "./mining.mjs";
 import { CAPTURE_MODES, readCaptureConfig, saveCaptureConfig } from "./memory-capture.mjs";
@@ -177,6 +178,7 @@ export function createEvoCanvasServer({
     const shared = listSharedGuidance({
       evoHome: resolvedEvoHome,
       copilotHome: resolvedCopilotHome,
+      knownRepos: observedMemories.repositories || [],
     });
     const localAssets = listLocalAssets({
       copilotHome: resolvedCopilotHome,
@@ -334,11 +336,32 @@ export function createEvoCanvasServer({
           removeManagedFiles: body.removeManagedFiles !== false,
         });
       } else if (reqUrl.pathname === "/api/shared/sync") {
+        const knownRepos = collectKnownRepositories({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          sessionStateDir: resolvedSessionStateDir,
+        });
         result = await syncSharedGuidance({
           evoHome: resolvedEvoHome,
           copilotHome: resolvedCopilotHome,
           force: true,
           publishUsage: body.publishUsage === true,
+          knownRepos,
+        });
+      } else if (reqUrl.pathname === "/api/shared/preferences") {
+        const knownRepos = collectKnownRepositories({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          sessionStateDir: resolvedSessionStateDir,
+        });
+        result = await updateSharedSyncPreferences({
+          evoHome: resolvedEvoHome,
+          copilotHome: resolvedCopilotHome,
+          syncScope: body.syncScope,
+          subscribedRepos: body.subscribedRepos,
+          ignoreId: body.ignoreId,
+          unignoreId: body.unignoreId,
+          knownRepos,
         });
       } else if (reqUrl.pathname === "/api/shared/draft") {
         const memory = body.memoryId

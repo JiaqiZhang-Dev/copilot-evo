@@ -1394,7 +1394,11 @@
         const originLabel = item.targetRepo || (!isWildcardApplyTo ? item.applyTo : "Cross-repo");
         const conflictPill = item.conflict
           ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
-          : "";
+          : item.ignored
+            ? `<span class="status-tag" title="Muted locally — skipped from ~/.copilot/"><span class="status-dot"></span>Muted</span>`
+            : item.filteredByRepo
+              ? `<span class="status-tag" title="Skipped by repository sync filter"><span class="status-dot"></span>Filtered</span>`
+              : "";
         const score = computeSharedScore(item);
         const up = Number(item.upvotes) || 0;
         const down = Number(item.downvotes) || 0;
@@ -1666,6 +1670,7 @@
           </div>
         </div>
         <div class="detail-top-actions">
+          <button id="btn-shared-toggle-ignore" class="btn btn-xs btn-quiet" type="button" title="${item.ignored ? "Resume syncing this item into ~/.copilot/" : "Ignore locally (skip syncing into ~/.copilot/)"}">${item.ignored ? "Resume syncing" : "Ignore locally"}</button>
           ${!isReadOnly ? `<button id="btn-shared-remove" class="btn-danger-ghost btn-xs" type="button" title="Remove from shared repository">${ICON_TRASH}Remove</button>` : ""}
           <button id="btn-close-detail" class="btn-close" type="button" title="Close details (Esc)" aria-label="Close details">×</button>
         </div>
@@ -1788,6 +1793,16 @@
     $("btn-shared-grad-repo")?.addEventListener("click", () =>
       openCopilotLaunchModal({ mode: "grad-repo", sourceType: "shared", item })
     );
+    $("btn-shared-toggle-ignore")?.addEventListener("click", async () => {
+      const targetId = item.id || item.relativePath;
+      try {
+        await apiPost("/api/shared/preferences", item.ignored ? { unignoreId: targetId } : { ignoreId: targetId });
+        await loadSnapshot();
+        showToast(item.ignored ? "Resumed syncing item to ~/.copilot/." : "Muted item locally (removed from ~/.copilot/).");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
     $("btn-shared-remove")?.addEventListener("click", () => openRemoveSharedModal(item));
 
     pane.querySelectorAll("[data-refresh-pr]").forEach((btn) => {
@@ -2131,11 +2146,41 @@
   }
 
   // ---- Shared Repo Modal ----
+  function renderRepoFilterList(syncScope, cfg) {
+    const listEl = $("repo-filter-list");
+    if (!listEl) return;
+    listEl.classList.toggle("hidden", syncScope !== "my-repos");
+    const activeRepos = new Set((snapshot?.repositories || []).map((r) => String(r || "").toLowerCase()));
+    const allRepos = Array.from(
+      new Set([...(snapshot?.shared?.availableRepos || []), ...(snapshot?.repositories || [])].filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+    if (!allRepos.length) {
+      listEl.innerHTML = `<span class="help-text">No repository-targeted items or local repositories detected yet.</span>`;
+      return;
+    }
+    const explicit = Array.isArray(cfg?.subscribedRepos) && cfg.subscribedRepos.length > 0
+      ? new Set(cfg.subscribedRepos.map((r) => String(r || "").toLowerCase()))
+      : activeRepos;
+    listEl.innerHTML = allRepos
+      .map((repoSlug) => {
+        const checked = explicit.has(repoSlug.toLowerCase()) ? " checked" : "";
+        const activeHint = activeRepos.has(repoSlug.toLowerCase()) ? ` <span class="muted">(active)</span>` : "";
+        return `<label class="checkbox-row repo-filter-item"><input type="checkbox" class="repo-filter-cb" value="${escapeHtml(repoSlug)}"${checked} /><span>${escapeHtml(repoSlug)}${activeHint}</span></label>`;
+      })
+      .join("");
+  }
+
   function openRepoModal() {
     setModalError("repo-modal-error", "");
     const cfg = snapshot?.shared?.config || {};
     $("input-repo-slug").value = cfg.repo || "";
     $("input-repo-create").checked = false;
+    const scopeEl = $("input-sync-scope");
+    if (scopeEl) {
+      scopeEl.value = cfg.syncScope === "my-repos" ? "my-repos" : "all";
+      renderRepoFilterList(scopeEl.value, cfg);
+      scopeEl.onchange = () => renderRepoFilterList(scopeEl.value, cfg);
+    }
     const summary = $("repo-connected-summary");
     const disconnectRow = $("repo-disconnect-row");
     if (snapshot?.shared?.connected) {
@@ -2155,18 +2200,25 @@
     setModalError("repo-modal-error", "");
     const repo = $("input-repo-slug").value.trim();
     const createPrivate = $("input-repo-create").checked;
+    const syncScope = $("input-sync-scope")?.value === "my-repos" ? "my-repos" : "all";
+    const subscribedRepos = Array.from(document.querySelectorAll(".repo-filter-cb:checked")).map((el) => el.value);
     if (!repo) {
       setModalError("repo-modal-error", "Enter an owner/repo or Git URL.");
       return;
     }
     const btn = $("btn-repo-connect");
     btn.disabled = true;
-    btn.textContent = "Connecting…";
+    btn.textContent = "Saving…";
     try {
-      await apiPost("/api/shared/connect", { repo, createPrivate });
+      const cfg = snapshot?.shared?.config || {};
+      const sameConnected = Boolean(snapshot?.shared?.connected && cfg.repo === repo && !createPrivate);
+      if (!sameConnected) {
+        await apiPost("/api/shared/connect", { repo, createPrivate });
+      }
+      await apiPost("/api/shared/preferences", { syncScope, subscribedRepos });
       closeModal("modal-repo");
       await loadSnapshot();
-      showToast(`Connected and synced ${repo}.`);
+      showToast(sameConnected ? "Updated shared sync filter." : `Connected and synced ${repo}.`);
     } catch (err) {
       setModalError("repo-modal-error", err.message);
       showToast(err.message, true);

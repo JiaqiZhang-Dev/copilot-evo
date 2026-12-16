@@ -27,6 +27,7 @@ import {
   removeSharedGuidanceItem,
   syncSharedGuidance,
   updateSharedGuidanceItem,
+  updateSharedSyncPreferences,
   validateSharedRelativePath,
 } from "../com.github.copilot/extensions/copilot-evo/shared-guidance.mjs";
 
@@ -1022,4 +1023,79 @@ test("collectRecentEvents includes local/repo graduations and mined sessions usi
   assert.equal(minedEv?.timestamp, "2026-12-08T12:00:00.000Z");
   assert.equal(minedEv?.summary, "Scanned up to turn 9");
   assert.equal(minedEv?.meta, "owner/repo");
+});
+
+test("updateSharedSyncPreferences filters by subscribed repos and per-item ignore list", async () => {
+  const root = makeTempDir("copilot-evo-selective-sync-");
+  try {
+    const bareDir = path.join(root, "shared.git");
+    initBareRepo(bareDir);
+
+    const seedDir = path.join(root, "seed");
+    execFileSync("git", ["clone", bareDir, seedDir], { stdio: "ignore" });
+    configureGitUser(seedDir);
+    fs.mkdirSync(path.join(seedDir, "instructions"), { recursive: true });
+    fs.mkdirSync(path.join(seedDir, "skills", "chatbot-deploy"), { recursive: true });
+    fs.mkdirSync(path.join(seedDir, "skills", "sdk-release"), { recursive: true });
+
+    fs.writeFileSync(
+      path.join(seedDir, "instructions", "always.instructions.md"),
+      "---\nid: exp-always\ndescription: Cross-repo rule.\napplyTo: \"**\"\n---\n\n# Always\n\nFollow style.\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(seedDir, "skills", "chatbot-deploy", "SKILL.md"),
+      "---\nname: chatbot-deploy\nid: exp-chatbot\ndescription: Deploy chatbot (Repo: org/chatbot-repo).\nrepository: org/chatbot-repo\n---\n\n# Chatbot\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(seedDir, "skills", "sdk-release", "SKILL.md"),
+      "---\nname: sdk-release\nid: exp-sdk\ndescription: Release SDK (Repo: org/sdk-repo).\nrepository: org/sdk-repo\n---\n\n# SDK\n",
+      "utf8"
+    );
+    execFileSync("git", ["-C", seedDir, "add", "."], { stdio: "ignore" });
+    execFileSync("git", ["-C", seedDir, "commit", "-m", "seed selective sync"], { stdio: "ignore" });
+    execFileSync("git", ["-C", seedDir, "push", "-u", "origin", "HEAD"], { stdio: "ignore" });
+
+    const copilotHome = path.join(root, ".copilot");
+    const evoHome = path.join(copilotHome, "evo");
+    const cloneDir = path.join(evoHome, "shared-repos", "team");
+    execFileSync("git", ["clone", bareDir, cloneDir], { stdio: "ignore" });
+    configureGitUser(cloneDir);
+
+    await connectSharedRepo({ evoHome, copilotHome, repo: bareDir, repoPath: cloneDir });
+    const instrFile = path.join(getManagedInstructionsDir(copilotHome), "always.instructions.md");
+    const chatbotSkill = path.join(getManagedSkillsRoot(copilotHome), "chatbot-deploy", "SKILL.md");
+    const sdkSkill = path.join(getManagedSkillsRoot(copilotHome), "sdk-release", "SKILL.md");
+    assert.equal(fs.existsSync(instrFile), true);
+    assert.equal(fs.existsSync(chatbotSkill), true);
+    assert.equal(fs.existsSync(sdkSkill), true);
+
+    // Filter to my-repos with only org/sdk-repo -> chatbot-deploy is removed, cross-repo & sdk-release stay
+    await updateSharedSyncPreferences({
+      evoHome,
+      copilotHome,
+      syncScope: "my-repos",
+      subscribedRepos: ["org/sdk-repo"],
+    });
+    assert.equal(fs.existsSync(instrFile), true);
+    assert.equal(fs.existsSync(chatbotSkill), false);
+    assert.equal(fs.existsSync(sdkSkill), true);
+
+    // Ignore the cross-repo instruction locally -> removed from ~/.copilot/instructions/evo-shared/
+    await updateSharedSyncPreferences({ evoHome, copilotHome, ignoreId: "exp-always" });
+    assert.equal(fs.existsSync(instrFile), false);
+
+    const listed = listSharedGuidance({ evoHome, copilotHome });
+    assert.equal(listed.items.find((i) => i.id === "exp-always")?.ignored, true);
+    assert.equal(listed.items.find((i) => i.id === "exp-chatbot")?.filteredByRepo, true);
+    assert.equal(listed.items.find((i) => i.id === "exp-sdk")?.filteredByRepo, false);
+    assert.deepEqual(listed.availableRepos, ["org/chatbot-repo", "org/sdk-repo"]);
+
+    // Unignore restores it locally
+    await updateSharedSyncPreferences({ evoHome, copilotHome, unignoreId: "exp-always" });
+    assert.equal(fs.existsSync(instrFile), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
