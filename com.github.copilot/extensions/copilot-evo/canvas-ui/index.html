@@ -280,14 +280,19 @@
             </label>
             <div id="repo-filter-list" class="repo-filter-list hidden"></div>
           </div>
-          <div id="repo-disconnect-row" class="hidden" style="margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-            <label class="checkbox-row" style="margin: 0;">
+          <div id="repo-disconnect-row" class="hidden" style="margin-top: 12px; display: flex; align-items: center; justify-content: flex-end; gap: 8px;">
+            <button id="btn-repo-switch" class="btn btn-xs btn-quiet" type="button">Switch repo</button>
+            <button id="btn-repo-disconnect" class="btn btn-xs btn-danger-quiet" type="button">Disconnect</button>
+          </div>
+          <div id="repo-disconnect-confirm" class="disconnect-box hidden" style="margin-top: 12px;">
+            <p class="help-text" style="margin: 0 0 8px;">Disconnect <strong id="disconnect-repo-name"></strong>?</p>
+            <label class="checkbox-row">
               <input id="input-remove-managed" type="checkbox" checked />
-              <span>Remove managed files on disconnect</span>
+              <span>Remove Evo-managed files from <code>~/.copilot/</code></span>
             </label>
-            <div style="display: flex; gap: 8px;">
-              <button id="btn-repo-switch" class="btn btn-xs btn-quiet" type="button">Switch repo</button>
-              <button id="btn-repo-disconnect" class="btn btn-xs btn-danger-quiet" type="button">Disconnect</button>
+            <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px;">
+              <button id="btn-repo-disconnect-cancel" class="btn btn-xs btn-quiet" type="button">Back</button>
+              <button id="btn-repo-disconnect-confirm" class="btn btn-xs btn-danger-quiet" type="button">Confirm disconnect</button>
             </div>
           </div>
         </div>

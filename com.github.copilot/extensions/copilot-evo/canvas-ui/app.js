@@ -2181,8 +2181,10 @@
     const filterSection = $("repo-sync-filter-section");
     const summary = $("repo-connected-summary");
     const disconnectRow = $("repo-disconnect-row");
+    const disconnectConfirm = $("repo-disconnect-confirm");
     const submitBtn = $("btn-repo-connect");
     const switchBtn = $("btn-repo-switch");
+    disconnectConfirm?.classList.add("hidden");
 
     const scopeEl = $("input-sync-scope");
     if (scopeEl) {
@@ -2209,6 +2211,18 @@
           if (submitBtn) submitBtn.textContent = isHidden ? "Save" : "Connect & Sync";
         };
       }
+      const discName = $("disconnect-repo-name");
+      if (discName) discName.textContent = cfg.repo || "repository";
+      $("input-remove-managed").checked = true;
+      $("btn-repo-disconnect").onclick = () => {
+        disconnectRow.style.display = "none";
+        disconnectConfirm?.classList.remove("hidden");
+      };
+      $("btn-repo-disconnect-cancel").onclick = () => {
+        disconnectConfirm?.classList.add("hidden");
+        disconnectRow.style.display = "flex";
+      };
+      $("btn-repo-disconnect-confirm").onclick = handleDisconnectRepo;
     } else {
       summary.classList.add("hidden");
       connectFields?.classList.remove("hidden");
@@ -3033,7 +3047,6 @@
     });
 
     $("btn-repo-connect").addEventListener("click", handleConnectRepo);
-    $("btn-repo-disconnect").addEventListener("click", handleDisconnectRepo);
 
     $("btn-share-publish").addEventListener("click", handleSharePublish);
     $("btn-share-refine-copilot")?.addEventListener("click", () => {
