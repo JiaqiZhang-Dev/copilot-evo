@@ -251,39 +251,44 @@
     <div id="modal-repo" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-repo-title">
       <div class="modal">
         <div class="modal-head">
-          <h2 id="modal-repo-title">Private Shared Guidance Repository</h2>
+          <h2 id="modal-repo-title">Shared Guidance Repository</h2>
           <button class="btn-close" type="button" data-close-modal="modal-repo" aria-label="Close">×</button>
         </div>
         <div class="modal-body">
-          <p class="help-text">
-            Sync team instructions and skills from a private Git repository into Evo-managed paths under <code>~/.copilot/</code>. User-authored files are never overwritten.
-          </p>
           <div id="repo-connected-summary" class="info-box hidden"></div>
           <div id="repo-modal-error" class="safety-box safety-danger hidden"></div>
-          <label class="field">
-            <span>GitHub repository (<code>owner/repo</code>) or Git URL</span>
-            <input id="input-repo-slug" class="text-input" type="text" placeholder="my-org/team-copilot-guidance" />
-          </label>
-          <label class="checkbox-row">
-            <input id="input-repo-create" type="checkbox" />
-            <span>Create a new private GitHub repository if it does not exist (uses <code>gh</code>)</span>
-          </label>
-          <div id="repo-sync-filter-section" class="disconnect-box">
+          <div id="repo-connect-fields">
+            <p class="help-text">
+              Sync team instructions and skills from a private Git repo into Evo-managed paths under <code>~/.copilot/</code>.
+            </p>
             <label class="field">
-              <span>What to sync into <code>~/.copilot/</code></span>
+              <span>GitHub repository (<code>owner/repo</code>) or Git URL</span>
+              <input id="input-repo-slug" class="text-input" type="text" placeholder="my-org/team-copilot-guidance" />
+            </label>
+            <label class="checkbox-row">
+              <input id="input-repo-create" type="checkbox" />
+              <span>Create a new private GitHub repository if it does not exist</span>
+            </label>
+          </div>
+          <div id="repo-sync-filter-section" class="hidden">
+            <label class="field">
+              <span>Sync scope</span>
               <select id="input-sync-scope" class="text-input">
-                <option value="all">All team items (cross-repo + all repo-targeted)</option>
-                <option value="my-repos">Cross-repo + selected repositories only</option>
+                <option value="all">All team items</option>
+                <option value="my-repos">Cross-repo + selected repos only</option>
               </select>
             </label>
             <div id="repo-filter-list" class="repo-filter-list hidden"></div>
           </div>
-          <div id="repo-disconnect-row" class="disconnect-box hidden">
-            <label class="checkbox-row">
+          <div id="repo-disconnect-row" class="hidden" style="margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+            <label class="checkbox-row" style="margin: 0;">
               <input id="input-remove-managed" type="checkbox" checked />
-              <span>Remove Evo-managed copies from <code>~/.copilot/</code> on disconnect</span>
+              <span>Remove managed files on disconnect</span>
             </label>
-            <button id="btn-repo-disconnect" class="btn btn-danger-quiet" type="button">Disconnect repository</button>
+            <div style="display: flex; gap: 8px;">
+              <button id="btn-repo-switch" class="btn btn-xs btn-quiet" type="button">Switch repo</button>
+              <button id="btn-repo-disconnect" class="btn btn-xs btn-danger-quiet" type="button">Disconnect</button>
+            </div>
           </div>
         </div>
         <div class="modal-foot">

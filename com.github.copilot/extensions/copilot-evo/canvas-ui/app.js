@@ -2173,25 +2173,49 @@
   function openRepoModal() {
     setModalError("repo-modal-error", "");
     const cfg = snapshot?.shared?.config || {};
+    const isConnected = Boolean(snapshot?.shared?.connected);
     $("input-repo-slug").value = cfg.repo || "";
     $("input-repo-create").checked = false;
+
+    const connectFields = $("repo-connect-fields");
+    const filterSection = $("repo-sync-filter-section");
+    const summary = $("repo-connected-summary");
+    const disconnectRow = $("repo-disconnect-row");
+    const submitBtn = $("btn-repo-connect");
+    const switchBtn = $("btn-repo-switch");
+
     const scopeEl = $("input-sync-scope");
     if (scopeEl) {
       scopeEl.value = cfg.syncScope === "my-repos" ? "my-repos" : "all";
       renderRepoFilterList(scopeEl.value, cfg);
       scopeEl.onchange = () => renderRepoFilterList(scopeEl.value, cfg);
     }
-    const summary = $("repo-connected-summary");
-    const disconnectRow = $("repo-disconnect-row");
-    if (snapshot?.shared?.connected) {
+
+    if (isConnected) {
       summary.classList.remove("hidden");
-      summary.innerHTML = `Connected to <strong>${escapeHtml(cfg.repo)}</strong>${
-        cfg.lastSyncCommit ? ` · commit <code>${escapeHtml(cfg.lastSyncCommit.slice(0, 8))}</code>` : ""
+      summary.innerHTML = `<strong>${escapeHtml(cfg.repo)}</strong>${
+        cfg.lastSyncCommit ? ` · <code>${escapeHtml(cfg.lastSyncCommit.slice(0, 7))}</code>` : ""
       }${cfg.lastSyncAt ? ` · synced ${escapeHtml(formatShortDate(cfg.lastSyncAt))}` : ""}`;
+      connectFields?.classList.add("hidden");
+      filterSection?.classList.remove("hidden");
       disconnectRow.classList.remove("hidden");
+      disconnectRow.style.display = "flex";
+      if (submitBtn) submitBtn.textContent = "Save";
+      if (switchBtn) {
+        switchBtn.textContent = "Switch repo";
+        switchBtn.onclick = () => {
+          const isHidden = connectFields?.classList.toggle("hidden");
+          switchBtn.textContent = isHidden ? "Switch repo" : "Hide repo input";
+          if (submitBtn) submitBtn.textContent = isHidden ? "Save" : "Connect & Sync";
+        };
+      }
     } else {
       summary.classList.add("hidden");
+      connectFields?.classList.remove("hidden");
+      filterSection?.classList.add("hidden");
       disconnectRow.classList.add("hidden");
+      disconnectRow.style.display = "none";
+      if (submitBtn) submitBtn.textContent = "Connect & Sync";
     }
     openModal("modal-repo");
   }
@@ -2207,6 +2231,7 @@
       return;
     }
     const btn = $("btn-repo-connect");
+    const prevLabel = btn.textContent;
     btn.disabled = true;
     btn.textContent = "Saving…";
     try {
@@ -2218,13 +2243,13 @@
       await apiPost("/api/shared/preferences", { syncScope, subscribedRepos });
       closeModal("modal-repo");
       await loadSnapshot();
-      showToast(sameConnected ? "Updated shared sync filter." : `Connected and synced ${repo}.`);
+      showToast(sameConnected ? "Updated sync settings." : `Connected and synced ${repo}.`);
     } catch (err) {
       setModalError("repo-modal-error", err.message);
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Connect & Sync";
+      btn.textContent = prevLabel;
     }
   }
 
