@@ -39,6 +39,9 @@ Follow `docs/design.md` when designing or extending features:
 - **Keep sharing non-destructive:** Sharing creates and sanitizes an editable copy without modifying or deleting original Copilot Memory entries.
 - **Isolate mining and graduation in dedicated sessions:** Run session-history mining and repository graduation in new dedicated sessions rather than active work sessions. Store mining watermarks (`sessionId`, `lastTimestamp`, `turnOffset`, `importedExternalIds`) strictly locally and never sync them to Git. Keep open or draft graduation pull requests `pending` until merged.
 - **Report platform limitations honestly:** Never silently fall back to an alternative store or silently change scope when a platform capability or CLI command (`copilot memories import`, `gh`) is unavailable.
+- **Keep users passive:** Prefer automatic detection (such as `my-repos` active repository discovery via `collectKnownRepositories`) and non-intrusive cues over requiring manual memory management.
+- **Copilot CLI + Desktop Canvas parity:** Expose every new feature, configuration option, and status field in both the Canvas UI (`canvas-server.mjs`, `canvas-ui/`) and Copilot CLI (`evo_*` tools in `extension.mjs` and `/evo-*` commands).
+- **`ask_user` option ordering:** Place the safe/default choice first when setting a `default` (such as `keep` before `refine`), and omit `default` when no option should be pre-selected.
 
 ## Commands and verification
 
@@ -67,6 +70,8 @@ npm test
 
 - **Zero external runtime dependencies:** Use only Node.js built-ins (`node:*`) and `@github/copilot-sdk/extension` supplied by the Copilot host. Do not add third-party dependencies to `package.json` without explicit approval.
 - **Preserve sanitization and leak checks:** Never weaken `redactString`, `fullLeakCheck`, environment-variable secret detection, `isValidationCommandAllowed`, or `normalizeEvidenceLink` in `sanitize.mjs`. Cover any sanitization change with regression tests in `test/sanitize.test.mjs`.
+- **Zero PII in `usage/<login>.json`:** Store only `{ recalls, upvotes, downvotes, lastUsedAt }` keyed by experience ID and opaque `deviceId`—never `sessionId`, `sessionName`, `repository`, or `reason`.
+- **Dangling symlink & lock safety:** Always call `isSymlinkSafe(p)` directly without gating on `fs.existsSync(p)`, and guard shared repository mutations inside `withRepoLock`.
 - **Keep Canvas loopback-only and authenticated:** Bind `canvas-server.mjs` strictly to `127.0.0.1`, validate mutation tokens with `timingSafeEqual`, enforce `safeUiFilePath` path-traversal protection and `no-store`/`nosniff`/`no-referrer` security headers, enforce strict CSP (`script-src 'self'` with zero inline scripts or inline handlers), and block cross-site mutating requests.
 - **Stay cross-platform:** Support both Windows and POSIX environments; build paths with `node:path` and `os.homedir()`, and invoke `git`/`gh`/`copilot` via `execFile` / `execFileSync` argument arrays instead of shell string interpolation.
 
@@ -74,7 +79,7 @@ npm test
 
 - **Match existing patterns:** Inspect sibling helpers, tests, and Canvas endpoints before adding new code rather than introducing one-off abstractions.
 - **Keep comments short and purposeful:** Add brief comments only where intent or invariants are non-obvious.
-- **Keep versions synchronized:** When cutting a release, update `package.json`, `plugin.json`, `skills/copilot-evo/SKILL.md`, `EXTENSION_VERSION` in `com.github.copilot/extensions/copilot-evo/extension.mjs`, and `CHANGELOG.md` together.
+- **Keep versions synchronized:** Bump `version` in `package.json`, `plugin.json`, `skills/copilot-evo/SKILL.md`, and `EXTENSION_VERSION` in `com.github.copilot/extensions/copilot-evo/extension.mjs`, and update `CHANGELOG.md` on feature or fix PRs.
 - **Reload after plugin edits:** When testing changes against a running Copilot instance, reload extensions after modifying files under `com.github.copilot/` so the runtime picks them up.
 - **Markdown style:** Write documentation as the current state in present tense without narrating intermediate history, and keep paragraphs and list items on single unwrapped lines with no hard line breaks.
 - **Commit messages:** Use conventional commit prefixes (`feat:`, `fix:`, `docs:`, `chore:`, `test:`).

@@ -55,7 +55,7 @@ Run `/evo-canvas` in **Copilot App** or **Copilot CLI** (or open **`+` → `Canv
 
 ### 3. Connect a private shared guidance repository
 
-In **Copilot App**, click **Connect repo** in the top-right corner, enter a private GitHub repository (`owner/repo` or Git URL), and connect an existing repo or create a new private repository via `gh`. In **Copilot CLI**, run `/evo-sync` to do the same interactively. Teammates with repository access automatically receive shared instructions and skills synced passively into Evo-managed paths under `~/.copilot/`.
+In **Copilot App**, click **Sync** (or **Connect repo**) in the top-right corner, enter a private GitHub repository (`owner/repo` or Git URL), and connect an existing repo or create a new private repository via `gh`. In **Copilot CLI**, run `/evo-sync` to do the same interactively. By default (`my-repos` sync scope), cross-repo rules and skills for repositories you actively work on (auto-detected from your local Copilot sessions) are synced passively into Evo-managed paths under `~/.copilot/`, and you can customize `subscribedRepos` / `excludedRepos` or switch to **All team items** anytime.
 
 <p align="center">
   <img src="docs/images/quickstart-step3.png" width="68%" alt="Connect or create a private team repository in Copilot Evo" />
@@ -104,7 +104,7 @@ In **Copilot App**, click **Connect repo** in the top-right corner, enter a priv
 | --- | --- |
 | `/evo-canvas` | Open the **Copilot Evo** dashboard (**Memories**, **Local**, **Shared**, and **Events**) in Copilot App or Copilot CLI |
 | `/evo-list` | Preview locally observed Copilot Memories (and open AI proposals), personal `~/.copilot/` Local guidance, and synced Shared guidance in chat |
-| `/evo-sync` | Connect, create, sync, inspect conflicts, or disconnect the private shared guidance Git repository |
+| `/evo-sync` | Connect, create, sync, configure repo filters (`syncScope`, `subscribedRepos`, `excludedRepos`), inspect conflicts, or disconnect the private shared guidance Git repository |
 | `/evo-share` | Share a sanitized copy of an observed Copilot Memory or personal `~/.copilot/` instruction/skill to the connected team repo |
 | `/evo-graduate` | Graduate a proven memory or shared item into `~/.copilot/` (personal) or a target repository's `.github/` assets via PR |
 | `/evo-mine` | Incrementally mine recent local sessions and import approved memories via `copilot memories import` |
@@ -115,11 +115,11 @@ In **Copilot App**, click **Connect repo** in the top-right corner, enter a priv
 
 Open `/evo-canvas` for a four-tab workspace:
 
-- **Memories**: Browse observed `User` and `Repository` Copilot memories (synced live from cloud when authenticated and sorted by highest score by default) with repository and signal filters, local `vote_memory` counts, AI graduation and revision proposals, links to personal and repository GitHub Memory Settings, non-destructive **Share with team**, **Graduate to local** (for user memories), and **Graduate to repo** (for repository memories).
+- **Memories**: Browse observed `User` and `Repository` Copilot memories (synced live from cloud when authenticated and sorted by newest by default) with repository and signal filters (**Ready to graduate**, **Needs review**, **Downvoted**, **Graduated**, **Shared**, **Voted**), local `vote_memory` counts, AI graduation and revision proposals, links to personal and repository GitHub Memory Settings, non-destructive **Share with team**, **Graduate to local** (for user memories), and **Graduate to repo** (for repository memories).
 - **Local**: Browse personal `~/.copilot/` instructions (`copilot-instructions.md`, `instructions/*.md`) and skills (`skills/*/SKILL.md` with `references/*.md`), excluding Evo-managed synced Shared items, with an inline Copilot edit hint bar, **Share with team**, and confirmation-gated **Delete**.
-- **Shared**: Manage your connected private shared guidance repository, inspect synced path-scoped instructions, always-on rules, cross-repo skills, and repo-targeted skills (`references/*.md`), check managed-path conflict notices, edit or remove items with explicit confirmation, and launch repository graduation PRs.
+- **Shared**: Manage your connected private shared guidance repository (including **Sync scope** filtering for active repositories), inspect synced path-scoped instructions, always-on rules, cross-repo skills, and repo-targeted skills (`references/*.md`), view opt-in team vote/recall breakdowns (`usage/<user>.json`), check managed-path conflict notices, edit or remove items with explicit confirmation, and launch repository graduation PRs.
 - **Events**: View a chronological stream of observed memory saves, votes, graduations, and session mining runs.
-- **Header controls**: Switch proactive memory capture mode (`Passive` / `Balanced (Default)` / `Aggressive`), sync or connect your shared repo, and open the **Mine** menu (`Mine now` across unmined sessions, or configure a personal recurring mining schedule) without interrupting your active coding conversation.
+- **Header controls**: Switch proactive memory capture mode (`Passive` / `Balanced (Default)` / `Aggressive`), sync or configure your shared repo, open the **Mine** menu (`Mine now` across unmined sessions, or configure a personal recurring mining schedule), and see hourly plugin update notifications without interrupting your active coding conversation.
 
 ## Workflows
 
