@@ -2158,7 +2158,14 @@
     listEl.classList.toggle("hidden", syncScope !== "my-repos");
     const activeRepos = new Set((snapshot?.repositories || []).map((r) => String(r || "").toLowerCase()));
     const allRepos = Array.from(
-      new Set([...(snapshot?.shared?.availableRepos || []), ...(snapshot?.repositories || [])].filter(Boolean))
+      new Set(
+        [
+          ...(snapshot?.shared?.availableRepos || []),
+          ...(snapshot?.repositories || []),
+          ...(Array.isArray(cfg?.subscribedRepos) ? cfg.subscribedRepos : []),
+          ...(Array.isArray(cfg?.excludedRepos) ? cfg.excludedRepos : []),
+        ].filter(Boolean)
+      )
     ).sort((a, b) => a.localeCompare(b));
     if (!allRepos.length) {
       listEl.innerHTML = `<span class="help-text">No repository-targeted items or local repositories detected yet.</span>`;

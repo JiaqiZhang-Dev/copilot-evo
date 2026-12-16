@@ -176,10 +176,15 @@ export function createEvoCanvasServer({
       evoHome: resolvedEvoHome,
       maxSessions: 150,
     });
+    const repositories = collectKnownRepositories({
+      evoHome: resolvedEvoHome,
+      copilotHome: resolvedCopilotHome,
+      sessionStateDir: resolvedSessionStateDir,
+    });
     const shared = listSharedGuidance({
       evoHome: resolvedEvoHome,
       copilotHome: resolvedCopilotHome,
-      knownRepos: observedMemories.repositories || [],
+      knownRepos: repositories,
     });
     const localAssets = listLocalAssets({
       copilotHome: resolvedCopilotHome,
@@ -216,6 +221,7 @@ export function createEvoCanvasServer({
       copilotHome: resolvedCopilotHome,
       currentRepo: getCurrentRepo(),
       currentSession: getSessionInfo(),
+      repositories,
       pluginUpdate,
       observedMemories,
       localAssets,

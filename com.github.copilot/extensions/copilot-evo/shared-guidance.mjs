@@ -18,6 +18,7 @@ import {
 } from "./common.mjs";
 import { fullLeakCheck, normalizeEvidenceLink, redactString } from "./sanitize.mjs";
 import { recordActivityEvent } from "./local-assets.mjs";
+import { collectKnownRepositories } from "./memory-observer.mjs";
 
 export const ARTIFACT_TYPES = [
   "path-scoped-instruction",
@@ -1088,7 +1089,10 @@ export function reconcileManagedLocalPaths({ evoHome, copilotHome, repoPath, rep
   const skillsRoot = getManagedSkillsRoot(resolvedCopilotHome);
   const prevManifest = readSharedManifest(resolvedEvoHome);
   const prevManagedSkills = new Set(prevManifest.managedSkills || []);
-  const filterState = buildSyncFilterState(readSharedConfig(resolvedEvoHome), knownRepos);
+  const effectiveKnownRepos = Array.isArray(knownRepos)
+    ? knownRepos
+    : collectKnownRepositories({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome });
+  const filterState = buildSyncFilterState(readSharedConfig(resolvedEvoHome), effectiveKnownRepos);
 
   const stats = {
     instructionsAdded: 0,
@@ -1317,13 +1321,15 @@ export function validateSharedRelativePath(relativePath) {
 function inferTargetRepoFromSkill(frontmatter, body) {
   const explicit = normalizeRepoSlug(frontmatter.repository || frontmatter.repo || "");
   if (explicit) return explicit;
-  const searchArea = `${frontmatter.description || ""}\n${String(body || "").slice(0, 600)}`;
-  REPO_SLUG_IN_TEXT_RE.lastIndex = 0;
-  let match;
-  while ((match = REPO_SLUG_IN_TEXT_RE.exec(searchArea)) !== null) {
-    const candidate = match[1];
-    if (/^(?:instructions|skills|references|github|copilot|docs|src|test)\//i.test(candidate)) continue;
-    const slug = normalizeRepoSlug(candidate);
+  const desc = String(frontmatter.description || "");
+  const explicitMarker = desc.match(/(?:\(Repo:\s*|\bTarget repo:\s*|\bin\s+)([A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*)\b/i);
+  if (explicitMarker) {
+    const slug = normalizeRepoSlug(explicitMarker[1]);
+    if (slug) return slug;
+  }
+  const bodyMarker = String(body || "").slice(0, 600).match(/(?:\(Repo:\s*|\bTarget repo:\s*)([A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*)\b/i);
+  if (bodyMarker) {
+    const slug = normalizeRepoSlug(bodyMarker[1]);
     if (slug) return slug;
   }
   return "";
@@ -1435,7 +1441,7 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
       title: frontmatter.name || extractFirstHeading(body) || humanizeSlug(path.basename(rel)),
       description: frontmatter.description || "",
       applyTo: applyTo || "**",
-      targetRepo: "",
+      targetRepo: normalizeRepoSlug(frontmatter.repository || frontmatter.repo || "") || "",
       author: String(frontmatter.author || frontmatter.contributor || gitAuthorByRel.get(relativePath) || "").trim(),
       relativePath,
       localPath,
@@ -1536,7 +1542,10 @@ export function listSharedGuidance({ evoHome, copilotHome, query = "", artifactT
 
   filtered.sort((a, b) => (a.title || a.relativePath).localeCompare(b.title || b.relativePath));
 
-  const filterState = buildSyncFilterState(config, knownRepos);
+  const effectiveKnownRepos = Array.isArray(knownRepos)
+    ? knownRepos
+    : collectKnownRepositories({ evoHome: resolvedEvoHome, copilotHome: resolvedCopilotHome });
+  const filterState = buildSyncFilterState(config, effectiveKnownRepos);
   const availableRepos = Array.from(
     new Set(items.map((item) => String(item.targetRepo || "").trim()).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b));
