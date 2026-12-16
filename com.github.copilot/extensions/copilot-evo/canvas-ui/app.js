@@ -514,7 +514,14 @@
 
   function getScopedSharedBase() {
     const list = snapshot?.shared?.items || [];
+    const showMutedOnly = state.sharedSignal === "muted";
     return list.filter((item) => {
+      if (item.filteredByRepo) return false;
+      if (showMutedOnly) {
+        if (!item.ignored) return false;
+      } else if (item.ignored) {
+        return false;
+      }
       const isRepo = Boolean(item.targetRepo);
       if (state.sharedScope === "cross-repo" && isRepo) return false;
       if (state.sharedScope === "repo" && !isRepo) return false;
@@ -560,8 +567,10 @@
     const left = $("shared-subbar-left");
     const repoSelect = $("shared-repo-filter");
     const allShared = snapshot?.shared?.items || [];
+    const activeShared = allShared.filter((i) => !i.ignored && !i.filteredByRepo);
+    const mutedCount = allShared.filter((i) => i.ignored && !i.filteredByRepo).length;
     const repoCounts = new Map();
-    for (const item of allShared) {
+    for (const item of activeShared) {
       if (!item.targetRepo) continue;
       repoCounts.set(item.targetRepo, (repoCounts.get(item.targetRepo) || 0) + 1);
     }
@@ -581,6 +590,7 @@
     const downvotedCount = base.filter((i) => (Number(i.downvotes) || 0) > 0).length;
 
     if (state.sharedSignal === "downvoted" && downvotedCount === 0) state.sharedSignal = "all";
+    if (state.sharedSignal === "muted" && mutedCount === 0) state.sharedSignal = "all";
 
     const chips = [
       `<button class="chip${state.sharedSignal === "all" ? " active" : ""}" type="button" data-shared-signal="all">All</button>`,
@@ -589,6 +599,11 @@
     if (downvotedCount > 0 || state.sharedSignal === "downvoted") {
       chips.push(
         `<button class="chip${state.sharedSignal === "downvoted" ? " active" : ""}" type="button" data-shared-signal="downvoted" title="Show shared items downvoted locally">Downvoted <span class="chip-count">${downvotedCount}</span></button>`
+      );
+    }
+    if (mutedCount > 0 || state.sharedSignal === "muted") {
+      chips.push(
+        `<button class="chip${state.sharedSignal === "muted" ? " active" : ""}" type="button" data-shared-signal="muted" title="Show individually muted shared items">Muted <span class="chip-count">${mutedCount}</span></button>`
       );
     }
     left.innerHTML = chips.join("");
@@ -738,9 +753,10 @@
     telemetry.textContent = parts.join(" · ");
     telemetry.title = telemetry.textContent;
 
+    const activeSharedCount = (snapshot.shared?.items || []).filter((i) => !i.ignored && !i.filteredByRepo).length;
     $("count-memories").textContent = String(counts.memories);
     $("count-local").textContent = String(localCount);
-    $("count-shared").textContent = String(counts.shared);
+    $("count-shared").textContent = String(snapshot.shared?.connected ? activeSharedCount : counts.shared);
     $("count-events").textContent = String(counts.events || 0);
     $("conflict-dot").classList.toggle("hidden", !(counts.conflicts > 0));
 
@@ -1396,9 +1412,7 @@
           ? `<span class="status-tag"><span class="status-dot is-warn"></span>Conflict</span>`
           : item.ignored
             ? `<span class="status-tag" title="Muted locally — skipped from ~/.copilot/"><span class="status-dot"></span>Muted</span>`
-            : item.filteredByRepo
-              ? `<span class="status-tag" title="Skipped by repository sync filter"><span class="status-dot"></span>Filtered</span>`
-              : "";
+            : "";
         const score = computeSharedScore(item);
         const up = Number(item.upvotes) || 0;
         const down = Number(item.downvotes) || 0;
