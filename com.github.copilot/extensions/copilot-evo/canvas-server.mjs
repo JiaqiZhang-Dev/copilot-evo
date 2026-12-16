@@ -34,6 +34,7 @@ import {
   loadGraduations,
   loadMemoryProposals,
   planUserGraduation,
+  recordSharedMemoryGraduation,
   refreshRepoGraduationPrStatus,
 } from "./graduation.mjs";
 import {
@@ -416,6 +417,13 @@ export function createEvoCanvasServer({
         });
         if (result?.ok && body.memoryId) {
           clearMemoryProposal({ evoHome: resolvedEvoHome, memoryId: String(body.memoryId) });
+          recordSharedMemoryGraduation({
+            evoHome: resolvedEvoHome,
+            copilotHome: resolvedCopilotHome,
+            memoryId: String(body.memoryId),
+            relativePath: body.relativePath || result.relativePath || "",
+            repository: body.targetRepo || "",
+          });
         }
       } else if (reqUrl.pathname === "/api/shared/update") {
         result = await updateSharedGuidanceItem({
@@ -429,6 +437,13 @@ export function createEvoCanvasServer({
         });
         if (result?.ok && body.memoryId) {
           clearMemoryProposal({ evoHome: resolvedEvoHome, memoryId: String(body.memoryId) });
+          recordSharedMemoryGraduation({
+            evoHome: resolvedEvoHome,
+            copilotHome: resolvedCopilotHome,
+            memoryId: String(body.memoryId),
+            relativePath: body.relativePath || result.relativePath || "",
+            repository: body.targetRepo || "",
+          });
         }
       } else if (reqUrl.pathname === "/api/shared/remove") {
         result = await removeSharedGuidanceItem({

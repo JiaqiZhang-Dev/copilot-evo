@@ -71,6 +71,38 @@ function saveGraduations(evoHome, records) {
   });
 }
 
+export function recordSharedMemoryGraduation({
+  evoHome,
+  copilotHome,
+  memoryId,
+  relativePath,
+  repository = "",
+} = {}) {
+  const resolvedEvoHome = getEvoHome(evoHome, copilotHome);
+  const sourceId = String(memoryId || "").trim();
+  const targetRelativePath = String(relativePath || "").trim();
+  if (!sourceId || !targetRelativePath) return { ok: false };
+  const state = loadGraduations(resolvedEvoHome);
+  const existingIdx = state.records.findIndex(
+    (r) => r.path === "shared-team" && r.sourceId === sourceId && r.targetRelativePath === targetRelativePath
+  );
+  const now = new Date().toISOString();
+  const record = {
+    id: existingIdx >= 0 ? state.records[existingIdx].id : `grad-shared-${crypto.randomBytes(4).toString("hex")}`,
+    path: "shared-team",
+    sourceType: "memory",
+    sourceId,
+    targetRelativePath,
+    repository: String(repository || "").trim(),
+    status: "shared",
+    createdAt: existingIdx >= 0 ? state.records[existingIdx].createdAt : now,
+    appliedAt: now,
+  };
+  const next = existingIdx >= 0 ? state.records.filter((_, i) => i !== existingIdx) : state.records;
+  saveGraduations(resolvedEvoHome, [record, ...next]);
+  return { ok: true, record };
+}
+
 export function loadMemoryProposals(evoHome) {
   const loaded = readJsonSafe(proposalsPath(evoHome), null);
   return {

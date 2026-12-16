@@ -277,7 +277,7 @@
 
   function isMemoryGraduatedOrPending(memory) {
     return getGraduationsForMemory(memory.id).some(
-      (g) => g.status === "applied" || g.status === "merged" || g.status === "pending"
+      (g) => g.status === "applied" || g.status === "merged" || g.status === "pending" || g.status === "shared"
     );
   }
 
@@ -933,8 +933,10 @@
         const openProposal = getOpenProposalForMemory(m.id);
         const gradPill = grads.some((g) => g.status === "merged" || g.status === "applied")
           ? `<span class="status-tag"><span class="status-dot is-ok"></span>Graduated</span>`
-          : grads.some((g) => g.status === "pending")
-            ? `<span class="status-tag"><span class="status-dot is-warn"></span>PR pending</span>`
+          : grads.some((g) => g.status === "shared")
+            ? `<span class="status-tag"><span class="status-dot is-ok"></span>Shared</span>`
+            : grads.some((g) => g.status === "pending")
+              ? `<span class="status-tag"><span class="status-dot is-warn"></span>PR pending</span>`
             : openProposal && openProposal.kind === "revise"
               ? `<span class="status-tag is-revise" title="${escapeHtml(openProposal.reason || "Proposed for review")}">${openProposal.target === "delete" ? "Delete" : "Update"}</span>`
               : openProposal && openProposal.kind === "graduate"
@@ -1185,7 +1187,7 @@
                ${grads
                  .map((g) => {
                    const statusClass =
-                     g.status === "applied" || g.status === "merged"
+                     g.status === "applied" || g.status === "merged" || g.status === "shared"
                        ? "pill-green"
                        : g.status === "pending"
                          ? "pill-warn"
@@ -2189,7 +2191,7 @@
 
     const scopeEl = $("input-sync-scope");
     if (scopeEl) {
-      scopeEl.value = cfg.syncScope === "my-repos" ? "my-repos" : "all";
+      scopeEl.value = cfg.syncScope === "all" ? "all" : "my-repos";
       renderRepoFilterList(scopeEl.value, cfg);
       scopeEl.onchange = () => renderRepoFilterList(scopeEl.value, cfg);
     }

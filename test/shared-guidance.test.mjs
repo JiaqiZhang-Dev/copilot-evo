@@ -237,6 +237,12 @@ test("shared guidance syncs across two users, protects user-authored files, and 
     });
     assert.equal(pub4b.ok, true, pub4b.error);
 
+    await updateSharedSyncPreferences({
+      evoHome: userAEvo,
+      copilotHome: userACopilot,
+      syncScope: "all",
+    });
+
     // Verify User A managed paths synced and personal files untouched
     const instrDirA = getManagedInstructionsDir(userACopilot);
     const skillsRootA = getManagedSkillsRoot(userACopilot);
@@ -287,6 +293,7 @@ test("shared guidance syncs across two users, protects user-authored files, and 
       fs.existsSync(path.join(getManagedInstructionsDir(userBCopilot), "markdown-formatting.instructions.md")),
       true
     );
+    await updateSharedSyncPreferences({ evoHome: userBEvo, copilotHome: userBCopilot, syncScope: "all" });
     assert.equal(
       fs.existsSync(path.join(getManagedSkillsRoot(userBCopilot), "tcgc-minimal-diff", "SKILL.md")),
       true
@@ -418,6 +425,7 @@ test("native v2 shared skills and instructions track per-ID votes and skill reca
       repoPath: cloneDir,
     });
     assert.equal(conn.ok, true, conn.error);
+    await updateSharedSyncPreferences({ evoHome, copilotHome, syncScope: "all" });
 
     const instrPath = path.join(getManagedInstructionsDir(copilotHome), "concise-pr.instructions.md");
     const skillPath = path.join(getManagedSkillsRoot(copilotHome), "typespec-emitter-bump", "SKILL.md");
@@ -1064,10 +1072,16 @@ test("updateSharedSyncPreferences filters by subscribed repos and per-item ignor
     configureGitUser(cloneDir);
 
     await connectSharedRepo({ evoHome, copilotHome, repo: bareDir, repoPath: cloneDir });
+    // Default syncScope is my-repos (no knownRepos yet -> repo-targeted skills skipped)
     const instrFile = path.join(getManagedInstructionsDir(copilotHome), "always.instructions.md");
     const chatbotSkill = path.join(getManagedSkillsRoot(copilotHome), "chatbot-deploy", "SKILL.md");
     const sdkSkill = path.join(getManagedSkillsRoot(copilotHome), "sdk-release", "SKILL.md");
     assert.equal(fs.existsSync(instrFile), true);
+    assert.equal(fs.existsSync(chatbotSkill), false);
+    assert.equal(fs.existsSync(sdkSkill), false);
+
+    // Switching to syncScope: "all" syncs all repo-targeted skills
+    await updateSharedSyncPreferences({ evoHome, copilotHome, syncScope: "all" });
     assert.equal(fs.existsSync(chatbotSkill), true);
     assert.equal(fs.existsSync(sdkSkill), true);
 

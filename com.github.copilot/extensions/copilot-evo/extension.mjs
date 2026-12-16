@@ -62,6 +62,7 @@ import {
   PROPOSAL_KINDS,
   PROPOSAL_TARGETS,
   recordMemoryProposal,
+  recordSharedMemoryGraduation,
   refreshRepoGraduationPrStatus,
   REPO_GRADUATION_TARGETS,
   updateRepoGraduationStatus,
@@ -806,7 +807,16 @@ const session = await joinSession({
             confirm: Boolean(args.confirm),
           });
           if (res.ok) {
-            if (args.memoryId) clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+            if (args.memoryId) {
+              clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+              recordSharedMemoryGraduation({
+                evoHome,
+                copilotHome,
+                memoryId: args.memoryId,
+                relativePath: args.relativePath || res.relativePath || "",
+                repository: args.targetRepo || "",
+              });
+            }
             canvasServer.broadcastUpdate("shared_published");
           }
           return JSON.stringify(res, null, 2);
@@ -822,7 +832,16 @@ const session = await joinSession({
             confirm: Boolean(args.confirm),
           });
           if (res.ok) {
-            if (args.memoryId) clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+            if (args.memoryId) {
+              clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+              recordSharedMemoryGraduation({
+                evoHome,
+                copilotHome,
+                memoryId: args.memoryId,
+                relativePath: args.relativePath || res.relativePath || "",
+                repository: args.targetRepo || "",
+              });
+            }
             canvasServer.broadcastUpdate("shared_updated");
           }
           return JSON.stringify(res, null, 2);

@@ -778,7 +778,7 @@ export function readSharedConfig(evoHome) {
     lastSyncAt: "",
     lastSyncCommit: "",
     lastSyncError: "",
-    syncScope: "all",
+    syncScope: "my-repos",
     subscribedRepos: [],
     excludedRepos: [],
     ignoredIds: [],
@@ -788,7 +788,7 @@ export function readSharedConfig(evoHome) {
 }
 
 function buildSyncFilterState(config, knownRepos = null) {
-  const syncScope = config?.syncScope === "my-repos" ? "my-repos" : "all";
+  const syncScope = config?.syncScope === "all" ? "all" : "my-repos";
   const ignoredSet = new Set(
     (Array.isArray(config?.ignoredIds) ? config.ignoredIds : [])
       .map((v) => String(v || "").trim())
