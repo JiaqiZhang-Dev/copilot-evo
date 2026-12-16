@@ -275,10 +275,18 @@
     return String(a || "").localeCompare(String(b || ""), undefined, { sensitivity: "base" });
   }
 
-  function isMemoryGraduatedOrPending(memory) {
+  function isMemoryShared(memory) {
+    return getGraduationsForMemory(memory.id).some((g) => g.status === "shared");
+  }
+
+  function isMemoryGraduatedOnly(memory) {
     return getGraduationsForMemory(memory.id).some(
       (g) => g.status === "applied" || g.status === "merged" || g.status === "pending"
     );
+  }
+
+  function isMemoryGraduatedOrPending(memory) {
+    return isMemoryGraduatedOnly(memory) || isMemoryShared(memory);
   }
 
   function computeMemoryScore(m) {
@@ -418,7 +426,8 @@
       if (state.signal === "revise" && !isReviseProposal(m)) return false;
       if (state.signal === "voted" && !((m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0)) return false;
       if (state.signal === "downvoted" && !(m.observedDownvotes > 0)) return false;
-      if (state.signal === "graduated" && !isMemoryGraduatedOrPending(m)) return false;
+      if (state.signal === "graduated" && !isMemoryGraduatedOnly(m)) return false;
+      if (state.signal === "shared" && !isMemoryShared(m)) return false;
       if (!q) return true;
       const citeText = Array.isArray(m.citations) ? m.citations.join(" ") : String(m.citations || "");
       const hay = `${m.subject} ${m.fact} ${m.reason} ${m.repository || ""} ${citeText}`.toLowerCase();
@@ -515,6 +524,7 @@
   function getScopedSharedBase() {
     const list = snapshot?.shared?.items || [];
     return list.filter((item) => {
+      if (item.filteredByRepo) return false;
       const isRepo = Boolean(item.targetRepo);
       if (state.sharedScope === "cross-repo" && isRepo) return false;
       if (state.sharedScope === "repo" && !isRepo) return false;
@@ -560,8 +570,9 @@
     const left = $("shared-subbar-left");
     const repoSelect = $("shared-repo-filter");
     const allShared = snapshot?.shared?.items || [];
+    const activeShared = allShared.filter((i) => !i.filteredByRepo);
     const repoCounts = new Map();
-    for (const item of allShared) {
+    for (const item of activeShared) {
       if (!item.targetRepo) continue;
       repoCounts.set(item.targetRepo, (repoCounts.get(item.targetRepo) || 0) + 1);
     }
@@ -630,13 +641,15 @@
     const reviseProposalCount = base.filter((m) => isReviseProposal(m)).length;
     const votedCount = base.filter((m) => (m.observedUpvotes || 0) > 0 || (m.observedDownvotes || 0) > 0).length;
     const downvotedCount = base.filter((m) => (m.observedDownvotes || 0) > 0).length;
-    const gradCount = base.filter((m) => isMemoryGraduatedOrPending(m)).length;
+    const gradCount = base.filter((m) => isMemoryGraduatedOnly(m)).length;
+    const sharedCount = base.filter((m) => isMemoryShared(m)).length;
 
     // Reset stale signal filter if no items exist for it.
     if (state.signal === "graduate" && gradProposalCount === 0) state.signal = "all";
     if (state.signal === "revise" && reviseProposalCount === 0) state.signal = "all";
     if (state.signal === "downvoted" && downvotedCount === 0) state.signal = "all";
     if (state.signal === "graduated" && gradCount === 0) state.signal = "all";
+    if (state.signal === "shared" && sharedCount === 0) state.signal = "all";
 
     const buildSignalChips = (includeAllChip) => {
       const chips = [];
@@ -655,11 +668,6 @@
           `<button class="chip${state.signal === "revise" ? " active" : ""}" type="button" data-signal="revise" title="Downvoted memories with an AI proposal to update or delete">Needs review <span class="chip-count">${reviseProposalCount}</span></button>`
         );
       }
-      if (votedCount > 0 || state.signal === "voted") {
-        chips.push(
-          `<button class="chip${state.signal === "voted" ? " active" : ""}" type="button" data-signal="voted" title="Show memories with local votes">Voted <span class="chip-count">${votedCount}</span></button>`
-        );
-      }
       if (downvotedCount > 0) {
         chips.push(
           `<button class="chip${state.signal === "downvoted" ? " active" : ""}" type="button" data-signal="downvoted" title="Show memories downvoted locally">Downvoted <span class="chip-count">${downvotedCount}</span></button>`
@@ -668,6 +676,16 @@
       if (gradCount > 0) {
         chips.push(
           `<button class="chip${state.signal === "graduated" ? " active" : ""}" type="button" data-signal="graduated">Graduated <span class="chip-count">${gradCount}</span></button>`
+        );
+      }
+      if (sharedCount > 0) {
+        chips.push(
+          `<button class="chip${state.signal === "shared" ? " active" : ""}" type="button" data-signal="shared">Shared <span class="chip-count">${sharedCount}</span></button>`
+        );
+      }
+      if (votedCount > 0 || state.signal === "voted") {
+        chips.push(
+          `<button class="chip${state.signal === "voted" ? " active" : ""}" type="button" data-signal="voted" title="Show memories with local votes">Voted <span class="chip-count">${votedCount}</span></button>`
         );
       }
       return chips.join("");
@@ -738,9 +756,10 @@
     telemetry.textContent = parts.join(" · ");
     telemetry.title = telemetry.textContent;
 
+    const activeSharedCount = (snapshot.shared?.items || []).filter((i) => !i.ignored && !i.filteredByRepo).length;
     $("count-memories").textContent = String(counts.memories);
     $("count-local").textContent = String(localCount);
-    $("count-shared").textContent = String(counts.shared);
+    $("count-shared").textContent = String(snapshot.shared?.connected ? activeSharedCount : counts.shared);
     $("count-events").textContent = String(counts.events || 0);
     $("conflict-dot").classList.toggle("hidden", !(counts.conflicts > 0));
 
@@ -930,8 +949,10 @@
         const openProposal = getOpenProposalForMemory(m.id);
         const gradPill = grads.some((g) => g.status === "merged" || g.status === "applied")
           ? `<span class="status-tag"><span class="status-dot is-ok"></span>Graduated</span>`
-          : grads.some((g) => g.status === "pending")
-            ? `<span class="status-tag"><span class="status-dot is-warn"></span>PR pending</span>`
+          : grads.some((g) => g.status === "shared")
+            ? `<span class="status-tag"><span class="status-dot is-ok"></span>Shared</span>`
+            : grads.some((g) => g.status === "pending")
+              ? `<span class="status-tag"><span class="status-dot is-warn"></span>PR pending</span>`
             : openProposal && openProposal.kind === "revise"
               ? `<span class="status-tag is-revise" title="${escapeHtml(openProposal.reason || "Proposed for review")}">${openProposal.target === "delete" ? "Delete" : "Update"}</span>`
               : openProposal && openProposal.kind === "graduate"
@@ -1182,7 +1203,7 @@
                ${grads
                  .map((g) => {
                    const statusClass =
-                     g.status === "applied" || g.status === "merged"
+                     g.status === "applied" || g.status === "merged" || g.status === "shared"
                        ? "pill-green"
                        : g.status === "pending"
                          ? "pill-warn"
@@ -2131,23 +2152,104 @@
   }
 
   // ---- Shared Repo Modal ----
+  function renderRepoFilterList(syncScope, cfg) {
+    const listEl = $("repo-filter-list");
+    if (!listEl) return;
+    listEl.classList.toggle("hidden", syncScope !== "my-repos");
+    const activeRepos = new Set((snapshot?.repositories || []).map((r) => String(r || "").toLowerCase()));
+    const allRepos = Array.from(
+      new Set(
+        [
+          ...(snapshot?.shared?.availableRepos || []),
+          ...(snapshot?.repositories || []),
+          ...(Array.isArray(cfg?.subscribedRepos) ? cfg.subscribedRepos : []),
+          ...(Array.isArray(cfg?.excludedRepos) ? cfg.excludedRepos : []),
+        ].filter(Boolean)
+      )
+    ).sort((a, b) => a.localeCompare(b));
+    if (!allRepos.length) {
+      listEl.innerHTML = `<span class="help-text">No repository-targeted items or local repositories detected yet.</span>`;
+      return;
+    }
+    const explicitSubscribed = new Set(
+      (Array.isArray(cfg?.subscribedRepos) ? cfg.subscribedRepos : []).map((r) => String(r || "").toLowerCase())
+    );
+    const excludedSet = new Set(
+      (Array.isArray(cfg?.excludedRepos) ? cfg.excludedRepos : []).map((r) => String(r || "").toLowerCase())
+    );
+    listEl.innerHTML = allRepos
+      .map((repoSlug) => {
+        const lower = repoSlug.toLowerCase();
+        const isChecked = (activeRepos.has(lower) || explicitSubscribed.has(lower)) && !excludedSet.has(lower);
+        const checked = isChecked ? " checked" : "";
+        const activeHint = activeRepos.has(lower) ? ` <span class="muted">(active)</span>` : "";
+        return `<label class="checkbox-row repo-filter-item"><input type="checkbox" class="repo-filter-cb" value="${escapeHtml(repoSlug)}"${checked} /><span>${escapeHtml(repoSlug)}${activeHint}</span></label>`;
+      })
+      .join("");
+  }
+
   function openRepoModal() {
     setModalError("repo-modal-error", "");
     const cfg = snapshot?.shared?.config || {};
+    const isConnected = Boolean(snapshot?.shared?.connected);
     $("input-repo-slug").value = cfg.repo || "";
     $("input-repo-create").checked = false;
+
+    const filterSection = $("repo-sync-filter-section");
     const summary = $("repo-connected-summary");
     const disconnectRow = $("repo-disconnect-row");
-    if (snapshot?.shared?.connected) {
+    const disconnectConfirm = $("repo-disconnect-confirm");
+    const createRow = $("repo-create-row");
+    const repoInput = $("input-repo-slug");
+    const submitBtn = $("btn-repo-connect");
+    disconnectConfirm?.classList.add("hidden");
+
+    const syncInputControls = () => {
+      const typed = (repoInput?.value || "").trim();
+      const repoChanged = !isConnected || (typed !== "" && typed !== (cfg.repo || ""));
+      createRow?.classList.toggle("hidden", !repoChanged);
+      if (!repoChanged) $("input-repo-create").checked = false;
+      if (submitBtn) submitBtn.textContent = repoChanged ? "Connect & Sync" : "Save";
+    };
+
+    const scopeEl = $("input-sync-scope");
+    if (scopeEl) {
+      scopeEl.value = cfg.syncScope === "all" ? "all" : "my-repos";
+      renderRepoFilterList(scopeEl.value, cfg);
+      scopeEl.onchange = () => renderRepoFilterList(scopeEl.value, cfg);
+    }
+
+    if (repoInput) {
+      repoInput.oninput = syncInputControls;
+    }
+
+    if (isConnected) {
       summary.classList.remove("hidden");
-      summary.innerHTML = `Connected to <strong>${escapeHtml(cfg.repo)}</strong>${
-        cfg.lastSyncCommit ? ` · commit <code>${escapeHtml(cfg.lastSyncCommit.slice(0, 8))}</code>` : ""
+      summary.innerHTML = `<strong>${escapeHtml(cfg.repo)}</strong>${
+        cfg.lastSyncCommit ? ` · <code>${escapeHtml(cfg.lastSyncCommit.slice(0, 7))}</code>` : ""
       }${cfg.lastSyncAt ? ` · synced ${escapeHtml(formatShortDate(cfg.lastSyncAt))}` : ""}`;
+      filterSection?.classList.remove("hidden");
       disconnectRow.classList.remove("hidden");
+      disconnectRow.style.display = "flex";
+      const discName = $("disconnect-repo-name");
+      if (discName) discName.textContent = cfg.repo || "repository";
+      $("input-remove-managed").checked = true;
+      $("btn-repo-disconnect").onclick = () => {
+        disconnectRow.style.display = "none";
+        disconnectConfirm?.classList.remove("hidden");
+      };
+      $("btn-repo-disconnect-cancel").onclick = () => {
+        disconnectConfirm?.classList.add("hidden");
+        disconnectRow.style.display = "flex";
+      };
+      $("btn-repo-disconnect-confirm").onclick = handleDisconnectRepo;
     } else {
       summary.classList.add("hidden");
+      filterSection?.classList.add("hidden");
       disconnectRow.classList.add("hidden");
+      disconnectRow.style.display = "none";
     }
+    syncInputControls();
     openModal("modal-repo");
   }
 
@@ -2155,24 +2257,37 @@
     setModalError("repo-modal-error", "");
     const repo = $("input-repo-slug").value.trim();
     const createPrivate = $("input-repo-create").checked;
+    const syncScope = $("input-sync-scope")?.value === "my-repos" ? "my-repos" : "all";
+    const activeRepos = new Set((snapshot?.repositories || []).map((r) => String(r || "").toLowerCase()));
+    const allCheckboxes = Array.from(document.querySelectorAll(".repo-filter-cb"));
+    const subscribedRepos = allCheckboxes
+      .filter((el) => el.checked && !activeRepos.has(el.value.toLowerCase()))
+      .map((el) => el.value);
+    const excludedRepos = allCheckboxes.filter((el) => !el.checked).map((el) => el.value);
     if (!repo) {
       setModalError("repo-modal-error", "Enter an owner/repo or Git URL.");
       return;
     }
     const btn = $("btn-repo-connect");
+    const prevLabel = btn.textContent;
     btn.disabled = true;
-    btn.textContent = "Connecting…";
+    btn.textContent = "Saving…";
     try {
-      await apiPost("/api/shared/connect", { repo, createPrivate });
+      const cfg = snapshot?.shared?.config || {};
+      const sameConnected = Boolean(snapshot?.shared?.connected && cfg.repo === repo && !createPrivate);
+      if (!sameConnected) {
+        await apiPost("/api/shared/connect", { repo, createPrivate });
+      }
+      await apiPost("/api/shared/preferences", { syncScope, subscribedRepos, excludedRepos });
       closeModal("modal-repo");
       await loadSnapshot();
-      showToast(`Connected and synced ${repo}.`);
+      showToast(sameConnected ? "Updated sync settings." : `Connected and synced ${repo}.`);
     } catch (err) {
       setModalError("repo-modal-error", err.message);
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Connect & Sync";
+      btn.textContent = prevLabel;
     }
   }
 
@@ -2956,7 +3071,6 @@
     });
 
     $("btn-repo-connect").addEventListener("click", handleConnectRepo);
-    $("btn-repo-disconnect").addEventListener("click", handleDisconnectRepo);
 
     $("btn-share-publish").addEventListener("click", handleSharePublish);
     $("btn-share-refine-copilot")?.addEventListener("click", () => {

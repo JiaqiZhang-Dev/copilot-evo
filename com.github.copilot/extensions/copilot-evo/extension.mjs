@@ -26,6 +26,7 @@ import {
   removeSharedGuidanceItem,
   syncSharedGuidance,
   updateSharedGuidanceItem,
+  updateSharedSyncPreferences,
 } from "./shared-guidance.mjs";
 import {
   DREAMING_NOTE,
@@ -61,6 +62,7 @@ import {
   PROPOSAL_KINDS,
   PROPOSAL_TARGETS,
   recordMemoryProposal,
+  recordSharedMemoryGraduation,
   refreshRepoGraduationPrStatus,
   REPO_GRADUATION_TARGETS,
   updateRepoGraduationStatus,
@@ -288,6 +290,7 @@ const session = await joinSession({
         evoHome,
         copilotHome,
         throttleMs: PASSIVE_SYNC_THROTTLE_MS,
+        knownRepos: collectKnownRepositories({ evoHome, copilotHome }),
       })
         .then((res) => {
           if (res?.ok && !res.skipped && !res.throttled) {
@@ -586,12 +589,27 @@ const session = await joinSession({
         properties: {
           action: {
             type: "string",
-            enum: ["status", "connect", "create_private", "sync", "disconnect"],
+            enum: ["status", "connect", "create_private", "sync", "configure", "disconnect"],
             description: "Sync operation to perform.",
           },
           repo: {
             type: "string",
             description: "Private GitHub owner/repo or Git URL (required for connect/create_private).",
+          },
+          syncScope: {
+            type: "string",
+            enum: ["all", "my-repos"],
+            description: "Optional selective sync scope: 'all' syncs all team items; 'my-repos' syncs cross-repo items plus subscribedRepos (or auto-detected local repos).",
+          },
+          subscribedRepos: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional list of additional owner/repo slugs to sync when syncScope='my-repos'.",
+          },
+          excludedRepos: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional list of owner/repo slugs to exclude even if detected locally when syncScope='my-repos'.",
           },
           removeManagedFiles: {
             type: "boolean",
@@ -606,19 +624,33 @@ const session = await joinSession({
         required: ["action"],
       },
       handler: async (args) => {
+        const knownRepos = collectKnownRepositories({ evoHome, copilotHome });
         if (args.action === "status") {
-          const listing = listSharedGuidance({ evoHome, copilotHome });
+          const listing = listSharedGuidance({ evoHome, copilotHome, knownRepos });
           return JSON.stringify(
             {
               connected: listing.connected,
               config: listing.config,
               manifest: listing.manifest,
-              itemsCount: listing.items.length,
+              itemsCount: listing.items.filter((i) => !i.filteredByRepo).length,
+              availableRepos: listing.availableRepos || [],
               conflicts: listing.conflicts,
             },
             null,
             2
           );
+        }
+        if (args.action === "configure") {
+          const res = await updateSharedSyncPreferences({
+            evoHome,
+            copilotHome,
+            syncScope: args.syncScope,
+            subscribedRepos: args.subscribedRepos,
+            excludedRepos: args.excludedRepos,
+            knownRepos,
+          });
+          if (res.ok) canvasServer.broadcastUpdate("shared_preferences_updated");
+          return JSON.stringify(res, null, 2);
         }
         if (args.action === "connect" || args.action === "create_private") {
           const res = await connectSharedRepo({
@@ -627,6 +659,16 @@ const session = await joinSession({
             repo: args.repo || "",
             createPrivate: args.action === "create_private",
           });
+          if (res.ok && (args.syncScope || Array.isArray(args.subscribedRepos) || Array.isArray(args.excludedRepos))) {
+            await updateSharedSyncPreferences({
+              evoHome,
+              copilotHome,
+              syncScope: args.syncScope,
+              subscribedRepos: args.subscribedRepos,
+              excludedRepos: args.excludedRepos,
+              knownRepos,
+            });
+          }
           if (res.ok) canvasServer.broadcastUpdate("shared_connected");
           return JSON.stringify(res, null, 2);
         }
@@ -639,11 +681,22 @@ const session = await joinSession({
           canvasServer.broadcastUpdate("shared_disconnected");
           return JSON.stringify(res, null, 2);
         }
+        if (args.syncScope || Array.isArray(args.subscribedRepos) || Array.isArray(args.excludedRepos)) {
+          await updateSharedSyncPreferences({
+            evoHome,
+            copilotHome,
+            syncScope: args.syncScope,
+            subscribedRepos: args.subscribedRepos,
+            excludedRepos: args.excludedRepos,
+            knownRepos,
+          });
+        }
         const res = await syncSharedGuidance({
           evoHome,
           copilotHome,
           force: true,
           publishUsage: Boolean(args.publishUsage),
+          knownRepos,
         });
         if (res.ok) canvasServer.broadcastUpdate("shared_synced");
         return JSON.stringify(res, null, 2);
@@ -754,7 +807,16 @@ const session = await joinSession({
             confirm: Boolean(args.confirm),
           });
           if (res.ok) {
-            if (args.memoryId) clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+            if (args.memoryId) {
+              clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+              recordSharedMemoryGraduation({
+                evoHome,
+                copilotHome,
+                memoryId: args.memoryId,
+                relativePath: args.relativePath || res.relativePath || "",
+                repository: args.targetRepo || "",
+              });
+            }
             canvasServer.broadcastUpdate("shared_published");
           }
           return JSON.stringify(res, null, 2);
@@ -770,7 +832,16 @@ const session = await joinSession({
             confirm: Boolean(args.confirm),
           });
           if (res.ok) {
-            if (args.memoryId) clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+            if (args.memoryId) {
+              clearMemoryProposal({ evoHome, memoryId: args.memoryId });
+              recordSharedMemoryGraduation({
+                evoHome,
+                copilotHome,
+                memoryId: args.memoryId,
+                relativePath: args.relativePath || res.relativePath || "",
+                repository: args.targetRepo || "",
+              });
+            }
             canvasServer.broadcastUpdate("shared_updated");
           }
           return JSON.stringify(res, null, 2);
