@@ -2,6 +2,23 @@
 
 All notable changes to `copilot-evo` are documented in this file.
 
+## [0.29.0] - 2026-12-16
+
+### Added
+- **Selective repository sync (`shared-guidance.mjs`, `canvas-server.mjs`, `extension.mjs`, `canvas-ui/`)**: Defaulted `syncScope` to `my-repos` so cross-repo guidance and skills for repositories detected in your local Copilot sessions (`collectKnownRepositories`) sync automatically, with `subscribedRepos` and `excludedRepos` opt-out controls in both the Canvas repository modal and `evo_shared_sync` (`action: "configure"`).
+- **`Shared` status & filter chip (`graduation.mjs`, `canvas-server.mjs`, `extension.mjs`, `canvas-ui/app.js`)**: Recorded `shared` status in `graduations.json` when memories are shared to the team repository, with a dedicated `Shared` filter chip and prioritized chip ordering (`Ready to graduate`, `Needs review`, `Downvoted`, `Graduated`, `Shared`, `Voted`).
+
+### Changed
+- **Post-save prompt UX (`memory-capture.mjs`)**: Placed `No, keep as saved` first in the `optimize_memory` prompt and hinted `repo-targeted-skill` + `targetRepo` from the active session's repository when sharing in chat.
+
+## [0.28.0] - 2026-12-15
+
+### Added
+- **Per-user team usage aggregation (`shared-guidance.mjs`, `extension.mjs`, `canvas-server.mjs`, `canvas-ui/app.js`)**: Added opt-in `usage/<login>.json` sync with per-device counters (`devices[deviceId]`), interprocess repo locking, and team vote/recall breakdowns in the Shared detail view without exposing session names, IDs, repositories, or reasons.
+
+### Changed
+- **Default `Newest` sort & hourly update checks (`canvas-ui/`, `update-check.mjs`)**: Defaulted **Memories**, **Local**, and **Shared** tabs to `Newest` sort, fixed `Graduation history` detail-box whitespace formatting, and shortened the plugin update check TTL from 24 hours to 1 hour.
+
 ## [0.27.1] - 2026-12-11
 
 ### Fixed
